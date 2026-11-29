@@ -1,7 +1,7 @@
 {
   "metadata": {
     "name": "AlonaBot Agent",
-    "description": "官方对话 Agent"
+    "description": "AlonaBot 官方 AI Agent，支持多模型提供商、人设、记忆、MCP、技能、图片理解、定时任务与工具调用。"
   },
   "messages": {
     "agent.skills.header": "可用技能（使用 load_skill 读取技能）：",

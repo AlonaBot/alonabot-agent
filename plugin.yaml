@@ -4,6 +4,6 @@ name: AlonaBot Agent
 version: 0.3.1
 author: AlonaBot
 role: agent
-description: Official conversational agent
+description: Official AI Agent with multi-LLM providers, personas, memory, MCP servers, skills, vision, scheduled tasks, and tools.
 source: github.com/AlonaBot/alonabot-agent
 icon: assets/icons/agent.svg
