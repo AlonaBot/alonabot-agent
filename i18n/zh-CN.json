@@ -4,6 +4,7 @@
     "description": "AlonaBot 官方 AI Agent，支持多模型提供商、人设、记忆、MCP、技能、图片理解、定时任务与工具调用。"
   },
   "messages": {
+    "agent.send_message.confirm": "通过实例 {instance} 向 {target} 发送消息",
     "agent.skills.header": "可用技能（使用 load_skill 读取技能）：",
     "agent.memory_error": "记忆读取失败（{code}）。",
     "agent.error": "Provider 请求失败（{code}）。",

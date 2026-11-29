@@ -12,11 +12,27 @@ Send `/ask Hello` to start a conversation, and `/new` (alias `/reset`) to clear 
 
 ## Quoted nodes and images
 
-Ordinary triggers and `/ask` use the complete message chain, recursively reading every forwarded node while preserving authors, timestamps, text, and image source paths. Core authorizes quoted-node reads for the current conversation. The Agent opens images with `media.Open` and passes them to the provider; node authors enter the request as sources quoted by the current user.
+Reply to a message with `/ask What is in this image?`, or ask through free conversation, to give the model both the current question and the quoted text and images. `/ask` takes its question from command arguments and its reference from the original event. Ordinary triggers and forwarded nodes share the same input reader, preserving authors, timestamps, and image source paths. Quoted authors identify content sources; permissions continue to use the current initiating user.
 
-Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker. A node or image read failure replies with the specific error, stops that model request, and records the complete error in logs. Set the model's `image_input` to match its actual capability.
+Telegram uses a reply snapshot from the same chat and topic. OneBot 11 queries the original message through Core and verifies its message ID and conversation. Quoted images are opened through `media.Open`; attachment paths such as `message[1].reference.nodes[0].chain[0]` can be reused as `attachment` sources in this round's `send_message`.
+
+Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker. Set the model's `image_input` to match its actual capability.
+
+Partial reference reads retain the current question, readable content, and specific missing-content details with paths in the model input. Reading continues after a failed node or image. Cyclic references produce a missing-content detail; repeated sibling references remain readable. Failures in ordinary direct images or forwarded messages retain the existing specific error reply and stop that model request.
 
 ## Tools and extensions
+
+The Agent uses the fixed `send_message` tool to send rich messages and `get_message_format` to inspect the current target's formats, limits, and combinations. Plain replies stay in the response body. Images, video, voice, files, mentions, quotes, forwarded nodes, buttons, and declared Adapter extensions form one logical message in display order. The tool checks the message before submitting it once. Explicitly unsupported formats return an error; unknown declarations still allow an attempt.
+
+Media sources are HTTPS URLs, uploaded `media_ref` tokens, or this round's attachment paths, such as `message[0]` or `message[1].nodes[0].chain[2]`. Interactive Core administrators can also use an absolute `local_path`: the Agent shows every full path and the destination, then reads and uploads only after confirmation. Local files require confirmation even under an allow tool policy. Scheduled tasks and other users use the first three sources; scheduled tasks have no current attachments.
+
+Discover extensions by purpose with `get_message_format({"query":"music"})` and follow `next_cursor`. Request a chosen name with `{"type":"name"}` to get every declared version, its fields, and a sendable example. Inspect combinations with `{"type":"buttons","combine_with":["image"]}`. The platform determines album, forward, and button delivery rules.
+
+Before `send_message`, the preceding body segment finishes delivery; subsequent body text starts a new segment. Scheduled body text uses the limits queried at runtime. History records delivered body text and readable rich summaries in order. Rich summaries contain formats, captions, button labels, and receipts. Receipts preserve each physical delivery's segment indexes, references, errors, and status; only `rejected` and `not_attempted` carry `resend_safe`. Instructions tell the model to report unknown delivery without resending, and to avoid repeating already sent content in the body.
+
+Rich-message sends preserve the original `parts` indexes. If a `BeforeSend` hook changes the message chain, Core rejects the send with `FAILED_PRECONDITION` before platform delivery; the tool result and rich history retain the rejected receipt and error. Body streaming keeps its existing hook behavior.
+
+Link buttons open their URL. Choice buttons submit the visible label as a new turn under the clicking user's current permissions and normal tool confirmation. Clicking an old choice after `/new` still submits ordinary text.
 
 `agent/shell` is available to administrators in interactive conversations. It runs shell commands on the Core host in the Agent's data directory using `sh -c` on Unix or `cmd /C` on Windows, returning complete stdout, stderr, and the exit code as JSON. It follows the call's cancellation and deadline. The WebUI tool settings let administrators choose allow, confirm, or deny.
 

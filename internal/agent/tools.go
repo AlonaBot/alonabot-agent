@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	toolNameLimit  = 64 // 六种 Provider 的共同命名范围。
-	toolNamePrefix = "_"
-	toolHashDigits = 16 // FNV-1a 64 位的十六进制宽度。
-	shellTool      = "agent/shell"
+	toolNameLimit    = 64 // 六种 Provider 的共同命名范围。
+	toolNamePrefix   = "_"
+	toolHashDigits   = 16   // FNV-1a 64 位的十六进制宽度。
+	toolSummaryBytes = 1024 // core.tool.confirm 的 UTF-8 字节上限。
+	shellTool        = "agent/shell"
 )
 
 type roundTool struct {
