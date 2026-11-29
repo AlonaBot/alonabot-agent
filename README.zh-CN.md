@@ -1,8 +1,23 @@
-# AlonaBot 官方 Agent
+[English](README.md) · 简体中文
 
-[English](README.md)
+<p align="center">
+  <img src="assets/icons/agent.svg" alt="AlonaBot Agent" width="96">
+</p>
 
-支持模型、人设、工具及引用和转发图片输入的对话 Agent。
+<h1 align="center">AlonaBot Agent</h1>
+
+<p align="center">
+  AlonaBot 官方 AI Agent。<br>
+  支持多模型提供商、人设、记忆、MCP、技能、多模态图片理解、定时任务与工具调用。
+</p>
+
+## 核心特性
+
+- **多模型接入与容灾**：支持 OpenAI、OpenAI 兼容、Anthropic、Gemini、DeepSeek 与 Ollama 协议，内置重试与备用模型回退机制。
+- **人设与长期记忆**：支持按配置文件切换人设提示词，提供会话笔记、用户档案与可选的群成员独立上下文。
+- **MCP、技能与工具扩展**：支持 `stdio` 与 `streamable-http` MCP 服务器、热重载 Markdown 技能（Skills）、跨插件工具调用与受策略管控的 `agent/shell` 工具。
+- **多模态与引用转发理解**：递归读取引用与合并转发消息链，为识图模型直传图片，或为纯文本模型提供图像转述。
+- **用户定时任务**：提供独立管理页，集中管理人设、MCP、技能、记忆、会话记录与用户定时任务。
 
 ## 快速使用
 
