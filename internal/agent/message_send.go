@@ -21,61 +21,67 @@ import (
 
 var agentChoice = button.Define[string]("agent.choice")
 
+// messagePart 承接消息工具的单个片段，Type 决定允许提交的字段。
 type messagePart struct {
-	Type       string            `json:"type"`
+	Type       string            `json:"type"` // 标准格式名或当前目标已声明的扩展名。
 	Text       string            `json:"text"`
 	Entities   []messageEntity   `json:"entities"`
-	Content    string            `json:"content"`
-	Source     map[string]string `json:"source"`
-	Caption    string            `json:"caption"`
-	Filename   string            `json:"filename"`
-	MIME       string            `json:"mime"`
-	UserID     string            `json:"user_id"`
-	Display    string            `json:"display"`
-	MessageRef string            `json:"message_ref"`
+	Content    string            `json:"content"`     // markdown 正文；text 使用 Text。
+	Source     map[string]string `json:"source"`      // 媒体恰选一种来源；local_path 在确认前只登记路径。
+	Caption    string            `json:"caption"`     // 媒体的可选说明。
+	Filename   string            `json:"filename"`    // file 的无路径展示名。
+	MIME       string            `json:"mime"`        // file 的可选 MIME 元数据。
+	UserID     string            `json:"user_id"`     // mention 的平台用户 ID。
+	Display    string            `json:"display"`     // mention 的可选展示文本；空时由平台选择。
+	MessageRef string            `json:"message_ref"` // quote 的完整句柄，要求同会话、同实例。
 	Nodes      []messageNode     `json:"nodes"`
 	Rows       [][]messageButton `json:"rows"`
-	Version    uint32            `json:"version"`
-	Payload    json.RawMessage   `json:"payload"`
+	Version    uint32            `json:"version"` // 扩展的声明版本。
+	Payload    json.RawMessage   `json:"payload"` // 扩展原始载荷，交 Core 按声明的 Schema 校验。
 }
 
+// messageEntity 承接 text 的实体参数，偏移和长度均以 UTF-16 码元计量。
 type messageEntity struct {
 	Type     message.EntityType `json:"type"`
-	Offset   *uint32            `json:"offset_utf16"`
-	Length   uint32             `json:"length_utf16"`
-	URL      string             `json:"url"`
-	Language string             `json:"language"`
-	UserID   string             `json:"external_user_id"`
+	Offset   *uint32            `json:"offset_utf16"`     // nil 表示缺失或 null；0 为合法起始偏移。
+	Length   uint32             `json:"length_utf16"`     // 必须为正数。
+	URL      string             `json:"url"`              // EntityTextLink 使用。
+	Language string             `json:"language"`         // EntityPre 的可选语言。
+	UserID   string             `json:"external_user_id"` // EntityTextMention 使用的平台用户 ID。
 }
 
+// messageNode 仅接受 Parts 或 MessageRef 之一，两种节点可在转发中混排。
 type messageNode struct {
 	Parts      []json.RawMessage `json:"parts"`
 	MessageRef string            `json:"message_ref"`
 }
 
+// messageButton 通过 URL 是否存在区分链接与选项；选项只提交可见 Label。
 type messageButton struct {
 	Label string  `json:"label"`
-	URL   *string `json:"url"`
+	URL   *string `json:"url"` // 省略时生成选项按钮；存在时生成链接按钮。
 }
 
+// messageReceipt 汇总逻辑发送、物理投递及调用错误。
 type messageReceipt struct {
 	Status string            `json:"status"`
-	Parts  []messageDelivery `json:"parts"`
+	Parts  []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
 	Error  string            `json:"error,omitempty"`
 }
 
+// messageDelivery 记录一次物理投递，片段下标沿用 SDK 回执。
 type messageDelivery struct {
-	Index          uint32   `json:"part_index"`
-	Segments       []uint32 `json:"segments"`
-	Status         string   `json:"status"`
-	Refs           []string `json:"message_refs"`
-	IDsUnavailable bool     `json:"ids_unavailable,omitempty"`
-	Error          string   `json:"error,omitempty"`
-	ResendSafe     bool     `json:"resend_safe,omitempty"`
+	Index             uint32   `json:"part_index"` // 物理投递的从零开始的序号。
+	Segments          []uint32 `json:"segments"`   // 从零开始；富消息发送时对应原始 parts，可一次覆盖多项。
+	Status            string   `json:"status"`
+	MessageReferences []string `json:"message_refs"`              // 仅包含平台确认返回 ID 后构造的完整句柄。
+	IDsUnavailable    bool     `json:"ids_unavailable,omitempty"` // 平台声明 ID 不可用，或 accepted 却没有返回 ID。
+	Error             string   `json:"error,omitempty"`
+	ResendSafe        bool     `json:"resend_safe,omitempty"` // 仅明确拒绝或尚未尝试的投递可补发。
 }
 
 func (r *messageRound) sendMessage(arguments json.RawMessage) string {
-	// 1. 完整验证结构、句柄和本地路径权限，确认前只选择来源，不访问文件。
+	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
 	var input struct {
 		Parts []json.RawMessage `json:"parts"`
 	}
@@ -120,7 +126,7 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) string {
 			return toolResult("", err)
 		}
 	}
-	// 3. 只读预检通过后仅提交一次。unknown 保留尝试行为，真实错误原样返回。
+	// 3. 预检明确拒绝时返回；其余状态提交一次，并将回执与错误一起写入历史。
 	var support message.SupportStatus
 	if r.scheduled {
 		support, err = sdk.CheckMessage(r.context, r.target.session(), chain, sdk.Via(r.target.Instance))
@@ -144,6 +150,7 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) string {
 	return messageJSON(receipt)
 }
 
+// uploadMessageFile 读取并上传已获确认的路径，关闭文件时保留上传和关闭错误。
 func uploadMessageFile(c context.Context, path string) (message.MediaSource, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -156,6 +163,7 @@ func uploadMessageFile(c context.Context, path string) (message.MediaSource, err
 	return ref.Source(), nil
 }
 
+// messageChain 按 parts 原序逐项生成片段，摘要仅保存可读内容，媒体来源留在消息链中。
 func (r *messageRound) messageChain(parts []json.RawMessage, uploads map[string]message.MediaSource, paths *[]string) (message.Chain, string, error) {
 	if len(parts) == 0 {
 		return nil, "", errcode.InvalidArgument.New("parts must be non-empty")
@@ -178,6 +186,7 @@ func (r *messageRound) messageChain(parts []json.RawMessage, uploads map[string]
 }
 
 func (r *messageRound) messageSegment(part messagePart, raw json.RawMessage, uploads map[string]message.MediaSource, paths *[]string) (message.Segment, string, error) {
+	// 1. 按实际 type 核对外部字段与空值，再检查目标明确声明的不支持项。
 	fields := map[string]json.RawMessage{}
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, "", err
@@ -200,6 +209,7 @@ func (r *messageRound) messageSegment(part messagePart, raw json.RawMessage, upl
 			return nil, "", errcode.InvalidArgument.Errorf("format %s is unsupported; consult get_message_format", part.Type)
 		}
 	}
+	// 2. 转换标准片段或声明的扩展；递归节点沿用同一附件和待确认路径集合。
 	switch part.Type {
 	case "text":
 		if part.Text == "" {
@@ -302,6 +312,7 @@ func (r *messageRound) messageSegment(part messagePart, raw json.RawMessage, upl
 				if value.URL != nil {
 					buttons = append(buttons, message.URLButton(value.Label, *value.URL))
 				} else {
+					// 选项仅提交可见标签，点击后按点击者身份开启普通对话。
 					buttons = append(buttons, agentChoice.Button(value.Label, value.Label))
 				}
 				labels = append(labels, value.Label)
@@ -325,6 +336,7 @@ func (r *messageRound) messageSegment(part messagePart, raw json.RawMessage, upl
 	}
 }
 
+// messageSource 选择来源；首次遇到 local_path 时只登记路径，确认上传后再用 uploads 重建消息链。
 func (r *messageRound) messageSource(source map[string]string, uploads map[string]message.MediaSource, paths *[]string) (message.MediaSource, error) {
 	if len(source) != 1 {
 		return message.MediaSource{}, errcode.InvalidArgument.New("source requires exactly one of https_url, media_ref, attachment or local_path")
@@ -378,6 +390,7 @@ func (r *messageRound) messageReference(ref string) (string, error) {
 	return id, nil
 }
 
+// sendReceipt 保留分项投递结果与调用错误；result 为 nil 时整体状态为 unknown。
 func sendReceipt(result *message.SendResult, err error) messageReceipt {
 	receipt := messageReceipt{Status: "unknown", Parts: []messageDelivery{}}
 	if err != nil {
@@ -388,11 +401,11 @@ func sendReceipt(result *message.SendResult, err error) messageReceipt {
 	}
 	receipt.Status = map[message.SendStatus]string{message.SendAccepted: "accepted", message.SendPartial: "partial", message.SendRejected: "rejected", message.SendUnknown: "unknown"}[result.Status]
 	for _, part := range result.PartResults {
-		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: "accepted", message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], Refs: []string{}}
+		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: "accepted", message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], MessageReferences: []string{}}
 		for _, id := range part.PlatformMessageIDs {
-			delivery.Refs = append(delivery.Refs, message.Ref(result.Session, id, result.AdapterInstanceID))
+			delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id, result.AdapterInstanceID))
 		}
-		delivery.IDsUnavailable = part.MessageIDsUnavailable || part.Status == message.PartAccepted && len(delivery.Refs) == 0
+		delivery.IDsUnavailable = part.MessageIDsUnavailable || part.Status == message.PartAccepted && len(delivery.MessageReferences) == 0
 		delivery.ResendSafe = part.Status == message.PartRejected || part.Status == message.PartNotAttempted
 		if part.Error != nil {
 			delivery.Error = part.Error.Error()

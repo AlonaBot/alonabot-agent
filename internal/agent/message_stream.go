@@ -12,7 +12,7 @@ import (
 )
 
 func (r *messageRound) streamConversation(run func(func(conversationDelta) error) error) error {
-	// Pull 暂停在 flush 上；下一次拉取发生在当前 Stream 完成投递之后。
+	// 1. 用 Pull 暂停 Provider 工具循环；flush 后先完成当前正文投递，再拉取并执行发送工具。
 	var providerError error
 	next, stop := iter.Pull(func(yield func(conversationDelta) bool) {
 		providerError = run(func(delta conversationDelta) error {
@@ -22,7 +22,8 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 			return nil
 		})
 	})
-	defer stop()
+	defer stop() // 提前返回时让暂停的 yield 返回 false，结束迭代。
+	// 2. 每段非空正文独占一次 Stream，富消息后的正文另起消息。
 	for {
 		first, ok := next()
 		if !ok {
@@ -44,6 +45,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 				delta, ok := next()
 				if !ok {
 					if providerError != nil && !errors.Is(providerError, errToolLimit) {
+						// Provider 错误链可能含 io.EOF；用独立错误避免 Stream 把失败当作正常结束。
 						return "", errcode.Unavailable.New("provider conversation failed")
 					}
 					return "", io.EOF
@@ -57,6 +59,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 				}
 			}
 		})
+		// 3. 追加正文历史；投递不完整时附上回执和错误。
 		complete := err == nil
 		for _, result := range results {
 			complete = complete && result.Status == message.SendAccepted

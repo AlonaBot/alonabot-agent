@@ -10,13 +10,14 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
+// conversationInput 汇集当前用户轮次的正文、图片和可复用附件，引用作者仅作为内容来源。
 type conversationInput struct {
 	text        strings.Builder
 	images      []provider.Image
-	imagePaths  []string
+	imagePaths  []string // 与 images 同序；无转发或引用时为 nil，省略路径图例。
 	hasNodes    bool
-	attachments map[string]message.MediaSource
-	references  map[string]bool // 只记录当前祖先路径，允许兄弟节点重复引用。
+	attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
+	references  map[string]bool                // 只记录当前祖先路径，允许兄弟节点重复引用。
 }
 
 // commandConversationChain 保留参数问题，并从原事件补回命令解析去掉的引用。
@@ -47,6 +48,7 @@ func readConversationInput(c *sdk.ContinuationContext, chain message.Chain) (*co
 	return input, nil
 }
 
+// readChain 在 partial 为 true 时记录缺失项并继续；nested 决定是否展开提及的来源信息。
 func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain message.Chain, path string, nested, partial bool) error {
 	for index, segment := range chain {
 		at := fmt.Sprintf("%s[%d]", path, index)
@@ -84,6 +86,7 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		input.imagePaths = append(input.imagePaths, at)
 		fmt.Fprintf(&input.text, "\n[image: %s]\n", at)
 	case message.ForwardSegment:
+		// 先解析转发 ID 和节点引用，再读取正文；引用子树保留查询的部分结果与错误。
 		input.hasNodes = true
 		items := value.Items
 		var failures []error
@@ -160,6 +163,7 @@ func (input *conversationInput) readNode(c *sdk.ContinuationContext, item messag
 }
 
 func (input *conversationInput) readReference(c *sdk.ContinuationContext, reference message.ReferenceSegment, path string) error {
+	// 1. 核对会话与话题；省略的实例使用当前实例，并按祖先路径检测循环。
 	session, id, instance, err := message.ParseRef(reference.Ref)
 	if err != nil {
 		return err
@@ -175,6 +179,7 @@ func (input *conversationInput) readReference(c *sdk.ContinuationContext, refere
 	defer delete(input.references, key)
 	fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", path, reference.Ref)
 	defer fmt.Fprintf(&input.text, "\n[/reference %s]\n", path)
+	// 2. 优先使用当前事件的快照；查询同时返回节点与错误时，先读取有效节点。
 	var items []message.ForwardItem
 	if reference.Snapshot != nil {
 		items = []message.ForwardItem{*reference.Snapshot}

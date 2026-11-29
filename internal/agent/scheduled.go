@@ -66,7 +66,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		return err
 	}
 	round.addTools(&catalog)
-	// 2. 工具循环和发送继承 Core 的 job scope、期限与发信许可。
+	// 2. 在富消息前和本轮结束时刷新正文，按本轮查询的限额分块并保留回执。
 	var assistant strings.Builder
 	flush := func() error {
 		if assistant.Len() == 0 {
@@ -111,6 +111,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if len(round.history) == 0 {
 		return runError
 	}
+	// 3. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
 	userJSON, err := json.Marshal(conversationEntry{Role: roleUser, Content: task.Prompt})
 	if err != nil {
 		return err
@@ -127,7 +128,6 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	lock := a.sessionLock(session)
 	lock.Lock()
 	defer lock.Unlock()
-	// 与交互入口一样，取消后的已发送事实仍写入历史。
 	ctx := context.WithoutCancel(c)
 	if _, err := conversation.Append(ctx, session, entries...); err != nil {
 		return errors.Join(runError, err)
@@ -135,7 +135,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	return errors.Join(runError, db.WithContext(ctx).Save(&conversationRecord{Key: session}).Error)
 }
 
-// splitTaskText 沿用 Context.Stream 的计量方式，按当前出站描述在码点边界分段。
+// splitTaskText 沿用 Context.Stream 的计量方式，在码点边界分段；limit 为 0 时保留整段。
 func splitTaskText(text string, limit uint64, unit message.TextUnit) ([]string, error) {
 	if limit == 0 {
 		return []string{text}, nil

@@ -153,6 +153,7 @@ func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, genera
 		appended = true
 		// 3. 图片、计数和越界清理一起提交，失败时一起回滚。
 		for i, image := range images {
+			// user 先于所有 assistants 追加，从最后条目的序号回推图片所属条目。
 			row := conversationImage{Session: session, Number: user.Images[i], Seq: last - uint64(len(assistants)), MIME: image.MediaType, Bytes: image.Data}
 			if err := tx.Create(&row).Error; err != nil {
 				return err

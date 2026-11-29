@@ -30,15 +30,15 @@ type messageCall interface {
 	T(string, ...any) string
 }
 
-// messageRound 捕获一轮的目标、声明和附件；交互发送始终保留原 Context 的父调用。
+// messageRound 持有一轮的目标声明、输入附件和发送历史；交互发送沿用延续调用的身份。
 type messageRound struct {
 	context      messageCall
-	conversation *sdk.ContinuationContext
+	conversation *sdk.ContinuationContext // 定时轮次为 nil。
 	target       taskTarget
-	scheduled    bool
-	description  *message.OutboundDescription
-	attachments  map[string]message.MediaSource
-	history      []conversationEntry // 按实际投递顺序追加，富消息仅保存文字摘要与回执。
+	scheduled    bool                           // 构造时由 conversation 是否为 nil 确定。
+	description  *message.OutboundDescription   // 本轮开始时查询的目标声明。
+	attachments  map[string]message.MediaSource // 借用当前输入的路径映射；定时轮次为 nil。
+	history      []conversationEntry            // 按正文与富消息提交顺序追加；富消息保存文字摘要与回执。
 }
 
 func newMessageRound(c messageCall, target taskTarget, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*messageRound, error) {
@@ -84,7 +84,7 @@ func (r *messageRound) sendDescription() string {
 }
 
 func (r *messageRound) sendSchema() json.RawMessage {
-	// 按格式收窄本轮来源；仅列常见字段，递归与扩展的完整 Schema 按需查询。
+	// 1. 按格式与当前权限收窄媒体来源，只列常见字段。
 	var sources []string
 	var mediaRules []any
 	for _, format := range r.description.Formats {
@@ -113,14 +113,16 @@ func (r *messageRound) sendSchema() json.RawMessage {
 		"nodes":   map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Get forward format for recursive node fields."},
 		"version": map[string]any{"type": "integer", "minimum": 1}, "payload": map[string]any{},
 	}
+	// 2. 实体沿用 SDK 定义；递归节点和扩展详情由 get_message_format 按需提供。
 	for _, format := range message.StandardFormats() {
 		if format.Name == "text" {
 			var schema struct {
 				Properties map[string]json.RawMessage `json:"properties"`
 			}
+			// 标准格式由 SDK 固定定义，解析失败属于程序错误。
 			if err := json.Unmarshal(format.SchemaJSON, &schema); err != nil {
 				panic(err)
-			} // SDK 固定标准声明。
+			}
 			properties["entities"] = schema.Properties["entities"]
 		}
 	}
@@ -196,6 +198,7 @@ func messageJSON(value any) string {
 }
 
 func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
+	// 1. 区分按名称查详情与按用途发现扩展，拒绝混用参数和显式 null。
 	var input struct {
 		Type        *string   `json:"type"`
 		CombineWith *[]string `json:"combine_with"`
@@ -222,6 +225,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 		return toolResult("", errcode.InvalidArgument.New("choose type/combine_with or query/cursor"))
 	}
 	if input.Query != nil {
+		// 2. 用途查询按名称、版本排序，游标表示匹配结果中的从零开始偏移。
 		matches := []message.MessageFormat{}
 		query := strings.ToLower(*input.Query)
 		for _, format := range r.description.Extensions {
@@ -254,6 +258,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 		}
 		return messageJSON(result)
 	}
+	// 3. 名称查询返回全部声明版本，并附上涉及所选格式的组合规则。
 	formats := []map[string]any{}
 	for _, format := range r.description.Formats {
 		if format.Name == *input.Type {
