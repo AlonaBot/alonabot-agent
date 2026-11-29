@@ -80,26 +80,26 @@ type messageDelivery struct {
 	ResendSafe        bool     `json:"resend_safe,omitempty"` // 仅明确拒绝或尚未尝试的投递可补发。
 }
 
-func (r *messageRound) sendMessage(arguments json.RawMessage) string {
+func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
 	var input struct {
 		Parts []json.RawMessage `json:"parts"`
 	}
 	if err := decodeMessageArguments(arguments, &input); err != nil {
-		return toolResult("", err)
+		return "", err
 	}
 	paths := []string{}
 	uploads := map[string]message.MediaSource{}
 	chain, summary, err := r.messageChain(input.Parts, uploads, &paths)
 	if err != nil {
-		return toolResult("", err)
+		return "", err
 	}
 	confirmation := r.context.T("agent.send_message.confirm", "target", r.target.session(), "instance", r.target.Instance)
 	for _, path := range paths {
 		confirmation += "\n" + path
 	}
 	if len(confirmation) > toolSummaryBytes {
-		return toolResult("", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", toolSummaryBytes))
+		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", toolSummaryBytes)
 	}
 	if len(paths) > 0 {
 		err = toolapi.ConfirmRequired(r.context, sendMessageOperation, confirmation, toolapi.Write)
@@ -107,23 +107,23 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) string {
 		err = toolapi.Confirm(r.context, sendMessageOperation, confirmation, toolapi.Write)
 	}
 	if err != nil {
-		return toolResult("", err)
+		return "", err
 	}
 	// 2. 管理员确认全部路径后统一上传；上传失败保留具体路径和错误链。
 	for _, path := range paths {
 		if err := r.context.Err(); err != nil {
-			return toolResult("", err)
+			return "", err
 		}
 		source, err := uploadMessageFile(r.context, path)
 		if err != nil {
-			return toolResult("", err)
+			return "", err
 		}
 		uploads[path] = source
 	}
 	if len(paths) > 0 {
 		chain, _, err = r.messageChain(input.Parts, uploads, new([]string))
 		if err != nil {
-			return toolResult("", err)
+			return "", err
 		}
 	}
 	// 3. 预检明确拒绝时返回；其余状态提交一次，并将回执与错误一起写入历史。
@@ -134,10 +134,10 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) string {
 		support, err = r.conversation.CheckMessage(r.target.session(), chain, sdk.Via(r.target.Instance))
 	}
 	if err != nil {
-		return toolResult("", err)
+		return "", err
 	}
 	if support == message.SupportUnsupported {
-		return toolResult("", errcode.InvalidArgument.New("message combination is unsupported; consult get_message_format"))
+		return "", errcode.InvalidArgument.New("message combination is unsupported; consult get_message_format")
 	}
 	var result *message.SendResult
 	if r.scheduled {
@@ -147,7 +147,8 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) string {
 	}
 	receipt := sendReceipt(result, err)
 	r.history = append(r.history, conversationEntry{Role: roleAssistant, Kind: "rich", Content: summary + "\n" + messageJSON(receipt)})
-	return messageJSON(receipt)
+	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
+	return messageJSON(receipt), nil
 }
 
 // uploadMessageFile 读取并上传已获确认的路径，关闭文件时保留上传和关闭错误。

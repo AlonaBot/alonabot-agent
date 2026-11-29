@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ type conversationDelta struct {
 	flush bool // 为 true 时 text 为空；emit 须完成当前正文投递后返回，才可执行发送工具。
 }
 
-func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog toolCatalog, stream conversationStream, emit func(conversationDelta) error) error {
+func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request provider.Request, catalog toolCatalog, stream conversationStream, emit func(conversationDelta) error) error {
 	request.Tools = catalog.definitions
 	steps := 0
 	for {
@@ -79,7 +80,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 				if err := emit(conversationDelta{flush: call.Name == sendMessageToolName}); err != nil {
 					return err
 				}
-				content = tool.invoke(ctx, call.Arguments)
+				content = tool.invoke(ctx, logger, call.Arguments)
 			}
 			if err := ctx.Err(); err != nil {
 				return err

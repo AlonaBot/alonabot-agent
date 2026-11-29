@@ -197,7 +197,7 @@ func messageJSON(value any) string {
 	return toolResult(string(encoded), err)
 }
 
-func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
+func (r *messageRound) getMessageFormat(arguments json.RawMessage) (string, error) {
 	// 1. 区分按名称查详情与按用途发现扩展，拒绝混用参数和显式 null。
 	var input struct {
 		Type        *string   `json:"type"`
@@ -206,11 +206,11 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 		Cursor      *string   `json:"cursor"`
 	}
 	if err := decodeMessageArguments(arguments, &input); err != nil {
-		return toolResult("", err)
+		return "", err
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(arguments, &fields); err != nil {
-		return toolResult("", errcode.InvalidArgument.New(err.Error()))
+		return "", errcode.InvalidArgument.New(err.Error())
 	}
 	_, hasType := fields["type"]
 	_, hasQuery := fields["query"]
@@ -218,11 +218,11 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 	_, hasCombination := fields["combine_with"]
 	for _, value := range fields {
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return toolResult("", errcode.InvalidArgument.New("format arguments must be strings or arrays, not null"))
+			return "", errcode.InvalidArgument.New("format arguments must be strings or arrays, not null")
 		}
 	}
 	if hasType == hasQuery || hasType && hasCursor || hasQuery && hasCombination {
-		return toolResult("", errcode.InvalidArgument.New("choose type/combine_with or query/cursor"))
+		return "", errcode.InvalidArgument.New("choose type/combine_with or query/cursor")
 	}
 	if input.Query != nil {
 		// 2. 用途查询按名称、版本排序，游标表示匹配结果中的从零开始偏移。
@@ -244,7 +244,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 			var err error
 			offset, err = strconv.Atoi(*input.Cursor)
 			if err != nil || offset < 0 || offset > len(matches) {
-				return toolResult("", errcode.InvalidArgument.New("invalid format cursor"))
+				return "", errcode.InvalidArgument.New("invalid format cursor")
 			}
 		}
 		entries := make([]map[string]string, 0)
@@ -256,7 +256,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 		if end < len(matches) {
 			result["next_cursor"] = strconv.Itoa(end)
 		}
-		return messageJSON(result)
+		return messageJSON(result), nil
 	}
 	// 3. 名称查询返回全部声明版本，并附上涉及所选格式的组合规则。
 	formats := []map[string]any{}
@@ -271,7 +271,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 		}
 	}
 	if len(formats) == 0 {
-		return toolResult("", errcode.InvalidArgument.New("unknown format; use get_message_format with query to discover declared extensions"))
+		return "", errcode.InvalidArgument.New("unknown format; use get_message_format with query to discover declared extensions")
 	}
 	names := map[string]bool{*input.Type: true}
 	if input.CombineWith != nil {
@@ -288,7 +288,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) string {
 			}
 		}
 	}
-	return messageJSON(map[string]any{"formats": formats, "combinations": rules})
+	return messageJSON(map[string]any{"formats": formats, "combinations": rules}), nil
 }
 
 func (r *messageRound) agentFormat(format message.MessageFormat, extension bool) map[string]any {
