@@ -34,6 +34,8 @@ end
 alonabot check .
 ```
 
+Management pages load the active WebUI's shared resources from `/page/page.js` and `/page/page.css`. The Agent provides page HTML, `assets/pages.js`, `assets/pages.css`, and business endpoints. Update the WebUI to a version providing these paths before deploying these pages.
+
 This repository has no `go:generate` entry; edit the owned resources directly.
 
 For documentation and GitHub metadata, check the changed links, YAML and scripts, plus `git diff --check`. In CI, Repository compares the event base SHA with HEAD; docs-only changes skip Go checks. Record actual commands, platform, failures, and unrun checks in the PR.

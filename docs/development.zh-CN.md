@@ -34,6 +34,8 @@ end
 alonabot check .
 ```
 
+管理页面通过 `/page/page.js` 和 `/page/page.css` 使用当前 WebUI 的公共套件；页面 HTML、`assets/pages.js`、`assets/pages.css` 与业务接口由 Agent 提供。部署前先更新提供这些地址的 WebUI。
+
 本仓当前没有 `go:generate` 入口，直接维护对应资源。
 
 文档和 GitHub 元数据检查改动链接、YAML、脚本及 `git diff --check`。CI 的 Repository 比较事件 base SHA 与 HEAD；纯文档改动跳过 Go 检查。PR 记录实际命令、平台、失败与未运行项。
