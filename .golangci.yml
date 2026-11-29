@@ -1,0 +1,8 @@
+# golangci-lint v2 配置。只报告相对 origin/main 新增的问题，存量问题单独清理。
+version: "2"
+
+linters:
+  default: standard
+
+issues:
+  new-from-merge-base: origin/main
