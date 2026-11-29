@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"os/exec"
 	"runtime"
 	"sort"
@@ -45,16 +46,16 @@ type toolCatalog struct {
 	byName      map[string]roundTool
 }
 
-func (a *component) listTools(c *sdk.Context, skills []skill) (toolCatalog, error) {
+func (a *component) listTools(c context.Context, logger *slog.Logger, actor taskActor, skills []skill) (toolCatalog, error) {
 	core, err := toolapi.List(c)
 	if err != nil {
 		return toolCatalog{}, err
 	}
 	tools := make([]roundTool, 0, len(core))
 	for _, tool := range core {
-		tools = append(tools, roundTool{original: tool.Name, blocked: c.User() == "" && tool.Policy == "confirm", definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
+		tools = append(tools, roundTool{original: tool.Name, blocked: actor.Creator.User == "" && tool.Policy == "confirm", definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
-	if c.User() != "" && c.Has(sdk.Admin) {
+	if actor.Creator.User != "" && actor.Admin {
 		tools = append(tools, roundTool{original: shellTool, shell: true, definition: provider.Tool{
 			Description: "Run a shell command on the Core host and return stdout, stderr, and the exit code.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
@@ -74,21 +75,21 @@ func (a *component) listTools(c *sdk.Context, skills []skill) (toolCatalog, erro
 					err = fmt.Errorf("MCP tool input schema must be an object")
 					break
 				}
-				additions = append(additions, roundTool{original: "mcp/" + peer.config.Name + "/" + tool.Name, blocked: c.User() == "", peer: peer, session: session, mcpName: tool.Name, effect: mcpEffect(tool.Annotations), definition: provider.Tool{Description: tool.Description, InputSchema: schema}})
+				additions = append(additions, roundTool{original: "mcp/" + peer.config.Name + "/" + tool.Name, blocked: actor.Creator.User == "", peer: peer, session: session, mcpName: tool.Name, effect: mcpEffect(tool.Annotations), definition: provider.Tool{Description: tool.Description, InputSchema: schema}})
 			}
 		}
 		if err != nil {
 			if c.Err() != nil {
 				return toolCatalog{}, c.Err()
 			}
-			c.Logger().WarnContext(c, "MCP tools unavailable", "server", peer.config.sanitize(peer.config.Name), "error", peer.config.sanitize(err.Error()))
+			logger.WarnContext(c, "MCP tools unavailable", "server", peer.config.sanitize(peer.config.Name), "error", peer.config.sanitize(err.Error()))
 			continue
 		}
 		tools = append(tools, additions...)
 	}
 	catalog := mapTools(tools)
 	addSkillTool(&catalog, skills)
-	a.addTaskTools(c, &catalog)
+	a.addTaskTools(c, actor, &catalog)
 	return catalog, nil
 }
 

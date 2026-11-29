@@ -16,7 +16,7 @@ var (
 	profileSet     = service.Proto[*pb.ProfileSetRequest, *pb.ProfileSetResponse]("core.profile.set")
 )
 
-func setProfile(c *sdk.Context, path string, value any) error {
+func setProfile(c *sdk.CommandContext, path string, value any) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -33,7 +33,7 @@ func setProfile(c *sdk.Context, path string, value any) error {
 	return c.Reply(text)
 }
 
-func (a *component) selectProfile(c *sdk.Context, name string) error {
+func (a *component) selectProfile(c *sdk.CommandContext, name string) error {
 	c.StopPropagation()
 	if name != "" {
 		id := ""

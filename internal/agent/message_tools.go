@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,23 +24,30 @@ const (
 	sendMessageOperation  = "agent/send_message"
 )
 
-// messageRound 捕获一轮的目标、声明和附件；交互发送始终保留原 Context 的父调用。
-type messageRound struct {
-	context     *sdk.Context
-	target      taskTarget
-	scheduled   bool
-	description *message.OutboundDescription
-	attachments map[string]message.MediaSource
-	history     []conversationEntry // 按实际投递顺序追加，富消息仅保存文字摘要与回执。
+// messageCall 供交互与任务共用取消和翻译，回复操作保留在延续上下文。
+type messageCall interface {
+	context.Context
+	T(string, ...any) string
 }
 
-func newMessageRound(c *sdk.Context, target taskTarget, scheduled bool, attachments map[string]message.MediaSource) (*messageRound, error) {
-	r := &messageRound{context: c, target: target, scheduled: scheduled, attachments: attachments}
+// messageRound 捕获一轮的目标、声明和附件；交互发送始终保留原 Context 的父调用。
+type messageRound struct {
+	context      messageCall
+	conversation *sdk.ContinuationContext
+	target       taskTarget
+	scheduled    bool
+	description  *message.OutboundDescription
+	attachments  map[string]message.MediaSource
+	history      []conversationEntry // 按实际投递顺序追加，富消息仅保存文字摘要与回执。
+}
+
+func newMessageRound(c messageCall, target taskTarget, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*messageRound, error) {
+	r := &messageRound{context: c, conversation: conversation, target: target, scheduled: conversation == nil, attachments: attachments}
 	var err error
-	if scheduled {
+	if r.scheduled {
 		r.description, err = sdk.DescribeMessage(c, target.session(), sdk.Via(target.Instance))
 	} else {
-		r.description, err = c.DescribeMessage(target.session(), sdk.Via(target.Instance))
+		r.description, err = conversation.DescribeMessage(target.session(), sdk.Via(target.Instance))
 	}
 	return r, err
 }
@@ -140,7 +148,7 @@ func (r *messageRound) messageSources(format message.MessageFormat) ([]string, b
 		}
 	}
 	available["attachment"] = available["attachment"] && !r.scheduled && len(r.attachments) > 0
-	available["local_path"] = isMediaFormat(format.Name) && available["media_ref"] && !r.scheduled && r.context.User() != "" && r.context.Has(sdk.Admin)
+	available["local_path"] = isMediaFormat(format.Name) && available["media_ref"] && !r.scheduled && r.conversation.User() != "" && r.conversation.Has(sdk.Admin)
 	sources := []string{}
 	if format.Status == message.SupportUnsupported {
 		return sources, false

@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#25364a"/><path d="M14 17h36v25H33L22 50v-8h-8z" fill="#9ee8cf"/><circle cx="25" cy="29" r="3" fill="#25364a"/><circle cx="39" cy="29" r="3" fill="#25364a"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect width="128" height="128" rx="24" fill="#111111"/>
+  <!-- 主四芒星 -->
+  <path d="M58 30C60.2 51.8 68.2 59.8 90 62C68.2 64.2 60.2 72.2 58 94C55.8 72.2 47.8 64.2 26 62C47.8 59.8 55.8 51.8 58 30Z" fill="#FFFFFF"/>
+  <!-- 右上伴星 -->
+  <path d="M92 26C92.8 33.4 95.6 36.2 103 37C95.6 37.8 92.8 40.6 92 48C91.2 40.6 88.4 37.8 81 37C88.4 36.2 91.2 33.4 92 26Z" fill="#FFFFFF"/>
+</svg>

@@ -12,7 +12,7 @@ import (
 )
 
 // captionImages 按原顺序输出描述与来源路径，转述失败的图片保留占位。
-func (a *component) captionImages(c *sdk.Context, db *gorm.DB, model *configuredModel, text string, images []provider.Image, paths []string) string {
+func (a *component) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model *configuredModel, text string, images []provider.Image, paths []string) string {
 	var content strings.Builder
 	for index, image := range images {
 		if len(paths) > 0 {

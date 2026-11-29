@@ -33,7 +33,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 		}
 		var text strings.Builder
 		pending := first.text
-		results, err := r.context.Stream(func(context.Context) (string, error) {
+		results, err := r.conversation.Stream(func(context.Context) (string, error) {
 			if pending != "" {
 				delta := pending
 				pending = ""

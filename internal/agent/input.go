@@ -36,7 +36,7 @@ func commandConversationChain(arguments, original message.Chain) message.Chain {
 }
 
 // readConversationInput 展开节点与引用，引用的读取失败作为缺失项留在本轮输入。
-func readConversationInput(c *sdk.Context, chain message.Chain) (*conversationInput, error) {
+func readConversationInput(c *sdk.ContinuationContext, chain message.Chain) (*conversationInput, error) {
 	input := &conversationInput{attachments: make(map[string]message.MediaSource), references: make(map[string]bool)}
 	if err := input.readChain(c, chain, "message", false, false); err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func readConversationInput(c *sdk.Context, chain message.Chain) (*conversationIn
 	return input, nil
 }
 
-func (input *conversationInput) readChain(c *sdk.Context, chain message.Chain, path string, nested, partial bool) error {
+func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain message.Chain, path string, nested, partial bool) error {
 	for index, segment := range chain {
 		at := fmt.Sprintf("%s[%d]", path, index)
 		if err := input.readSegment(c, segment, at, nested, partial); err != nil {
@@ -60,7 +60,7 @@ func (input *conversationInput) readChain(c *sdk.Context, chain message.Chain, p
 	return nil
 }
 
-func (input *conversationInput) readSegment(c *sdk.Context, segment message.Segment, at string, nested, partial bool) error {
+func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment message.Segment, at string, nested, partial bool) error {
 	switch value := segment.(type) {
 	case message.TextSegment:
 		input.text.WriteString(value.Text)
@@ -145,7 +145,7 @@ func (input *conversationInput) readSegment(c *sdk.Context, segment message.Segm
 	return nil
 }
 
-func (input *conversationInput) readNode(c *sdk.Context, item message.ForwardItem, path string, partial bool) error {
+func (input *conversationInput) readNode(c *sdk.ContinuationContext, item message.ForwardItem, path string, partial bool) error {
 	fmt.Fprintf(&input.text, "\n[node %s", path)
 	if item.Source != nil {
 		fmt.Fprintf(&input.text, " author=%q user_id=%q", item.Source.DisplayName, item.Source.ExternalUserID)
@@ -159,7 +159,7 @@ func (input *conversationInput) readNode(c *sdk.Context, item message.ForwardIte
 	return err
 }
 
-func (input *conversationInput) readReference(c *sdk.Context, reference message.ReferenceSegment, path string) error {
+func (input *conversationInput) readReference(c *sdk.ContinuationContext, reference message.ReferenceSegment, path string) error {
 	session, id, instance, err := message.ParseRef(reference.Ref)
 	if err != nil {
 		return err

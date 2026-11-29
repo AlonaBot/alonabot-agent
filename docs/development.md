@@ -13,6 +13,12 @@ Keep the Go bin directory on PATH. For cross-repository development, a local `go
 
 The existing GORM dependency uses upstream releases pinned in `go.mod`.
 
+## SDK callback types
+
+Commands use `sdk.CommandContext`, platform events use `sdk.EventContext`, services use `sdk.ServiceContext`, and scheduled tasks use `sdk.TaskContext`. Conversations run in `sdk.ContinuationContext`. Memory scopes share a small identity interface; tool catalogs share standard `context.Context` and an explicit identity snapshot.
+
+These source interfaces require a Core SDK with specialized Context types. Use a local Go workspace for cross-repository development, then update the SDK reference in `go.mod` to a version containing these interfaces for the coordinated release.
+
 ## Verify a change
 
 Select checks by the affected behavior. CI runs the following Go checks for Go, dependency, and CI gate changes; component resources and checking workflows also trigger `alonabot check .`.

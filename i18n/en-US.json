@@ -1,7 +1,7 @@
 {
   "metadata": {
     "name": "AlonaBot Agent",
-    "description": "Official conversational agent"
+    "description": "Official AI Agent with multi-LLM providers, personas, memory, MCP servers, skills, vision, scheduled tasks, and tools."
   },
   "messages": {
     "agent.send_message.confirm": "Send message to {target} via {instance}",

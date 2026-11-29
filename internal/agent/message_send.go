@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -124,7 +125,7 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) string {
 	if r.scheduled {
 		support, err = sdk.CheckMessage(r.context, r.target.session(), chain, sdk.Via(r.target.Instance))
 	} else {
-		support, err = r.context.CheckMessage(r.target.session(), chain, sdk.Via(r.target.Instance))
+		support, err = r.conversation.CheckMessage(r.target.session(), chain, sdk.Via(r.target.Instance))
 	}
 	if err != nil {
 		return toolResult("", err)
@@ -136,14 +137,14 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) string {
 	if r.scheduled {
 		result, err = sdk.Send(r.context, r.target.session(), chain, sdk.Via(r.target.Instance), sdk.RequireOriginalSegmentIndexes())
 	} else {
-		result, err = r.context.Send(chain, sdk.RequireOriginalSegmentIndexes())
+		result, err = r.conversation.Send(chain, sdk.RequireOriginalSegmentIndexes())
 	}
 	receipt := sendReceipt(result, err)
 	r.history = append(r.history, conversationEntry{Role: roleAssistant, Kind: "rich", Content: summary + "\n" + messageJSON(receipt)})
 	return messageJSON(receipt)
 }
 
-func uploadMessageFile(c *sdk.Context, path string) (message.MediaSource, error) {
+func uploadMessageFile(c context.Context, path string) (message.MediaSource, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return message.MediaSource{}, fmt.Errorf("open message file %q: %w", path, err)
@@ -348,7 +349,7 @@ func (r *messageRound) messageSource(source map[string]string, uploads map[strin
 			}
 			return attachment, nil
 		case "local_path":
-			if r.scheduled || r.context.User() == "" || !r.context.Has(sdk.Admin) {
+			if r.scheduled || r.conversation.User() == "" || !r.conversation.Has(sdk.Admin) {
 				return message.MediaSource{}, errcode.PermissionDenied.New("local_path requires an interactive Core Admin")
 			}
 			if !filepath.IsAbs(value) {
