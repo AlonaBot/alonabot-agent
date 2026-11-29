@@ -1,7 +1,7 @@
 // Agent 页面只通过套件桥读取数据，所有用户内容均作为文本节点呈现。
 'use strict';
 (() => {
-  const page = location.pathname.split('/').pop();
+  const page = new URL(document.baseURI).pathname.split('/').pop();
   const app = document.querySelector('#app');
   const dialog = document.querySelector('#dialog');
   const api = window.AlonaBot;

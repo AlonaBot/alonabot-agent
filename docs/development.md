@@ -34,7 +34,7 @@ end
 alonabot check .
 ```
 
-Management pages load the active WebUI's shared resources from `/page/page.js` and `/page/page.css`. The Agent provides page HTML, `assets/pages.js`, `assets/pages.css`, and business endpoints. Update the WebUI to a version providing these paths before deploying these pages.
+The WebUI fetches management-page HTML, injects its chosen shared scripts and styles, and loads it into a sandboxed iframe. The Agent provides page HTML, `assets/pages.js`, `assets/pages.css`, and business endpoints, using `window.AlonaBot` for shared APIs. Pages identify their original path through `document.baseURI`. Deploy a WebUI supporting page assembly before these pages.
 
 This repository has no `go:generate` entry; edit the owned resources directly.
 
