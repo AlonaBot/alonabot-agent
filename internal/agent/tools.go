@@ -152,7 +152,7 @@ func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments js
 			if t.peer != nil {
 				detail = t.peer.config.sanitize(detail)
 			}
-			logger.WarnContext(ctx, fmt.Sprintf("Agent tool %s failed", name), append(fields, "error", detail)...)
+			logger.WarnContext(ctx, fmt.Sprintf("Agent tool %s failed: %s", name, detail), append(fields, "error", detail)...)
 			return
 		}
 		logger.InfoContext(ctx, fmt.Sprintf("Agent finished tool %s in %s", name, time.Since(started).Round(time.Millisecond)), fields...)
