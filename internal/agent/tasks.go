@@ -1,13 +1,13 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
@@ -42,9 +42,17 @@ type scheduledPrompt struct {
 	CreatedAt string      `json:"created_at"` // RFC 3339 纳秒时间。
 }
 
-func currentTaskTarget(c *sdk.Context) taskTarget {
-	adapter, chat, thread, _ := message.ParseSID(c.Session())
-	return taskTarget{Instance: c.Instance(), Chat: message.SID(adapter, chat, ""), Thread: thread}
+// taskActor 保存本轮工具可用的身份快照；后台任务使用缺省身份。
+type taskActor struct {
+	Creator      taskCreator
+	Target       taskTarget
+	Admin        bool
+	Capabilities []message.Capability
+}
+
+func currentTaskTarget(session, instance string) taskTarget {
+	adapter, chat, thread, _ := message.ParseSID(session)
+	return taskTarget{Instance: instance, Chat: message.SID(adapter, chat, ""), Thread: thread}
 }
 
 func (t taskTarget) session() string {
@@ -56,19 +64,19 @@ func (t taskTarget) sameChat(other taskTarget) bool {
 	return t.Instance == other.Instance && t.Chat == other.Chat && t.Thread == other.Thread
 }
 
-func (a *component) addTaskTools(c *sdk.Context, catalog *toolCatalog) {
+func (a *component) addTaskTools(ctx context.Context, actor taskActor, catalog *toolCatalog) {
 	for _, tool := range []roundTool{
-		{local: func(args json.RawMessage) string { return scheduleTask(c, args) }, definition: provider.Tool{Name: "schedule_task", Description: "Schedule an agent prompt for this chat (Core Admin only). Set exactly one non-empty trigger; unused optional fields may be omitted.", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`)}},
-		{local: func(args json.RawMessage) string { return listTasks(c) }, definition: provider.Tool{Name: "list_tasks", Description: "List scheduled agent tasks in this chat", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}},
-		{local: func(args json.RawMessage) string { return cancelTask(c, args) }, definition: provider.Tool{Name: "cancel_task", Description: "Cancel a scheduled agent task in this chat (Core Admin only)", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)}},
+		{local: func(args json.RawMessage) string { return scheduleTask(ctx, actor, args) }, definition: provider.Tool{Name: "schedule_task", Description: "Schedule an agent prompt for this chat (Core Admin only). Set exactly one non-empty trigger; unused optional fields may be omitted.", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`)}},
+		{local: func(args json.RawMessage) string { return listTasks(ctx, actor.Target) }, definition: provider.Tool{Name: "list_tasks", Description: "List scheduled agent tasks in this chat", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}},
+		{local: func(args json.RawMessage) string { return cancelTask(ctx, actor, args) }, definition: provider.Tool{Name: "cancel_task", Description: "Cancel a scheduled agent task in this chat (Core Admin only)", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)}},
 	} {
 		catalog.byName[tool.definition.Name] = tool
 		catalog.definitions = append(catalog.definitions, tool.definition)
 	}
 }
 
-func scheduleTask(c *sdk.Context, arguments json.RawMessage) string {
-	if !c.Has(sdk.Admin) {
+func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage) string {
+	if !actor.Admin {
 		return "error: PERMISSION_DENIED"
 	}
 	// 1. 在调用 Core 前验证输入组合与 Agent 的间隔下限。
@@ -122,8 +130,8 @@ func scheduleTask(c *sdk.Context, arguments json.RawMessage) string {
 	if err := toolapi.Confirm(c, "agent/schedule_task", taskSummary(input.Prompt, trigger), toolapi.Unspecified); err != nil {
 		return toolResult("", err)
 	}
-	args := scheduledPrompt{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c), Prompt: input.Prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	for _, capability := range c.Event().Capabilities {
+	args := scheduledPrompt{Creator: actor.Creator, Target: actor.Target, Prompt: input.Prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	for _, capability := range actor.Capabilities {
 		if capability.Name == "message.send" && capability.Supported && capability.TextLimit != nil {
 			args.Target.TextLimit = capability.TextLimit.Max
 			args.Target.TextUnit = capability.TextLimit.Unit
@@ -163,7 +171,7 @@ func taskSummary(prompt, trigger string) string {
 	return summary[:end] + omitted
 }
 
-func listTasks(c *sdk.Context) string {
+func listTasks(c context.Context, target taskTarget) string {
 	instances, err := agentTask.List(c)
 	if err != nil {
 		return toolResult("", err)
@@ -178,7 +186,6 @@ func listTasks(c *sdk.Context) string {
 		NextAt   *time.Time `json:"next_at"`
 	}
 	tasks := []listedTask{}
-	target := currentTaskTarget(c)
 	for _, instance := range instances {
 		if !instance.Args.Target.sameChat(target) {
 			continue
@@ -192,8 +199,8 @@ func listTasks(c *sdk.Context) string {
 	return taskJSON(tasks)
 }
 
-func cancelTask(c *sdk.Context, arguments json.RawMessage) string {
-	if !c.Has(sdk.Admin) {
+func cancelTask(c context.Context, actor taskActor, arguments json.RawMessage) string {
+	if !actor.Admin {
 		return "error: PERMISSION_DENIED"
 	}
 	var input struct {
@@ -213,7 +220,7 @@ func cancelTask(c *sdk.Context, arguments json.RawMessage) string {
 		return toolResult("", err)
 	}
 	for _, instance := range instances {
-		if instance.Key == input.ID && instance.Args.Target.sameChat(currentTaskTarget(c)) {
+		if instance.Key == input.ID && instance.Args.Target.sameChat(actor.Target) {
 			err := agentTask.Cancel(c, input.ID)
 			if errcode.Of(err) == errcode.NotFound {
 				return "error: NOT_FOUND"
