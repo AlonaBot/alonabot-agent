@@ -105,4 +105,25 @@ func TestRichMessages(t *testing.T) {
 	if strings.Contains(string(lastTools), "Run a shell command") {
 		t.Fatal("choice inherited the original administrator's tools")
 	}
+	reference := message.ReferenceSegment{
+		Ref: message.Ref(message.SID(plugintest.AdapterID, "group:rich", ""), "quoted", plugintest.InstanceID),
+		Snapshot: &message.ForwardItem{Chain: message.Chain{
+			message.Text("quoted original"),
+			message.ImageSegment{Source: message.MediaSource{HTTPSURL: "https://example.com/quoted.png"}},
+			message.Text("readable after failed image"),
+		}},
+	}
+	referenced := h.Message(chat, owner, message.Chain{reference, message.Text("/ask current question")})
+	referenced.RequireReply(t, "plain reply")
+	mu.Lock()
+	lastJSON, _ = json.Marshal(requests[len(requests)-1]["messages"])
+	mu.Unlock()
+	for _, text := range []string{"current question", "quoted original", "readable after failed image", "unavailable"} {
+		if !strings.Contains(string(lastJSON), text) {
+			t.Fatalf("reference input lost %q: %s", text, lastJSON)
+		}
+	}
+	if strings.Count(string(lastJSON), "quoted original") != 1 || strings.Contains(string(lastJSON), "/ask") {
+		t.Fatalf("reference repeated or command prefix retained: %s", lastJSON)
+	}
 }
