@@ -35,17 +35,17 @@ type conversationEntry struct {
 }
 
 func (a *component) registerConversation(p *sdk.Plugin) {
-	p.Command("ask").Args("text").Permission(sdk.User).Description("Ask the agent").Menu().Handle(func(c *sdk.Context, chain message.Chain) error {
+	p.Command("ask").Args("text").Permission(sdk.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, chain message.Chain) error {
 		c.StopPropagation()
-		return c.Continue(func(c *sdk.Context) error { return a.converse(c, chain) })
+		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain) })
 	})
-	p.On(sdk.MessageCreated).Filter(sdk.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(sdk.NotCommand()).Handle(func(c *sdk.Context) error {
+	p.On(sdk.MessageCreated).Filter(sdk.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(sdk.NotCommand()).Handle(func(c *sdk.EventContext) error {
 		chain := c.Event().Payload.(*message.CreatedPayload).Chain
-		return c.Continue(func(c *sdk.Context) error { return a.converse(c, chain) })
+		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain) })
 	})
 }
 
-func (a *component) converse(c *sdk.Context, chain message.Chain) error {
+func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) error {
 	// 1. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
 	db, err := gormdb.Open(c)
 	if err != nil {
@@ -132,7 +132,7 @@ func (a *component) converse(c *sdk.Context, chain message.Chain) error {
 		return request
 	}
 
-	catalog, err := a.listTools(c, skills)
+	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
 	if err != nil {
 		if c.Err() != nil {
 			return c.Err()

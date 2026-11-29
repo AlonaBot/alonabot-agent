@@ -42,7 +42,7 @@ func (a *component) settings(ctx context.Context, session string, db *gorm.DB) (
 	return settings, nil
 }
 
-func (a *component) updateSettingsFor(c *sdk.Context, session string, update func(*chatSettings)) error {
+func (a *component) updateSettingsFor(c context.Context, session string, update func(*chatSettings)) error {
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return err
@@ -58,18 +58,18 @@ func (a *component) updateSettingsFor(c *sdk.Context, session string, update fun
 }
 
 func (a *component) registerCommands(p *sdk.Plugin) {
-	p.Command("agent", "on").Permission(sdk.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.Context) error {
+	p.Command("agent", "on").Permission(sdk.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return setProfile(c, "triggers", []string{"mention", "wake_word", "private"})
 	})
-	p.Command("agent", "off").Permission(sdk.Admin).Description("Disable free conversation in the current profile").Handle(func(c *sdk.Context) error {
+	p.Command("agent", "off").Permission(sdk.Admin).Description("Disable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return setProfile(c, "triggers", []string{})
 	})
 	p.Command("persona").Args("name").Optional("name").Permission(sdk.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
 	p.Command("provider").Args("name").Optional("name").Permission(sdk.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
 	p.Command("profile").Args("name").Optional("name").Permission(sdk.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
-	p.Command("new").Alias("reset").Permission(sdk.User).Description("Clear this conversation").Menu().Handle(func(c *sdk.Context) error {
+	p.Command("new").Alias("reset").Permission(sdk.User).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		if err := a.resetConversation(c); err != nil {
 			return err
@@ -78,7 +78,7 @@ func (a *component) registerCommands(p *sdk.Plugin) {
 	})
 }
 
-func (a *component) resetConversation(c *sdk.Context) error {
+func (a *component) resetConversation(c *sdk.CommandContext) error {
 	session := conversationKey(c)
 	lock := a.sessionLock(session)
 	lock.Lock()
@@ -105,7 +105,7 @@ func (a *component) resetConversation(c *sdk.Context) error {
 	})
 }
 
-func (a *component) selectPersona(c *sdk.Context, name string) error {
+func (a *component) selectPersona(c *sdk.CommandContext, name string) error {
 	c.StopPropagation()
 	db, err := gormdb.Open(c)
 	if err != nil {
@@ -131,7 +131,7 @@ func (a *component) selectPersona(c *sdk.Context, name string) error {
 	return setProfile(c, "default_persona", name)
 }
 
-func (a *component) selectModel(c *sdk.Context, name string) error {
+func (a *component) selectModel(c *sdk.CommandContext, name string) error {
 	c.StopPropagation()
 	if name == "" {
 		var names []string
