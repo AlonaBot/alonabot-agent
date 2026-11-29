@@ -87,7 +87,7 @@ func (input *conversationInput) readSegment(c *sdk.Context, segment message.Segm
 		input.hasNodes = true
 		items := value.Items
 		var failures []error
-		if value.PlatformForwardID != "" {
+		if value.PlatformForwardID != "" && len(items) == 0 {
 			var err error
 			items, err = c.ReadNodes(value)
 			if err != nil {
