@@ -35,6 +35,8 @@ end
 alonabot check .
 ```
 
+WebUI 读取管理页面 HTML 后注入自己选择的公共脚本与样式，再装入沙箱 iframe。Agent 只提供页面 HTML、`assets/pages.js`、`assets/pages.css` 与业务接口，通过 `window.AlonaBot` 使用公共 API。页面使用 `document.baseURI` 识别原页面路径。部署前先更新支持页面装配的 WebUI。
+
 本仓当前没有 `go:generate` 入口，直接维护对应资源。
 
 文档和 GitHub 元数据检查改动链接、YAML、脚本及 `git diff --check`。CI 的 Repository 比较事件 base SHA 与 HEAD；纯文档改动跳过 Go 检查。PR 记录实际命令、平台、失败与未运行项。

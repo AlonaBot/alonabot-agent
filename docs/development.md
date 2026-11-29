@@ -35,6 +35,8 @@ end
 alonabot check .
 ```
 
+The WebUI fetches management-page HTML, injects its chosen shared scripts and styles, and loads it into a sandboxed iframe. The Agent provides page HTML, `assets/pages.js`, `assets/pages.css`, and business endpoints, using `window.AlonaBot` for shared APIs. Pages identify their original path through `document.baseURI`. Deploy a WebUI supporting page assembly before these pages.
+
 This repository has no `go:generate` entry; edit the owned resources directly.
 
 For documentation and GitHub metadata, check the changed links, YAML and scripts, plus `git diff --check`. In CI, Repository compares the event base SHA with HEAD; docs-only changes skip Go checks. Record actual commands, platform, failures, and unrun checks in the PR.
