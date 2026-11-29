@@ -38,6 +38,7 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 	})
 	p.Command("ask").Args("text").Permission(sdk.User).Description("Ask the agent").Menu().Handle(func(c *sdk.Context, chain message.Chain) error {
 		c.StopPropagation()
+		chain = commandConversationChain(chain, c.Event().Payload.(*message.CreatedPayload).Chain)
 		return c.Continue(func(c *sdk.Context) error { return a.converse(c, chain) })
 	})
 	p.On(sdk.MessageCreated).Filter(sdk.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(sdk.NotCommand()).Handle(func(c *sdk.Context) error {
