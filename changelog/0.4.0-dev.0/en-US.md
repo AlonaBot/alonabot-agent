@@ -16,4 +16,5 @@
 
 ### Fixed
 
+- Scheduled body and rich-message sends retain the trusted task parent, preserving outbound Hook scope and call ancestry ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
 - Local tool and shell invocation errors are logged as failures with a tool name. Text-generation service records use the same model identity from request to completion ([#14](https://github.com/AlonaBot/alonabot-agent/pull/14)).

@@ -82,7 +82,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 			return err
 		}
 		for _, chunk := range chunks {
-			result, err := sdk.Send(c, task.Target.session(), message.Text(chunk), sdk.Via(task.Target.Instance))
+			result, err := c.SendTo(task.Target.session(), message.Text(chunk), sdk.Via(task.Target.Instance))
 			if result != nil {
 				content := chunk
 				if err != nil || result.Status != message.SendAccepted {

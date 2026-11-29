@@ -16,4 +16,5 @@
 
 ### Fixed
 
+- 定时正文与富消息发送保留可信任务父调用，出站 Hook 继承原有作用域和调用祖先链 ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
 - 本地工具与 shell 调用失败时记录正确的失败状态和工具名；文本生成服务从请求到完成沿用一致的模型标识 ([#14](https://github.com/AlonaBot/alonabot-agent/pull/14))。

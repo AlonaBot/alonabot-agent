@@ -24,10 +24,11 @@ const (
 	sendMessageOperation  = "agent/send_message"
 )
 
-// messageCall 供交互与任务共用取消和翻译，回复操作保留在延续上下文。
+// messageCall 供交互与任务共用取消、翻译和显式发送；SendTo 保留原调用的父链。
 type messageCall interface {
 	context.Context
 	T(string, ...any) string
+	SendTo(string, message.Content, ...sdk.SendOption) (*message.SendResult, error)
 }
 
 // messageRound 持有一轮的目标声明、输入附件和发送历史；交互发送沿用延续调用的身份。

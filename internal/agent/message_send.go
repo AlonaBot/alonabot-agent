@@ -141,7 +141,7 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	}
 	var result *message.SendResult
 	if r.scheduled {
-		result, err = sdk.Send(r.context, r.target.session(), chain, sdk.Via(r.target.Instance), sdk.RequireOriginalSegmentIndexes())
+		result, err = r.context.SendTo(r.target.session(), chain, sdk.Via(r.target.Instance), sdk.RequireOriginalSegmentIndexes())
 	} else {
 		result, err = r.conversation.Send(chain, sdk.RequireOriginalSegmentIndexes())
 	}
