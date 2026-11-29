@@ -26,6 +26,7 @@ Select checks by the affected behavior. CI runs the following Go checks for Go, 
 ```fish
 gofmt -l (git ls-files '*.go')
 go vet ./...
+golangci-lint run
 go test -race ./...
 for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64
     set -l parts (string split / $target)
