@@ -57,7 +57,7 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Respon
 	for _, message := range req.Messages {
 		request.Messages = append(request.Messages, provider.Message{Role: message.Role, Content: message.Text})
 	}
-	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "model", selected.name)
+	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
 	var text strings.Builder
 	started := time.Now()
 	result, err := selected.client.Stream(c, request, func(event provider.Event) error {
@@ -69,7 +69,8 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Respon
 		fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
 	}
 	if err != nil {
-		c.Logger().WarnContext(c, fmt.Sprintf("Agent model %s failed", selected.name), append(fields, "error_kind", providerErrorKind(err))...)
+		kind := providerErrorKind(err)
+		c.Logger().WarnContext(c, fmt.Sprintf("Agent model %s failed: %s", selected.name, kind), append(fields, "error_kind", kind)...)
 		return llm.Response{}, errcode.Unavailable.New("provider generation failed")
 	}
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent model %s completed in %s", selected.name, time.Since(started).Round(time.Millisecond)), fields...)
