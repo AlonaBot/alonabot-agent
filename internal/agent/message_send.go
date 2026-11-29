@@ -1,0 +1,417 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/button"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/media"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+)
+
+var agentChoice = button.Define[string]("agent.choice")
+
+// messagePart 承接消息工具的单个片段，Type 决定允许提交的字段。
+type messagePart struct {
+	Type       string            `json:"type"` // 标准格式名或当前目标已声明的扩展名。
+	Text       string            `json:"text"`
+	Entities   []messageEntity   `json:"entities"`
+	Content    string            `json:"content"`     // markdown 正文；text 使用 Text。
+	Source     map[string]string `json:"source"`      // 媒体恰选一种来源；local_path 在确认前只登记路径。
+	Caption    string            `json:"caption"`     // 媒体的可选说明。
+	Filename   string            `json:"filename"`    // file 的无路径展示名。
+	MIME       string            `json:"mime"`        // file 的可选 MIME 元数据。
+	UserID     string            `json:"user_id"`     // mention 的平台用户 ID。
+	Display    string            `json:"display"`     // mention 的可选展示文本；空时由平台选择。
+	MessageRef string            `json:"message_ref"` // quote 的完整句柄，要求同会话、同实例。
+	Nodes      []messageNode     `json:"nodes"`
+	Rows       [][]messageButton `json:"rows"`
+	Version    uint32            `json:"version"` // 扩展的声明版本。
+	Payload    json.RawMessage   `json:"payload"` // 扩展原始载荷，交 Core 按声明的 Schema 校验。
+}
+
+// messageEntity 承接 text 的实体参数，偏移和长度均以 UTF-16 码元计量。
+type messageEntity struct {
+	Type     message.EntityType `json:"type"`
+	Offset   *uint32            `json:"offset_utf16"`     // nil 表示缺失或 null；0 为合法起始偏移。
+	Length   uint32             `json:"length_utf16"`     // 必须为正数。
+	URL      string             `json:"url"`              // EntityTextLink 使用。
+	Language string             `json:"language"`         // EntityPre 的可选语言。
+	UserID   string             `json:"external_user_id"` // EntityTextMention 使用的平台用户 ID。
+}
+
+// messageNode 仅接受 Parts 或 MessageRef 之一，两种节点可在转发中混排。
+type messageNode struct {
+	Parts      []json.RawMessage `json:"parts"`
+	MessageRef string            `json:"message_ref"`
+}
+
+// messageButton 通过 URL 是否存在区分链接与选项；选项只提交可见 Label。
+type messageButton struct {
+	Label string  `json:"label"`
+	URL   *string `json:"url"` // 省略时生成选项按钮；存在时生成链接按钮。
+}
+
+// messageReceipt 汇总逻辑发送、物理投递及调用错误。
+type messageReceipt struct {
+	Status string            `json:"status"`
+	Parts  []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
+	Error  string            `json:"error,omitempty"`
+}
+
+// messageDelivery 记录一次物理投递，片段下标沿用 SDK 回执。
+type messageDelivery struct {
+	Index             uint32   `json:"part_index"` // 物理投递的从零开始的序号。
+	Segments          []uint32 `json:"segments"`   // 从零开始；富消息发送时对应原始 parts，可一次覆盖多项。
+	Status            string   `json:"status"`
+	MessageReferences []string `json:"message_refs"`              // 仅包含平台确认返回 ID 后构造的完整句柄。
+	IDsUnavailable    bool     `json:"ids_unavailable,omitempty"` // 平台声明 ID 不可用，或 accepted 却没有返回 ID。
+	Error             string   `json:"error,omitempty"`
+	ResendSafe        bool     `json:"resend_safe,omitempty"` // 仅明确拒绝或尚未尝试的投递可补发。
+}
+
+func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
+	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
+	var input struct {
+		Parts []json.RawMessage `json:"parts"`
+	}
+	if err := decodeMessageArguments(arguments, &input); err != nil {
+		return "", err
+	}
+	paths := []string{}
+	uploads := map[string]message.MediaSource{}
+	chain, summary, err := r.messageChain(input.Parts, uploads, &paths)
+	if err != nil {
+		return "", err
+	}
+	confirmation := r.context.T("agent.send_message.confirm", "target", r.target.session(), "instance", r.target.Instance)
+	for _, path := range paths {
+		confirmation += "\n" + path
+	}
+	if len(confirmation) > toolSummaryBytes {
+		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", toolSummaryBytes)
+	}
+	if len(paths) > 0 {
+		err = toolapi.ConfirmRequired(r.context, sendMessageOperation, confirmation, toolapi.Write)
+	} else {
+		err = toolapi.Confirm(r.context, sendMessageOperation, confirmation, toolapi.Write)
+	}
+	if err != nil {
+		return "", err
+	}
+	// 2. 管理员确认全部路径后统一上传；上传失败保留具体路径和错误链。
+	for _, path := range paths {
+		if err := r.context.Err(); err != nil {
+			return "", err
+		}
+		source, err := uploadMessageFile(r.context, path)
+		if err != nil {
+			return "", err
+		}
+		uploads[path] = source
+	}
+	if len(paths) > 0 {
+		chain, _, err = r.messageChain(input.Parts, uploads, new([]string))
+		if err != nil {
+			return "", err
+		}
+	}
+	// 3. 预检明确拒绝时返回；其余状态提交一次，并将回执与错误一起写入历史。
+	var support message.SupportStatus
+	if r.scheduled {
+		support, err = sdk.CheckMessage(r.context, r.target.session(), chain, sdk.Via(r.target.Instance))
+	} else {
+		support, err = r.conversation.CheckMessage(r.target.session(), chain, sdk.Via(r.target.Instance))
+	}
+	if err != nil {
+		return "", err
+	}
+	if support == message.SupportUnsupported {
+		return "", errcode.InvalidArgument.New("message combination is unsupported; consult get_message_format")
+	}
+	var result *message.SendResult
+	if r.scheduled {
+		result, err = r.context.SendTo(r.target.session(), chain, sdk.Via(r.target.Instance), sdk.RequireOriginalSegmentIndexes())
+	} else {
+		result, err = r.conversation.Send(chain, sdk.RequireOriginalSegmentIndexes())
+	}
+	receipt := sendReceipt(result, err)
+	r.history = append(r.history, conversationEntry{Role: roleAssistant, Kind: "rich", Content: summary + "\n" + messageJSON(receipt)})
+	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
+	return messageJSON(receipt), nil
+}
+
+// uploadMessageFile 读取并上传已获确认的路径，关闭文件时保留上传和关闭错误。
+func uploadMessageFile(c context.Context, path string) (message.MediaSource, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return message.MediaSource{}, fmt.Errorf("open message file %q: %w", path, err)
+	}
+	ref, uploadError := media.Upload(c, file, "")
+	if err := errors.Join(uploadError, file.Close()); err != nil {
+		return message.MediaSource{}, fmt.Errorf("upload message file %q: %w", path, err)
+	}
+	return ref.Source(), nil
+}
+
+// messageChain 按 parts 原序逐项生成片段，摘要仅保存可读内容，媒体来源留在消息链中。
+func (r *messageRound) messageChain(parts []json.RawMessage, uploads map[string]message.MediaSource, paths *[]string) (message.Chain, string, error) {
+	if len(parts) == 0 {
+		return nil, "", errcode.InvalidArgument.New("parts must be non-empty")
+	}
+	var chain message.Chain
+	var summary strings.Builder
+	for index, raw := range parts {
+		var part messagePart
+		if err := decodeMessageArguments(raw, &part); err != nil {
+			return nil, "", fmt.Errorf("parts[%d]: %w", index, err)
+		}
+		segment, description, err := r.messageSegment(part, raw, uploads, paths)
+		if err != nil {
+			return nil, "", fmt.Errorf("parts[%d]: %w", index, err)
+		}
+		chain = append(chain, segment)
+		fmt.Fprintf(&summary, "[%s] %s\n", part.Type, description)
+	}
+	return chain, strings.TrimSuffix(summary.String(), "\n"), nil
+}
+
+func (r *messageRound) messageSegment(part messagePart, raw json.RawMessage, uploads map[string]message.MediaSource, paths *[]string) (message.Segment, string, error) {
+	// 1. 按实际 type 核对外部字段与空值，再检查目标明确声明的不支持项。
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, "", err
+	}
+	allowed := map[string]string{"text": "text entities", "markdown": "content", "image": "source caption", "video": "source caption", "voice": "source caption", "file": "source caption filename mime", "mention": "user_id display", "quote": "message_ref", "forward": "nodes", "buttons": "rows"}
+	fieldNames, standard := allowed[part.Type]
+	if !standard {
+		fieldNames = "version payload"
+	}
+	for field := range fields {
+		if field != "type" && !strings.Contains(" "+fieldNames+" ", " "+field+" ") {
+			return nil, "", errcode.InvalidArgument.Errorf("field %q is invalid for %s", field, part.Type)
+		}
+		if field != "payload" && bytes.Equal(bytes.TrimSpace(fields[field]), []byte("null")) {
+			return nil, "", errcode.InvalidArgument.Errorf("field %q must not be null", field)
+		}
+	}
+	for _, format := range r.description.Formats {
+		if format.Name == part.Type && format.Status == message.SupportUnsupported {
+			return nil, "", errcode.InvalidArgument.Errorf("format %s is unsupported; consult get_message_format", part.Type)
+		}
+	}
+	// 2. 转换标准片段或声明的扩展；递归节点沿用同一附件和待确认路径集合。
+	switch part.Type {
+	case "text":
+		if part.Text == "" {
+			return nil, "", errcode.InvalidArgument.New("text is required")
+		}
+		entities := []message.TextEntity{}
+		for _, entity := range part.Entities {
+			if entity.Offset == nil || entity.Length == 0 {
+				return nil, "", errcode.InvalidArgument.New("entities require offset_utf16 and positive length_utf16")
+			}
+			if entity.Type < message.EntityBold || entity.Type > message.EntityTextMention {
+				return nil, "", errcode.InvalidArgument.Errorf("unknown text entity %d", entity.Type)
+			}
+			entities = append(entities, message.TextEntity{Type: entity.Type, OffsetUTF16: *entity.Offset, LengthUTF16: entity.Length, URL: entity.URL, Language: entity.Language, ExternalUserID: entity.UserID})
+		}
+		return message.TextSegment{Text: part.Text, Entities: entities}, part.Text, nil
+	case "markdown":
+		if part.Content == "" {
+			return nil, "", errcode.InvalidArgument.New("content is required")
+		}
+		return message.Markdown(part.Content), part.Content, nil
+	case "image", "video", "voice", "file":
+		source, err := r.messageSource(part.Source, uploads, paths)
+		if err != nil {
+			return nil, "", err
+		}
+		switch part.Type {
+		case "image":
+			return message.ImageSegment{Source: source, Caption: part.Caption}, part.Caption, nil
+		case "video":
+			return message.VideoSegment{Source: source, Caption: part.Caption}, part.Caption, nil
+		case "voice":
+			return message.VoiceSegment{Source: source, Caption: part.Caption}, part.Caption, nil
+		default:
+			return message.FileSegment{Source: source, Caption: part.Caption, Filename: part.Filename, MIME: part.MIME}, part.Filename + " " + part.Caption, nil
+		}
+	case "mention":
+		if part.UserID == "" {
+			return nil, "", errcode.InvalidArgument.New("user_id is required")
+		}
+		return message.MentionSegment{ExternalUserID: part.UserID, Display: part.Display}, part.Display + " " + part.UserID, nil
+	case "quote":
+		if _, err := r.messageReference(part.MessageRef); err != nil {
+			return nil, "", err
+		}
+		return message.Quote(part.MessageRef), part.MessageRef, nil
+	case "forward":
+		if len(part.Nodes) == 0 {
+			return nil, "", errcode.InvalidArgument.New("nodes must be non-empty")
+		}
+		nodes := []message.ForwardItem{}
+		var summaries []string
+		var nodeFields []map[string]json.RawMessage
+		if err := json.Unmarshal(fields["nodes"], &nodeFields); err != nil {
+			return nil, "", errcode.InvalidArgument.New(err.Error())
+		}
+		for index, node := range part.Nodes {
+			if len(nodeFields[index]) != 1 || (node.Parts != nil) == (node.MessageRef != "") {
+				return nil, "", errcode.InvalidArgument.Errorf("nodes[%d] requires exactly one of parts or message_ref", index)
+			}
+			if node.MessageRef != "" {
+				id, err := r.messageReference(node.MessageRef)
+				if err != nil {
+					return nil, "", err
+				}
+				nodes = append(nodes, message.ForwardItem{PlatformMessageID: id})
+				summaries = append(summaries, node.MessageRef)
+			} else {
+				chain, summary, err := r.messageChain(node.Parts, uploads, paths)
+				if err != nil {
+					return nil, "", fmt.Errorf("nodes[%d]: %w", index, err)
+				}
+				nodes = append(nodes, message.ForwardItem{Chain: chain})
+				summaries = append(summaries, summary)
+			}
+		}
+		return message.Forward(nodes...), strings.Join(summaries, "\n"), nil
+	case "buttons":
+		if len(part.Rows) == 0 {
+			return nil, "", errcode.InvalidArgument.New("button rows must be non-empty")
+		}
+		rows := [][]message.Button{}
+		var labels []string
+		var buttonFields [][]map[string]json.RawMessage
+		if err := json.Unmarshal(fields["rows"], &buttonFields); err != nil {
+			return nil, "", errcode.InvalidArgument.New(err.Error())
+		}
+		for rowIndex, row := range part.Rows {
+			if len(row) == 0 {
+				return nil, "", errcode.InvalidArgument.New("button row must be non-empty")
+			}
+			buttons := []message.Button{}
+			for buttonIndex, value := range row {
+				if value.Label == "" {
+					return nil, "", errcode.InvalidArgument.New("button label is required")
+				}
+				if _, present := buttonFields[rowIndex][buttonIndex]["url"]; present && value.URL == nil {
+					return nil, "", errcode.InvalidArgument.New("button URL must be a string")
+				}
+				if value.URL != nil {
+					buttons = append(buttons, message.URLButton(value.Label, *value.URL))
+				} else {
+					// 选项仅提交可见标签，点击后按点击者身份开启普通对话。
+					buttons = append(buttons, agentChoice.Button(value.Label, value.Label))
+				}
+				labels = append(labels, value.Label)
+			}
+			rows = append(rows, buttons)
+		}
+		return message.Buttons(rows...), strings.Join(labels, " | "), nil
+	default:
+		for _, format := range r.description.Extensions {
+			if format.Name == part.Type && format.Version == part.Version {
+				if format.Status == message.SupportUnsupported {
+					return nil, "", errcode.InvalidArgument.New("extension is unsupported")
+				}
+				if part.Payload == nil {
+					return nil, "", errcode.InvalidArgument.New("extension payload is required")
+				}
+				return message.Extension(format.AdapterID, format.Name, part.Version, part.Payload), format.Description, nil
+			}
+		}
+		return nil, "", errcode.InvalidArgument.New("unknown format/version; use get_message_format to discover declared formats")
+	}
+}
+
+// messageSource 选择来源；首次遇到 local_path 时只登记路径，确认上传后再用 uploads 重建消息链。
+func (r *messageRound) messageSource(source map[string]string, uploads map[string]message.MediaSource, paths *[]string) (message.MediaSource, error) {
+	if len(source) != 1 {
+		return message.MediaSource{}, errcode.InvalidArgument.New("source requires exactly one of https_url, media_ref, attachment or local_path")
+	}
+	for name, value := range source {
+		if value == "" {
+			return message.MediaSource{}, errcode.InvalidArgument.New("media source must be non-empty")
+		}
+		switch name {
+		case "https_url":
+			parsed, err := url.Parse(value)
+			if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+				return message.MediaSource{}, errcode.InvalidArgument.New("https_url must be an absolute HTTPS URL")
+			}
+			return message.MediaSource{HTTPSURL: value}, nil
+		case "media_ref":
+			return message.MediaSource{MediaRef: value}, nil
+		case "attachment":
+			attachment, exists := r.attachments[value]
+			if !exists {
+				return message.MediaSource{}, errcode.InvalidArgument.Errorf("attachment %q is unavailable in this round", value)
+			}
+			return attachment, nil
+		case "local_path":
+			if r.scheduled || r.conversation.User() == "" || !r.conversation.Has(sdk.Admin) {
+				return message.MediaSource{}, errcode.PermissionDenied.New("local_path requires an interactive Core Admin")
+			}
+			if !filepath.IsAbs(value) {
+				return message.MediaSource{}, errcode.InvalidArgument.New("local_path must be absolute")
+			}
+			if uploaded, exists := uploads[value]; exists {
+				return uploaded, nil
+			}
+			*paths = append(*paths, value)
+			return message.MediaSource{}, nil
+		default:
+			return message.MediaSource{}, errcode.InvalidArgument.Errorf("unknown source %q", name)
+		}
+	}
+	panic("validated source has one entry")
+}
+
+func (r *messageRound) messageReference(ref string) (string, error) {
+	session, id, instance, err := message.ParseRef(ref)
+	if err != nil {
+		return "", err
+	}
+	if session != r.target.session() || instance != r.target.Instance {
+		return "", errcode.InvalidArgument.New("message_ref must belong to the current target and instance")
+	}
+	return id, nil
+}
+
+// sendReceipt 保留分项投递结果与调用错误；result 为 nil 时整体状态为 unknown。
+func sendReceipt(result *message.SendResult, err error) messageReceipt {
+	receipt := messageReceipt{Status: "unknown", Parts: []messageDelivery{}}
+	if err != nil {
+		receipt.Error = err.Error()
+	}
+	if result == nil {
+		return receipt
+	}
+	receipt.Status = map[message.SendStatus]string{message.SendAccepted: "accepted", message.SendPartial: "partial", message.SendRejected: "rejected", message.SendUnknown: "unknown"}[result.Status]
+	for _, part := range result.PartResults {
+		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: "accepted", message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], MessageReferences: []string{}}
+		for _, id := range part.PlatformMessageIDs {
+			delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id, result.AdapterInstanceID))
+		}
+		delivery.IDsUnavailable = part.MessageIDsUnavailable || part.Status == message.PartAccepted && len(delivery.MessageReferences) == 0
+		delivery.ResendSafe = part.Status == message.PartRejected || part.Status == message.PartNotAttempted
+		if part.Error != nil {
+			delivery.Error = part.Error.Error()
+		}
+		receipt.Parts = append(receipt.Parts, delivery)
+	}
+	return receipt
+}

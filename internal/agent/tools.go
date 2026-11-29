@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -22,10 +23,11 @@ import (
 )
 
 const (
-	toolNameLimit  = 64 // 六种 Provider 的共同命名范围。
-	toolNamePrefix = "_"
-	toolHashDigits = 16 // FNV-1a 64 位的十六进制宽度。
-	shellTool      = "agent/shell"
+	toolNameLimit    = 64 // 六种 Provider 的共同命名范围。
+	toolNamePrefix   = "_"
+	toolHashDigits   = 16   // FNV-1a 64 位的十六进制宽度。
+	toolSummaryBytes = 1024 // core.tool.confirm 的 UTF-8 字节上限。
+	shellTool        = "agent/shell"
 )
 
 type roundTool struct {
@@ -36,8 +38,8 @@ type roundTool struct {
 	mcpName    string
 	effect     toolapi.Effect
 	shell      bool
-	local      func(json.RawMessage) string // 插件内工具直接执行，无 Core 策略与确认。
-	blocked    bool                         // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
+	local      func(json.RawMessage) (string, error) // 返回完整结果与执行错误，由 invoke 统一记录与编码。
+	blocked    bool                                  // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
 }
 
 type toolCatalog struct {
@@ -132,25 +134,57 @@ func normalizedToolName(original string) string {
 	return result
 }
 
-func (t roundTool) invoke(ctx context.Context, arguments json.RawMessage) string {
+func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments json.RawMessage) string {
+	// 1. 按工具来源选择可读名称，只记录执行摘要，不记录参数和结果正文。
+	started := time.Now()
+	name := t.original
+	if t.local != nil {
+		name = t.definition.Name
+	}
+	if t.peer != nil {
+		name = t.peer.config.sanitize(name)
+	}
+	logger.InfoContext(ctx, fmt.Sprintf("Agent is calling tool %s", name), "tool", name)
+	var failure error
+	defer func() {
+		fields := []any{"tool", name, "duration_ms", time.Since(started).Milliseconds()}
+		if failure != nil {
+			detail := failure.Error()
+			if t.peer != nil {
+				detail = t.peer.config.sanitize(detail)
+			}
+			logger.WarnContext(ctx, fmt.Sprintf("Agent tool %s failed: %s", name, detail), append(fields, "error", detail)...)
+			return
+		}
+		logger.InfoContext(ctx, fmt.Sprintf("Agent finished tool %s in %s", name, time.Since(started).Round(time.Millisecond)), fields...)
+	}()
+	// 2. 本地与 Core 工具先交回错误，再统一编码，避免把失败结果记成完成。
 	if t.blocked {
+		failure = errcode.PermissionDenied.New("tool requires an interactive actor")
 		return "error: PERMISSION_DENIED"
 	}
 	if t.shell {
-		return runShell(ctx, arguments)
+		result, err := runShell(ctx, arguments)
+		failure = err
+		return toolResult(result, err)
 	}
 	if t.local != nil {
-		return t.local(arguments)
+		result, err := t.local(arguments)
+		failure = err
+		return toolResult(result, err)
 	}
 	if t.peer == nil {
 		result, err := toolapi.Invoke(ctx, t.original, arguments)
+		failure = err
 		return toolResult(string(result), err)
 	}
-	// 参数原文完整展示，确认成功后再发出唯一一次 tools/call。
+	// 3. 参数原文完整展示，确认成功后再发出唯一一次 tools/call。
 	if err := toolapi.Confirm(ctx, t.original, string(arguments), t.effect); err != nil {
+		failure = err
 		return toolResult("", err)
 	}
 	if err := ctx.Err(); err != nil {
+		failure = err
 		return toolResult("", err)
 	}
 	result, err := t.session.CallTool(ctx, &mcp.CallToolParams{Name: t.mcpName, Arguments: arguments})
@@ -163,23 +197,27 @@ func (t roundTool) invoke(ctx context.Context, arguments json.RawMessage) string
 			content = string(encoded)
 		}
 	}
+	failure = err
+	if failure == nil && result != nil && result.IsError {
+		failure = errors.New("MCP tool returned isError")
+	}
 	// 完整 JSON 保留 content 的非文本块、structuredContent、isError；外部错误也先脱敏。
 	return t.peer.config.sanitize(toolResult(content, err))
 }
 
-func runShell(ctx context.Context, arguments json.RawMessage) string {
+func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	var input struct {
 		Command *string `json:"command"`
 	}
 	if err := json.Unmarshal(arguments, &input); err != nil {
-		return toolResult("", errcode.InvalidArgument.New(err.Error()))
+		return "", errcode.InvalidArgument.New(err.Error())
 	}
 	if input.Command == nil {
-		return toolResult("", errcode.InvalidArgument.New("command is required"))
+		return "", errcode.InvalidArgument.New("command is required")
 	}
 	// 1. 完整命令经 Core 策略确认后才启动进程。
 	if err := toolapi.Confirm(ctx, shellTool, *input.Command, toolapi.Destructive); err != nil {
-		return toolResult("", err)
+		return "", err
 	}
 	command := exec.CommandContext(ctx, "sh", "-c", *input.Command)
 	if runtime.GOOS == "windows" {
@@ -195,14 +233,14 @@ func runShell(ctx context.Context, arguments json.RawMessage) string {
 	if errors.As(err, &exitError) {
 		exitCode = exitError.ExitCode()
 	} else if err != nil {
-		return toolResult("", err)
+		return "", err
 	}
 	result, err := json.Marshal(struct {
 		Stdout   string `json:"stdout"`
 		Stderr   string `json:"stderr"`
 		ExitCode int    `json:"exit_code"`
 	}{stdout.String(), stderr.String(), exitCode})
-	return toolResult(string(result), err)
+	return string(result), err
 }
 
 func toolResult(content string, err error) string {

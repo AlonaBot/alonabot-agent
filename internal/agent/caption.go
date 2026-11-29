@@ -23,6 +23,8 @@ func (a *component) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model
 		}
 		request := provider.Request{MaxTokens: model.maxTokens, Messages: []provider.Message{{Role: roleUser, Content: a.config.imageCaptionPrompt, Images: []provider.Image{image}}}}
 		var description strings.Builder
+		started := time.Now()
+		c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting image caption model %s", model.name), "model", model.name)
 		result, err := model.client.Stream(c, request, func(event provider.Event) error {
 			description.WriteString(event.Text)
 			return c.Err()
@@ -41,6 +43,11 @@ func (a *component) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model
 			content.WriteString(imagePlaceholder + "\n")
 			continue
 		}
+		fields := []any{"model", model.name, "duration_ms", time.Since(started).Milliseconds()}
+		if result.Usage != nil {
+			fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
+		}
+		c.Logger().InfoContext(c, fmt.Sprintf("Agent image caption model %s completed in %s", model.name, time.Since(started).Round(time.Millisecond)), fields...)
 		content.WriteString("[image: " + description.String() + "]\n")
 	}
 	content.WriteString(text)

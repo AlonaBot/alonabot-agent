@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -19,19 +20,26 @@ var (
 	errModelUsage = errcode.Internal.New("could not record model usage")
 )
 
-func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog toolCatalog, stream conversationStream, emit func(string) error) error {
+// conversationDelta 将正文增量或富消息发送边界交给外层。
+type conversationDelta struct {
+	text  string
+	flush bool // 为 true 时 text 为空；emit 须完成当前正文投递后返回，才可执行发送工具。
+}
+
+func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request provider.Request, catalog toolCatalog, stream conversationStream, emit func(conversationDelta) error) error {
 	request.Tools = catalog.definitions
 	steps := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		// 1. 收集模型响应并记录用量，正文增量先交给外层投递。
 		var text strings.Builder
 		var calls []provider.ToolCall
 		model, result, err := stream(request, func(event provider.Event) error {
 			if event.Text != "" {
 				text.WriteString(event.Text)
-				if err := emit(event.Text); err != nil {
+				if err := emit(conversationDelta{text: event.Text}); err != nil {
 					return err
 				}
 			}
@@ -52,6 +60,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 		if len(calls) == 0 {
 			return nil
 		}
+		// 2. 按调用顺序执行工具，将完整调用与结果交给模型继续生成。
 		// 保留完整 ToolCall，由目标协议决定是否回传私有 Replay。
 		request.Messages = append(request.Messages, provider.Message{Role: roleAssistant, Content: text.String(), ToolCalls: calls})
 		results := make([]provider.ToolResult, 0, len(calls))
@@ -68,7 +77,10 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 				content = toolResult("", errcode.NotFound.New("unknown tool"))
 			} else {
 				steps++
-				content = tool.invoke(ctx, call.Arguments)
+				if err := emit(conversationDelta{flush: call.Name == sendMessageToolName}); err != nil {
+					return err
+				}
+				content = tool.invoke(ctx, logger, call.Arguments)
 			}
 			if err := ctx.Err(); err != nil {
 				return err

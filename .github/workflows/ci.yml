@@ -66,7 +66,7 @@ jobs:
           fi
           while IFS= read -r -d '' path; do
             case "$path" in
-              *.go|go.mod|go.sum|internal/agent/pages/*|internal/agent/testdata/model_test.wav|.github/workflows/ci.yml) has_go=true ;;
+              *.go|go.mod|go.sum|.golangci.yml|internal/agent/pages/*|internal/agent/testdata/model_test.wav|.github/workflows/ci.yml) has_go=true ;;
             esac
             case "$path" in
               plugin.yaml|*schema*.json|i18n/*|changelog/*|CHANGELOG*|*.go|go.mod|go.sum|assets/icons/agent.svg|internal/agent/pages/*|internal/agent/testdata/model_test.wav|scripts/*|.github/workflows/*) has_component=true ;;
@@ -86,6 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         if: needs.repository.outputs.has_go == 'true' || needs.repository.outputs.has_component == 'true'
         with:
@@ -104,6 +105,11 @@ jobs:
       - name: 静态检查
         if: needs.repository.outputs.has_go == 'true'
         run: go vet ./...
+      - name: golangci-lint
+        if: needs.repository.outputs.has_go == 'true'
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
       - name: 测试并检查数据竞争
         if: needs.repository.outputs.has_go == 'true'
         env:
