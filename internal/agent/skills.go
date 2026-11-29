@@ -30,6 +30,7 @@ const (
 
 type skill struct {
 	name, description, body string
+	managed                 bool
 }
 
 type skillProblem struct {
@@ -56,7 +57,7 @@ func readSkills(directory string) ([]skill, []skillProblem) {
 	}
 	names := make(map[string]bool)
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".skill-upload-") || strings.HasPrefix(entry.Name(), ".skill-backup-") {
 			continue
 		}
 		path := filepath.Join(directory, entry.Name(), skillFileName)
@@ -216,7 +217,7 @@ func addSkillTool(catalog *toolCatalog, skills []skill) {
 	if len(skills) == 0 {
 		return
 	}
-	tool := roundTool{local: func(arguments json.RawMessage) string { return loadSkill(skills, arguments) }, definition: provider.Tool{
+	tool := roundTool{local: func(arguments json.RawMessage) (string, error) { return loadSkill(skills, arguments) }, definition: provider.Tool{
 		Name: loadSkillToolName, Description: "Load the full body of an available skill by name",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`),
 	}}
@@ -224,22 +225,22 @@ func addSkillTool(catalog *toolCatalog, skills []skill) {
 	catalog.definitions = append(catalog.definitions, tool.definition)
 }
 
-func loadSkill(skills []skill, arguments json.RawMessage) string {
+func loadSkill(skills []skill, arguments json.RawMessage) (string, error) {
 	var input struct {
 		Name *string `json:"name"`
 	}
 	if err := json.Unmarshal(arguments, &input); err != nil {
-		return toolResult("", errcode.InvalidArgument.New("invalid skill arguments: "+err.Error()))
+		return "", errcode.InvalidArgument.New("invalid skill arguments: " + err.Error())
 	}
 	if input.Name == nil {
-		return toolResult("", errcode.InvalidArgument.New("name must be a string"))
+		return "", errcode.InvalidArgument.New("name must be a string")
 	}
 	for _, skill := range skills {
 		if skill.name == *input.Name {
-			return skill.body
+			return skill.body, nil
 		}
 	}
-	return "error: NOT_FOUND: unknown skill"
+	return "", errcode.NotFound.New("unknown skill")
 }
 
 // skillSnapshot 返回只读切片；重新读取只替换引用，已开始的轮次保留原目录。
@@ -250,7 +251,10 @@ func (a *component) skillSnapshot() ([]skill, []skillProblem) {
 }
 
 func (a *component) reloadSkills() {
-	skills, problems := readSkills(a.config.skillsDir)
+	a.skillsMu.RLock()
+	managedDir := a.managedSkillsDir
+	a.skillsMu.RUnlock()
+	skills, problems := readAllSkills(a.config.skillsDir, managedDir)
 	a.skillsMu.Lock()
 	a.skills, a.skillProblems = skills, problems
 	a.skillsMu.Unlock()

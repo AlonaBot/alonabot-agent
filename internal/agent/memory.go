@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
@@ -49,18 +50,34 @@ type memoryRecord struct {
 // TableName 固定 Agent 受管数据库中记忆的表名。
 func (memoryRecord) TableName() string { return "memory_record" }
 
-func sessionKey(c *sdk.Context) string { return c.Session() + "@" + c.Instance() }
+// chatIdentity 限定记忆作用域所需的可信身份，命令、服务与延续共用。
+type chatIdentity interface {
+	Session() string
+	Instance() string
+	User() string
+}
+
+func sessionKey(c interface {
+	Session() string
+	Instance() string
+}) string {
+	return c.Session() + "@" + c.Instance()
+}
 
 // conversationKey 只为启用成员会话的群消息追加完整用户身份；笔记仍使用聊天键。
-func conversationKey(c *sdk.Context) string {
+func conversationKey(c interface {
+	chatIdentity
+	Config() config.Values
+	ChatType() message.ChatType
+}) string {
 	key := sessionKey(c)
-	if c.Config().Bool("member_sessions") && c.Event().ChatType == message.ChatGroup && c.User() != "" {
+	if c.Config().Bool("member_sessions") && c.ChatType() == message.ChatGroup && c.User() != "" {
 		return key + "@" + c.User()
 	}
 	return key
 }
 
-func memoryScope(c *sdk.Context, target string) (memoryRecord, error) {
+func memoryScope(c chatIdentity, target string) (memoryRecord, error) {
 	record := memoryRecord{Target: target, Instance: c.Instance()}
 	switch target {
 	case memoryTarget:
@@ -89,7 +106,7 @@ func registerMemory(p *sdk.Plugin) {
 	service.Serve(p, service.JSON[memoryRequest, memoryResponse](memoryTool)).
 		Access(service.AccessPrivate).
 		Tool("Update chat notes or the current user's profile with ordered add, patch, or remove operations. patch and remove require old_text matching exactly one entry. The whole group is atomic.", tool.DefaultAllow).
-		Handle(func(c *sdk.Context, in memoryRequest) (memoryResponse, error) {
+		Handle(func(c *sdk.ServiceContext, in memoryRequest) (memoryResponse, error) {
 			if len(in.Operations) == 0 {
 				return memoryResponse{}, errcode.InvalidArgument.New("memory operations must not be empty")
 			}
@@ -188,7 +205,7 @@ func updateMemory(db *gorm.DB, scopes map[string]memoryRecord, operations []memo
 	})
 }
 
-func memoryText(ctx context.Context, db *gorm.DB, c *sdk.Context, target string) (string, error) {
+func memoryText(ctx context.Context, db *gorm.DB, c chatIdentity, target string) (string, error) {
 	scope, err := memoryScope(c, target)
 	if err != nil {
 		return "", err
@@ -201,7 +218,7 @@ func memoryText(ctx context.Context, db *gorm.DB, c *sdk.Context, target string)
 }
 
 // conversationMemory 须持有会话锁，实际空会话才允许写入第一份冻结快照。
-func (a *component) conversationMemory(c *sdk.Context, db *gorm.DB, key string) ([]conversationEntry, string, error) {
+func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, key string) ([]conversationEntry, string, error) {
 	profile, err := memoryText(c, db, c, userTarget)
 	if err != nil {
 		return nil, "", err
@@ -230,7 +247,7 @@ func (a *component) conversationMemory(c *sdk.Context, db *gorm.DB, key string) 
 	return history, profile, err
 }
 
-func memoryError(c *sdk.Context, err error) error {
+func memoryError(c *sdk.ContinuationContext, err error) error {
 	if c.Err() != nil {
 		return c.Err()
 	}

@@ -18,7 +18,7 @@ type conversationInput struct {
 }
 
 // readConversationInput 按同一消息链展开节点和媒体，命令调用传入已去掉命令前缀的参数链。
-func readConversationInput(c *sdk.Context, chain message.Chain) (*conversationInput, error) {
+func readConversationInput(c *sdk.ContinuationContext, chain message.Chain) (*conversationInput, error) {
 	input := &conversationInput{}
 	if err := input.readChain(c, chain, "message", false); err != nil {
 		return nil, err
@@ -29,7 +29,7 @@ func readConversationInput(c *sdk.Context, chain message.Chain) (*conversationIn
 	return input, nil
 }
 
-func (input *conversationInput) readChain(c *sdk.Context, chain message.Chain, path string, nested bool) error {
+func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain message.Chain, path string, nested bool) error {
 	for index, segment := range chain {
 		at := fmt.Sprintf("%s[%d]", path, index)
 		switch value := segment.(type) {

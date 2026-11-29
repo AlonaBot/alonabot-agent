@@ -16,7 +16,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
-func (a *component) generate(c *sdk.Context, req llm.Request) (llm.Response, error) {
+func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
 	// 1. 许可只取 Core 认证的直接调用方，在请求 Provider 前完成准入。
 	caller := c.Caller()
 	allowed := a.config.llmServiceAllowedPlugins

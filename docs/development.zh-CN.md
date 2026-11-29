@@ -13,6 +13,12 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 现有 GORM 依赖使用 `go.mod` 固定的上游正式版本。
 
+## SDK 回调类型
+
+命令使用 `sdk.CommandContext`，平台事件使用 `sdk.EventContext`，服务使用 `sdk.ServiceContext`，调度任务使用 `sdk.TaskContext`。对话在 `sdk.ContinuationContext` 中执行。记忆作用域共用所需身份的小接口；工具目录共用标准 `context.Context` 与显式身份快照。
+
+这组源码接口需要包含专用 Context 的 Core SDK。跨仓开发通过本地 Go workspace 选择对应 Core；配套发行时将 `go.mod` 的 SDK 引用更新到包含这些接口的版本。
+
 ## 验证改动
 
 按影响选择检查。Go、依赖和 CI 门禁变更触发以下 Go 检查；组件资源和检查工作流变更也触发 `alonabot check .`。
@@ -39,4 +45,4 @@ alonabot check .
 - `plugin.yaml`: 组件身份与打包声明
 - `provider/`、`mcptest/`：Provider 协议与 MCP 模拟端
 
-[Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/development.zh-CN.md) · [Core 插件指南](https://github.com/AlonaBot/AlonaBot/blob/main/docs/plugin-guide.zh-CN.md)
+[Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/development.zh-CN.md) · [组件开发文档](https://alonabot.github.io/docs/tutorial/project)
