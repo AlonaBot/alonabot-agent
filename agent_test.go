@@ -130,3 +130,120 @@ func TestRichMessages(t *testing.T) {
 		t.Fatalf("reference repeated or command prefix retained: %s", lastJSON)
 	}
 }
+
+// TestErrorFeedbackAndUnconfiguredSilence 经真实 Core 与脚本化 Provider 验证未配模型静默与分级错误反馈。
+func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
+	// 1. 未配置对话模型时，自由对话静默，显式 /ask 按身份提示。
+	t.Run("unconfigured_model", func(t *testing.T) {
+		p := agent.New()
+		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, `{}`), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+		owner := plugintest.User{ID: "owner"}
+		member := plugintest.User{ID: "member"}
+
+		freeMember := h.Text(plugintest.Private(member.ID), member, "hello")
+		if len(freeMember.Sends) != 0 {
+			t.Fatalf("unconfigured free chat for member sent %+v, want silence", freeMember.Sends)
+		}
+		freeOwner := h.Text(plugintest.Private(owner.ID), owner, "hello")
+		if len(freeOwner.Sends) != 0 {
+			t.Fatalf("unconfigured free chat for owner sent %+v, want silence", freeOwner.Sends)
+		}
+		h.Text(plugintest.Private(member.ID), member, "/ask hello").RequireReply(t, "No chat model is enabled right now.")
+		h.Text(plugintest.Private(owner.ID), owner, "/ask hello").RequireReply(t, "No chat model is configured yet. Add and select one in WebUI Models, or switch with /provider.")
+	})
+
+	// 2. Provider 失败时按身份分级展示，并对管理员摘要脱敏、展示回退链与中途中断状态。
+	t.Run("tiered_provider_errors", func(t *testing.T) {
+		var mu sync.Mutex
+		mode := "auth"
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&request)
+			model, _ := request["model"].(string)
+			mu.Lock()
+			current := mode
+			mu.Unlock()
+			switch current {
+			case "auth":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":{"message":"Invalid key sk-secret12345678 at https://internal.example/v1"}}`))
+			case "fallback":
+				w.Header().Set("Content-Type", "application/json")
+				if model == "primary-id" {
+					w.WriteHeader(http.StatusTooManyRequests)
+					_, _ = w.Write([]byte(`{"error":{"message":"rate limit reached"}}`))
+					return
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":{"message":"backend down"}}`))
+			case "interrupted":
+				w.Header().Set("Content-Type", "text/event-stream")
+				chunk, _ := json.Marshal(map[string]any{"id": "mid", "object": "chat.completion.chunk", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": "partial"}, "finish_reason": nil}}})
+				_, _ = fmt.Fprintf(w, "data: %s\n\ndata: {\"error\":{\"message\":\"stream dropped\"}}\n\n", chunk)
+			}
+		}))
+		defer upstream.Close()
+
+		p := agent.New()
+		configuration, _ := json.Marshal(map[string]any{
+			"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
+			"models": []any{
+				map[string]any{"name": "primary", "provider": "scripted", "model": "primary-id", "type": "chat", "max_tokens": 1024},
+				map[string]any{"name": "backup", "provider": "scripted", "model": "backup-id", "type": "chat", "max_tokens": 1024},
+			},
+			"chat_model":           "primary",
+			"fallback_chat_models": []string{"backup"},
+			"max_attempts":         1,
+		})
+		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+		group := plugintest.Group("ops")
+		owner := plugintest.User{ID: "owner"}
+		member := plugintest.User{ID: "member"}
+
+		// 普通用户只看到安全分类提示，不泄露模型名或状态码。
+		memberReply := h.Text(group, member, "/ask hi")
+		if len(memberReply.Sends) != 1 || memberReply.Sends[0].Text() != "The chat model configuration is invalid. Please ask an administrator to check it." {
+			t.Fatalf("member sends = %+v", memberReply.Sends)
+		}
+
+		// 管理员在群聊中同样看到无标题的脱敏诊断行。
+		adminReply := h.Text(group, owner, "/ask hi")
+		if len(adminReply.Sends) != 1 {
+			t.Fatalf("admin sends = %+v, want 1", adminReply.Sends)
+		}
+		got := adminReply.Sends[0].Text()
+		for _, want := range []string{
+			"The chat model configuration is invalid. Please ask an administrator to check it.",
+			"Cause: model authentication failed (HTTP 401)",
+			"Attempts: primary (1x, HTTP 401)",
+			"Detail: Invalid key [REDACTED] at [URL]",
+			"Hint: Check the provider API key and permissions in WebUI Models.",
+		} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("admin reply missing %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "sk-secret12345678") || strings.Contains(got, "https://internal.example") {
+			t.Fatalf("admin reply leaked secret or URL:\n%s", got)
+		}
+
+		// 回退链全部失败时，管理员看到完整回退顺序。
+		mu.Lock()
+		mode = "fallback"
+		mu.Unlock()
+		fallbackReply := h.Text(group, owner, "/ask fallback")
+		if len(fallbackReply.Sends) != 1 || !strings.Contains(fallbackReply.Sends[0].Text(), "Attempts: primary (1x, HTTP 429) → backup (1x, HTTP 503)") {
+			t.Fatalf("fallback reply = %+v", fallbackReply.Sends)
+		}
+
+		// 流式已输出正文后中断时，区分中途中断提示。
+		mu.Lock()
+		mode = "interrupted"
+		mu.Unlock()
+		midReply := h.Text(group, member, "/ask stream")
+		if len(midReply.Sends) != 2 || midReply.Sends[0].Text() != "partial" || midReply.Sends[1].Text() != "The reply was interrupted before completing. Please try again." {
+			t.Fatalf("interrupted sends = %+v", midReply.Sends)
+		}
+	})
+}

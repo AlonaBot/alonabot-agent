@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
-	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/provider"
@@ -36,12 +36,12 @@ type conversationEntry struct {
 
 func (a *component) registerConversation(p *sdk.Plugin) {
 	button.On(p, agentChoice).Permission(sdk.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
-		return a.converse(c, message.Chain{message.Text(label)})
+		return a.converse(c, message.Chain{message.Text(label)}, true)
 	})
 	p.Command("ask").Args("text").Permission(sdk.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, chain message.Chain) error {
 		c.StopPropagation()
 		chain = commandConversationChain(chain, c.Event().Payload.(*message.CreatedPayload).Chain)
-		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain) })
+		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, true) })
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.On(sdk.MessageCreated).Filter(sdk.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(sdk.NotCommand()).Handle(func(c *sdk.EventContext) error {
@@ -53,12 +53,25 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 			return nil
 		}
 		chain := c.Event().Payload.(*message.CreatedPayload).Chain
-		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain) })
+		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, false) })
 	})
 }
 
-func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) error {
-	// 1. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
+func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool) error {
+	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
+	selected := a.config.model(c.Config().String("chat_model"))
+	if selected == nil || selected.modelType != modelChat {
+		if !explicit {
+			c.Logger().DebugContext(c, "Skipping free chat because no chat model is configured")
+			return nil
+		}
+		if c.Has(sdk.Admin) {
+			return c.Reply(c.T("agent.no_model.admin"))
+		}
+		return c.Reply(c.T("agent.no_model"))
+	}
+
+	// 2. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return memoryError(c, err)
@@ -71,11 +84,6 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 	if err != nil {
 		lock.Unlock()
 		return err
-	}
-	selected := a.config.model(c.Config().String("chat_model"))
-	if selected == nil || selected.modelType != modelChat {
-		lock.Unlock()
-		return c.Reply(c.T("agent.no_model"))
 	}
 	// 快照初始化与 reset 共用会话锁；生成期间释放，由代次保护最终追加。
 	history, profile, err := a.conversationMemory(c, db, session)
@@ -91,7 +99,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 	input, err := readConversationInput(c, chain)
 	if err != nil {
 		c.Logger().ErrorContext(c, "message content read failed", "error", err)
-		return errors.Join(err, c.Reply(c.T("agent.input_error", "error", err.Error())))
+		return errors.Join(err, c.Reply(formatInputError(c, err)))
 	}
 	incoming := input.images
 	imagesToSave := incoming
@@ -150,7 +158,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 			return c.Err()
 		}
 		c.Logger().ErrorContext(c, "tool directory failed", "error", err)
-		return c.Reply(c.T("agent.tools_error", "code", errcode.Unavailable.String()))
+		return c.Reply(formatServiceError(c, "agent.tools_error", err))
 	}
 	round, err := newMessageRound(c, currentTaskTarget(c.Session(), c.Instance()), c, input.attachments)
 	if err != nil {
@@ -158,7 +166,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 	}
 	round.addTools(&catalog)
 
-	// 2. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
+	// 3. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
 	var usedCaption bool
 	retry := a.config.retryStream(c, c.Logger(), selected, prepare)
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
@@ -173,7 +181,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 	})
 	toolLimitReached := errors.Is(providerError, errToolLimit)
 
-	// 3. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
+	// 4. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
 	user := conversationEntry{Role: roleUser, Content: plainText, ImagePaths: input.imagePaths}
 	if usedCaption {
 		user.Content = *captioned
@@ -192,7 +200,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 		}
 	}
 	if toolLimitReached {
-		return c.Reply(c.T("agent.tool_limit"))
+		return c.Reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolStepLimit)))
 	}
 	if providerError != nil {
 		if c.Err() != nil {
@@ -202,7 +210,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 			return providerError
 		}
 		c.Logger().ErrorContext(c, "provider conversation failed", "error", providerError)
-		return errors.Join(providerError, c.Reply(c.T("agent.error", "code", errcode.Unavailable.String())))
+		return errors.Join(providerError, c.Reply(formatProviderError(c, providerError)))
 	}
 	return nil
 }

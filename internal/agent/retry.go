@@ -14,6 +14,23 @@ const providerRetryInterval = time.Second
 // conversationStream 返回实际作答的模型配置名与该次请求的结果。
 type conversationStream func(provider.Request, func(provider.Event) error) (string, provider.Result, error)
 
+// modelAttempt 记录单个模型配置在一次请求中的尝试次数与最终失败报告。
+type modelAttempt struct {
+	model    string
+	attempts int64
+	report   provider.ErrorReport
+}
+
+// attemptFailure 保留回退链中每个模型的失败记录与是否已中途交付正文。
+type attemptFailure struct {
+	attempts    []modelAttempt
+	interrupted bool
+	cause       error
+}
+
+func (e *attemptFailure) Error() string { return e.cause.Error() }
+func (e *attemptFailure) Unwrap() error { return e.cause }
+
 // retryStream 为工具循环的每次请求重新尝试模型链；工具结果由循环持有。
 func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, selected *configuredModel, prepare func(*configuredModel, provider.Request) provider.Request) conversationStream {
 	models := []*configuredModel{selected}
@@ -26,7 +43,10 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 	}
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		var lastError error
+		var tried []modelAttempt
 		for _, model := range models {
+			var modelError error
+			var attempts int64
 			for attempt := int64(1); ; attempt++ {
 				if lastError != nil {
 					timer := time.NewTimer(providerRetryInterval)
@@ -49,6 +69,7 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 				}
 				current.MaxTokens = model.maxTokens
 				started := time.Now()
+				attempts = attempt
 				logger.InfoContext(ctx, fmt.Sprintf("Agent is requesting model %s (attempt %d)", model.name, attempt), "model", model.name, "attempt", attempt)
 				delivered := false
 				result, err := model.client.Stream(ctx, current, func(event provider.Event) error {
@@ -70,15 +91,20 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return "", provider.Result{}, ctxErr
 				}
+				modelError = err
 				if delivered || !provider.Retryable(err) {
-					return "", provider.Result{}, err
+					tried = append(tried, modelAttempt{model: model.name, attempts: attempts, report: provider.ClassifyError(err)})
+					return "", provider.Result{}, &attemptFailure{attempts: tried, interrupted: delivered, cause: err}
 				}
 				lastError = err
 				if attempt == s.maxAttempts {
 					break
 				}
 			}
+			if modelError != nil {
+				tried = append(tried, modelAttempt{model: model.name, attempts: attempts, report: provider.ClassifyError(modelError)})
+			}
 		}
-		return "", provider.Result{}, lastError
+		return "", provider.Result{}, &attemptFailure{attempts: tried, cause: lastError}
 	}
 }
