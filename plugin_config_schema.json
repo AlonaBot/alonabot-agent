@@ -417,6 +417,7 @@
   "triggers": {
     "type": "list",
     "description": "Free conversation triggers",
+    "hint": "Private chats and group mentions or replies are enabled by default. Clear all triggers to disable free conversation.",
     "options": [
       "mention",
       "wake_word",
@@ -427,7 +428,10 @@
       "Wake word",
       "Private chat"
     ],
-    "default": [],
+    "default": [
+      "private",
+      "mention"
+    ],
     "profile": true
   },
   "wake_words": {
