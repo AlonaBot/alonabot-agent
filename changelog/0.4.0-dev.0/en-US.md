@@ -11,11 +11,15 @@
 
 ### Changed
 
+- Free conversation defaults to private chats and group mentions or replies (`["private", "mention"]`); explicitly saved trigger settings are preserved.
+
 - Interactive and scheduled conversations deliver body segments around rich messages and retain ordered text summaries and complete delivery receipts in history ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
 - Rich-message sends reject `BeforeSend` chain changes before platform delivery, preserving receipt indexes for the original `parts` and retaining the rejected result and error in history ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
 - Scheduled body splitting uses the target's current outbound description. This candidate requires the Core SDK outbound description, message check, required confirmation, original segment index, and inbound reference snapshot APIs ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
 
 ### Fixed
+
+- Triggered free conversations without an available default chat model log a warning once per Agent instance, directing administrators to set a default chat model on the WebUI Models page.
 
 - Scheduled body and rich-message sends retain the trusted task parent, preserving outbound Hook scope and call ancestry ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
 - Local tool and shell invocation errors are logged as failures with a tool name. Text-generation service records use the same model identity from request to completion ([#14](https://github.com/AlonaBot/alonabot-agent/pull/14)).

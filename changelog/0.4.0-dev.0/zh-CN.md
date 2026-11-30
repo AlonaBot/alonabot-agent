@@ -11,11 +11,15 @@
 
 ### Changed
 
+- 自由对话默认开启私聊与群聊提及或回复（`["private", "mention"]`），已保存的显式触发设置保持不变。
+
 - 交互与定时对话按正文、富消息、后续正文的顺序投递，历史保留有序文字摘要与完整发送回执 ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
 - 富消息在平台投递前拒绝 `BeforeSend` 改链，回执保留原始 `parts` 下标，历史保留 rejected 结果及错误 ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
 - 定时正文按目标当前出站描述分块。本候选需要提供出站描述、消息预检、必确认、原始片段下标及入站引用快照接口的 Core SDK ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
 
 ### Fixed
+
+- 命中自由对话触发条件但缺少可用默认对话模型时记录 WARN，提示管理员在 WebUI 模型页设置默认对话模型；每个 Agent 实例只记录一次。
 
 - 定时正文与富消息发送保留可信任务父调用，出站 Hook 继承原有作用域和调用祖先链 ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
 - 本地工具与 shell 调用失败时记录正确的失败状态和工具名；文本生成服务从请求到完成沿用一致的模型标识 ([#14](https://github.com/AlonaBot/alonabot-agent/pull/14))。

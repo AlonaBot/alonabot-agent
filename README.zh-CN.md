@@ -20,7 +20,7 @@
 ## 功能
 
 - **多模型接入**：支持 OpenAI、Anthropic、Gemini、DeepSeek、Ollama 和 OpenAI 兼容服务，可配置重试与备用对话模型。
-- **灵活对话**：通过 `/ask` 提问，也可开启群聊提及或回复、唤醒词、私聊触发，并按群成员分开保存会话。
+- **灵活对话**：通过 `/ask` 提问，默认支持私聊与群聊提及或回复，可另行开启唤醒词触发，并按群成员分开保存会话。
 - **人设与记忆**：按配置文件选择人设，持久保存会话笔记与用户档案。
 - **图片与引用理解**：读取引用和合并转发消息链，为识图模型传入图片，或为纯文本模型配置图像转述。
 - **工具、MCP 与技能**：调用插件工具，连接 `stdio` 或 `streamable-http` MCP 服务，加载 Markdown 技能，修改后可手动重新读取。
@@ -68,7 +68,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 | `chat_model` | 使用的对话模型配置名称 | 未指定 |
 | `default_persona` | 当前配置文件选择的人设 | 未指定 |
 | `history_entries` | 保留的会话历史条数 | `20` |
-| `triggers` | 自由对话触发方式：`mention`、`wake_word`、`private` | `[]`（关闭） |
+| `triggers` | 自由对话触发方式：`mention`、`wake_word`、`private` | `["private", "mention"]` |
 | `wake_words` | 触发对话的唤醒词 | `[]` |
 | `member_sessions` | 按群成员分开保存会话 | `false` |
 | `max_attempts` | 每个对话模型的最大尝试次数，含首次请求，至少为 1 | `3` |
@@ -81,7 +81,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 
 提供商协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 和 `ollama-chat`。
 
-管理员可通过 `/provider`、`/persona` 和 `/profile` 切换对话模型、人设和配置文件。设置 `triggers` 可开启自由对话，其中 `mention` 包含群聊提及和回复。
+管理员可通过 `/provider`、`/persona` 和 `/profile` 切换对话模型、人设和配置文件。自由对话默认开启私聊与群聊提及或回复，其中 `mention` 包含群聊提及和回复。已保存的显式 `triggers` 值保持不变，包括用于关闭自由对话的 `[]`。
 
 管理员可使用 `agent/shell` 工具在 Core 主机的 Agent 数据目录中运行命令，获取完整 stdout、stderr 和退出码；在 WebUI 工具设置中可选择 `allow`、`confirm` 或 `deny` 策略。
 
