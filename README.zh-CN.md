@@ -7,43 +7,92 @@
 <h1 align="center">AlonaBot Agent</h1>
 
 <p align="center">
-  AlonaBot 官方 AI Agent。<br>
-  支持多模型提供商、人设、记忆、MCP、技能、多模态图片理解、定时任务与工具调用。
+  AlonaBot 官方 AI Agent，为聊天接入模型对话、记忆与工具调用。
 </p>
 
-## 核心特性
+<p align="center">
+  <a href="https://github.com/AlonaBot/alonabot-agent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/AlonaBot/alonabot-agent/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/AlonaBot/alonabot-agent/releases/latest"><img src="https://img.shields.io/github/v/release/AlonaBot/alonabot-agent" alt="最新 Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="许可：MIT"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/AlonaBot/alonabot-agent?label=Go" alt="go.mod 声明的 Go 版本"></a>
+</p>
 
-- **多模型接入与容灾**：支持 OpenAI、OpenAI 兼容、Anthropic、Gemini、DeepSeek 与 Ollama 协议，内置重试与备用模型回退机制。
-- **人设与长期记忆**：支持按配置文件切换人设提示词，提供会话笔记、用户档案与可选的群成员独立上下文。
-- **MCP、技能与工具扩展**：支持 `stdio` 与 `streamable-http` MCP 服务器、热重载 Markdown 技能（Skills）、跨插件工具调用与受策略管控的 `agent/shell` 工具。
-- **多模态与引用转发理解**：递归读取引用与合并转发消息链，为识图模型直传图片，或为纯文本模型提供图像转述。
-- **用户定时任务**：提供独立管理页，集中管理人设、MCP、技能、记忆、会话记录与用户定时任务。
+## 功能
 
-## 快速使用
+- **多模型接入**：支持 OpenAI、Anthropic、Gemini、DeepSeek、Ollama 和 OpenAI 兼容服务，可配置重试与备用对话模型。
+- **灵活对话**：通过 `/ask` 提问，也可开启群聊提及或回复、唤醒词、私聊触发，并按群成员分开保存会话。
+- **人设与记忆**：按配置文件选择人设，持久保存会话笔记与用户档案。
+- **图片与引用理解**：读取引用和合并转发消息链，为识图模型传入图片，或为纯文本模型配置图像转述。
+- **工具、MCP 与技能**：调用插件工具，连接 `stdio` 或 `streamable-http` MCP 服务，加载 Markdown 技能，修改后可手动重新读取。
+- **定时任务**：Core 管理员可在对话中让 Agent 创建单次、固定间隔或 cron 任务，并在 WebUI 查看和取消。
+- **WebUI 管理**：管理人设、MCP、技能和记忆，发现与测试模型，查看 token 用量。
 
-使用 Core v0.3.0 或更高版本，在运行 Core 的机器上执行：
+## 截图
+
+WebUI 的「模型」页管理 Agent 使用的提供商与模型，并提供模型测试和当日 token 用量。
+
+![WebUI 模型页：提供商、对话模型、测试按钮与 token 用量](docs/images/zh-CN/models.png)
+
+## 安装
+
+**整合发行已预装并启用 Agent**，配置对话模型后即可使用。
+
+单独安装时，在 WebUI **「插件 → 商店」**中找到 **AlonaBot Agent** 并一键安装，或在运行 Core 的机器上执行：
+
+```fish
+alonabot install alonabot-agent-official
+```
+
+组件 ID 来自 [plugin.yaml](plugin.yaml)。上述 ID 命令从发行包的 `packages/` 目录安装归档；从 GitHub Release 安装可使用：
 
 ```fish
 alonabot install --source AlonaBot/alonabot-agent --yes
 ```
 
-配置 Provider 与聊天模型后，发送 `/ask 你好`。
+## 配置
 
-向 Agent 发送 `/new`（别名 `/reset`）清空当前会话。
+1. 在 WebUI **「模型」**页添加提供商，填写名称、协议、服务地址和 API 密钥。Ollama 可留空 API 密钥。
+2. 添加引用该提供商的对话模型，填写模型 ID；模型支持图片时开启 `image_input`。
+3. 在当前配置文件中，将 `chat_model` 设为该模型的配置名称。
+4. 在已接入 AlonaBot 的会话中发送 `/ask 你好`。发送 `/new`（别名 `/reset`）清空当前会话。
 
-管理员可使用 `agent/shell` 工具在 Core 主机的 Agent 数据目录中运行命令，获取完整 stdout、stderr 和退出码。在 WebUI 工具设置中可将策略改为 allow、confirm 或 deny。
+主要配置项以 [plugin_config_schema.json](plugin_config_schema.json) 为准；表中「未指定」表示 Schema 未声明默认值。
 
-## 文档
+| 字段 | 说明 | 默认值 |
+| --- | --- | --- |
+| `providers` | 提供商连接：名称、协议、服务地址和 API 密钥 | 未指定；协议与地址随模板变化 |
+| `models` | 模型配置，关联提供商与远端模型 ID | 未指定 |
+| `models[].type` | 模型类型；对话使用 `chat` | `chat` |
+| `models[].max_tokens` | 对话模型的最大输出 token 数，至少为 1 | `2048` |
+| `models[].image_input` | 对话模型是否接收图片 | `false` |
+| `chat_model` | 使用的对话模型配置名称 | 未指定 |
+| `default_persona` | 当前配置文件选择的人设 | 未指定 |
+| `history_entries` | 保留的会话历史条数 | `20` |
+| `triggers` | 自由对话触发方式：`mention`、`wake_word`、`private` | `[]`（关闭） |
+| `wake_words` | 触发对话的唤醒词 | `[]` |
+| `member_sessions` | 按群成员分开保存会话 | `false` |
+| `max_attempts` | 每个对话模型的最大尝试次数，含首次请求，至少为 1 | `3` |
+| `fallback_chat_models` | 可重试故障发生后，按顺序尝试的备用对话模型 | `[]` |
+| `image_caption_model` | 为纯文本模型转述图片的识图对话模型；留空保留图片占位 | 未指定 |
+| `image_caption_prompt` | 图像转述提示词 | 未指定 |
+| `mcp_servers` | MCP 连接：`stdio` 配置命令、参数与秘密环境变量；`streamable-http` 配置 URL 与秘密请求头 | 未指定；传输方式默认 `stdio` |
+| `skills_dir` | 技能目录，相对路径基于插件工作目录；修改文件后重新读取技能 | `""`（关闭目录加载） |
+| `llm_service_allowed_plugins` | 允许调用文本生成服务的插件 | `["*"]` |
 
-- [使用与配置](docs/usage.zh-CN.md)
+提供商协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 和 `ollama-chat`。
+
+管理员可通过 `/provider`、`/persona` 和 `/profile` 切换对话模型、人设和配置文件。设置 `triggers` 可开启自由对话，其中 `mention` 包含群聊提及和回复。
+
+管理员可使用 `agent/shell` 工具在 Core 主机的 Agent 数据目录中运行命令，获取完整 stdout、stderr 和退出码；在 WebUI 工具设置中可选择 `allow`、`confirm` 或 `deny` 策略。
+
+引用消息、媒体、工具权限、MCP 与技能的详细用法见[使用指南](docs/usage.zh-CN.md)。
+
+## 开发
+
 - [开发与检查](docs/development.zh-CN.md)
+- [贡献指南](CONTRIBUTING.zh-CN.md)
 - [打包与发布](docs/releasing.zh-CN.md)
 - [AlonaBot 文档](https://alonabot.github.io/)
+- [AlonaBot Core 仓库](https://github.com/AlonaBot/AlonaBot)
 
-## 贡献
-
-[贡献指南](CONTRIBUTING.zh-CN.md)
-
-## 许可
-
-[MIT](LICENSE)
+许可：[MIT](LICENSE)。
