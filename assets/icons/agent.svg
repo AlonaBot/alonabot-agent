@@ -1,7 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <rect width="128" height="128" rx="24" fill="#111111"/>
+  <defs>
+    <!-- 与 Core 标志相同的品牌渐变 -->
+    <linearGradient id="agentGradient" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22B8CF"/>
+      <stop offset="1" stop-color="#1F2A44"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="125" height="125" rx="23" fill="#F5F9FC" stroke="#DCE6EE" stroke-width="3"/>
   <!-- 主四芒星 -->
-  <path d="M58 30C60.2 51.8 68.2 59.8 90 62C68.2 64.2 60.2 72.2 58 94C55.8 72.2 47.8 64.2 26 62C47.8 59.8 55.8 51.8 58 30Z" fill="#FFFFFF"/>
+  <path d="M58 30C60.2 51.8 68.2 59.8 90 62C68.2 64.2 60.2 72.2 58 94C55.8 72.2 47.8 64.2 26 62C47.8 59.8 55.8 51.8 58 30Z" fill="url(#agentGradient)"/>
   <!-- 右上伴星 -->
-  <path d="M92 26C92.8 33.4 95.6 36.2 103 37C95.6 37.8 92.8 40.6 92 48C91.2 40.6 88.4 37.8 81 37C88.4 36.2 91.2 33.4 92 26Z" fill="#FFFFFF"/>
+  <path d="M92 26C92.8 33.4 95.6 36.2 103 37C95.6 37.8 92.8 40.6 92 48C91.2 40.6 88.4 37.8 81 37C88.4 36.2 91.2 33.4 92 26Z" fill="url(#agentGradient)"/>
 </svg>
