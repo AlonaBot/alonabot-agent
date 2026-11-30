@@ -45,6 +45,7 @@ type roundTool struct {
 type toolCatalog struct {
 	definitions []provider.Tool
 	byName      map[string]roundTool
+	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
 }
 
 func (a *component) listTools(c context.Context, logger *slog.Logger, actor taskActor, skills []skill) (toolCatalog, error) {

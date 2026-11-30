@@ -98,7 +98,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		return nil
 	}
 	stream := a.config.retryStream(c, c.Logger(), selected, nil)
-	runError := runToolLoop(c, c.Logger(), db, request, catalog, stream, func(delta conversationDelta) error {
+	runError := runToolLoop(c, c.Logger(), db, request, catalog, c.Config().Bool("tool_search"), stream, func(delta conversationDelta) error {
 		if delta.flush {
 			return flush()
 		}

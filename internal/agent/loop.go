@@ -26,14 +26,17 @@ type conversationDelta struct {
 	flush bool // 为 true 时 text 为空；emit 须完成当前正文投递后返回，才可执行发送工具。
 }
 
-func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request provider.Request, catalog toolCatalog, stream conversationStream, emit func(conversationDelta) error) error {
-	request.Tools = catalog.definitions
+func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request provider.Request, catalog toolCatalog, searchTools bool, stream conversationStream, emit func(conversationDelta) error) error {
+	if searchTools {
+		catalog.enableSearch()
+	}
 	steps := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		// 1. 收集模型响应并记录用量，正文增量先交给外层投递。
+		request.Tools = catalog.definitions
 		var text strings.Builder
 		var calls []provider.ToolCall
 		model, result, err := stream(request, func(event provider.Event) error {

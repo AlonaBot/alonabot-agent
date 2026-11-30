@@ -201,6 +201,10 @@
         }
       }
     },
+    "tool_search": {
+      "description": "Tool search",
+      "hint": "Search tool names and descriptions and load matching tools as needed. Turn off to provide every tool definition at once."
+    },
     "max_attempts": {
       "description": "Maximum attempts per chat model",
       "hint": "Includes the first request. Must be at least 1."

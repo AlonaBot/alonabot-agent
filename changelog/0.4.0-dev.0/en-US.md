@@ -2,6 +2,7 @@
 
 ### Added
 
+- Tool search is enabled by default and loads Core, MCP, and administrator shell tools in keyword search pages, reducing tool definitions sent with each request. Disable it with `tool_search`, with per-Profile overrides supported.
 - `/ask` and free conversation read quoted text and images with source mapping, vision/caption input, and history; partial reads preserve the question, valid content, and specific missing-content details ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
 - Rich messaging through `send_message` and on-demand format discovery through `get_message_format`, including declared platform extensions, forwarded nodes, and visible choice buttons ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
 - Attachment reuse and administrator-confirmed local file uploads. Local file reads always require confirmation, including under an allow sending policy ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21)).
