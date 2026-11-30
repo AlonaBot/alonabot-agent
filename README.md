@@ -7,43 +7,92 @@ English · [简体中文](README.zh-CN.md)
 <h1 align="center">AlonaBot Agent</h1>
 
 <p align="center">
-  Official AI Agent for AlonaBot.<br>
-  Multi-LLM providers, personas, memory, MCP servers, skills, multimodal vision, scheduled tasks, and tool calling.
+  The official AI agent for AlonaBot, bringing model-powered conversations, memory, and tools to your chats.
 </p>
 
-## Highlights
+<p align="center">
+  <a href="https://github.com/AlonaBot/alonabot-agent/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/AlonaBot/alonabot-agent/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
+  <a href="https://github.com/AlonaBot/alonabot-agent/releases/latest"><img src="https://img.shields.io/github/v/release/AlonaBot/alonabot-agent" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/AlonaBot/alonabot-agent?label=Go" alt="Go version from go.mod"></a>
+</p>
 
-- **Multi-Provider & Fallback**: Supports OpenAI, OpenAI-compatible, Anthropic, Gemini, DeepSeek, and Ollama protocols with configurable retries and fallback models.
-- **Personas & Memory**: Customize system prompts per profile, maintain chat notes and user profiles, and optionally isolate conversations per group member.
-- **MCP, Skills & Tools**: Connect `stdio` and `streamable-http` MCP servers, load Markdown-based skills dynamically, invoke plugin tools, and run policy-gated `agent/shell` commands.
-- **Multimodal Context**: Recursively reads quoted and forwarded message chains with image input for vision models or automatic image captioning for text-only models.
-- **Scheduled User Tasks**: Create and manage recurring or one-shot agent tasks directly through WebUI management pages.
+## Features
 
-## Quick start
+- **Multiple model providers** — Connect OpenAI, Anthropic, Gemini, DeepSeek, Ollama, and OpenAI-compatible services; configure retries and fallback chat models.
+- **Flexible conversations** — Use `/ask`, or enable group mentions and replies, wake words, and private chats as triggers; optionally keep separate group conversations per member.
+- **Personas and memory** — Choose a persona per configuration profile and maintain persistent chat notes and user profiles.
+- **Images and quoted context** — Read quoted and forwarded message chains, pass images to vision models, or configure image captioning for text-only models.
+- **Tools, MCP, and skills** — Call plugin tools, connect `stdio` or `streamable-http` MCP servers, and load Markdown skills with a manual reload after edits.
+- **Scheduled tasks** — Core administrators can ask the agent to schedule one-shot, interval, or cron tasks, then view and cancel them in WebUI.
+- **WebUI management** — Manage personas, MCP servers, skills, and memory; discover and test models and view token usage.
 
-Use Core v0.3.0 or later. On the machine running Core:
+## Screenshots
+
+The WebUI Models page manages the providers and models used by Agent, with model testing and daily token usage.
+
+![WebUI Models page showing a provider, its chat model, the test button, and token usage](docs/images/en-US/models.png)
+
+## Installation
+
+**Bundled distributions include Agent preinstalled and enabled.** Configure a chat model to start using it.
+
+For a separate installation, open **Plugins → Store** in WebUI and install **AlonaBot Agent**, or run this on the machine running Core:
+
+```fish
+alonabot install alonabot-agent-official
+```
+
+The component ID comes from [plugin.yaml](plugin.yaml). The ID command installs the archive from the distribution's `packages/` directory. To install from GitHub Releases, use:
 
 ```fish
 alonabot install --source AlonaBot/alonabot-agent --yes
 ```
 
-Configure a provider and chat model, then send `/ask Hello`.
+## Configuration
 
-Send `/new` (alias `/reset`) to the Agent to clear the current conversation.
+1. Open **Models** in WebUI and add a provider: enter its name, protocol, base URL, and API key. Ollama can run without an API key.
+2. Add a chat model that references that provider. Set its model ID and enable `image_input` if the model accepts images.
+3. Select the model's configured name as `chat_model` in the active configuration profile.
+4. Send `/ask Hello` in a chat connected to AlonaBot. Use `/new` (alias `/reset`) to clear the current conversation.
 
-Administrators can use the `agent/shell` tool to run commands on the Core host in the Agent's data directory and receive complete stdout, stderr, and the exit code. Set its policy to allow, confirm, or deny in the WebUI tool settings.
+The main settings below follow [plugin_config_schema.json](plugin_config_schema.json). “Unspecified” means the schema declares no default.
 
-## Documentation
+| Field | Description | Default |
+| --- | --- | --- |
+| `providers` | Provider connections: name, protocol, base URL, and API key | Unspecified; protocol and URL depend on the template |
+| `models` | Named models referencing a provider and remote model ID | Unspecified |
+| `models[].type` | Model type; use `chat` for conversations | `chat` |
+| `models[].max_tokens` | Maximum output tokens for a chat model; at least 1 | `2048` |
+| `models[].image_input` | Whether a chat model accepts images | `false` |
+| `chat_model` | Configured name of the chat model to use | Unspecified |
+| `default_persona` | Persona selected for the configuration profile | Unspecified |
+| `history_entries` | Number of conversation history entries | `20` |
+| `triggers` | Free conversation triggers: `mention`, `wake_word`, `private` | `[]` (disabled) |
+| `wake_words` | Words that trigger a conversation | `[]` |
+| `member_sessions` | Keep separate group conversations per member | `false` |
+| `max_attempts` | Maximum attempts per chat model, including the first request; at least 1 | `3` |
+| `fallback_chat_models` | Chat models to try in order after retryable failures | `[]` |
+| `image_caption_model` | Image-capable chat model for captioning images for text-only models; leave empty to keep placeholders | Unspecified |
+| `image_caption_prompt` | Prompt for image captioning | Unspecified |
+| `mcp_servers` | MCP connections: command, args, and secret env for `stdio`; URL and secret headers for `streamable-http` | Unspecified; transport defaults to `stdio` |
+| `skills_dir` | Skills directory; relative paths use the plugin working directory. Reload skills after editing | `""` (directory loading disabled) |
+| `llm_service_allowed_plugins` | Plugins allowed to call the text generation service | `["*"]` |
 
-- [Usage and configuration](docs/usage.md)
+Provider protocols: `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`.
+
+Administrators can use `/provider`, `/persona`, and `/profile` to select a chat model, persona, or configuration profile. Set `triggers` to enable free conversation; `mention` covers group mentions and replies.
+
+The `agent/shell` tool lets administrators run commands on the Core host in Agent's data directory and receive complete stdout, stderr, and the exit code. Its policy can be set to `allow`, `confirm`, or `deny` in WebUI tool settings.
+
+See the [usage guide](docs/usage.md) for quoted messages, media, tool permissions, MCP, and skills.
+
+## Development
+
 - [Development and checks](docs/development.md)
+- [Contribution guide](CONTRIBUTING.md)
 - [Packaging and releases](docs/releasing.md)
 - [AlonaBot documentation](https://alonabot.github.io/)
+- [AlonaBot Core repository](https://github.com/AlonaBot/AlonaBot)
 
-## Contributing
-
-[Contribution guide](CONTRIBUTING.md)
-
-## License
-
-[MIT](LICENSE)
+License: [MIT](LICENSE).
