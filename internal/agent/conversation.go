@@ -159,7 +159,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain) er
 		return model, result, err
 	}
 	providerError := round.streamConversation(func(emit func(conversationDelta) error) error {
-		return runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, stream, emit)
+		return runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit)
 	})
 	toolLimitReached := errors.Is(providerError, errToolLimit)
 

@@ -381,6 +381,13 @@
       }
     }
   },
+  "tool_search": {
+    "type": "bool",
+    "description": "Tool search",
+    "hint": "Search tool names and descriptions and load matching tools as needed. Turn off to provide every tool definition at once.",
+    "default": true,
+    "profile": true
+  },
   "max_attempts": {
     "type": "int",
     "description": "Maximum attempts per chat model",

@@ -2,6 +2,7 @@
 
 ### Added
 
+- 默认开启工具搜索，按关键词分页加载 Core、MCP 和管理员 shell 工具，减少每次请求携带的工具定义；可通过 `tool_search` 关闭，并支持 Profile 覆盖。
 - `/ask` 和自由对话读取引用正文与图片，保留来源、视觉/转述映射和历史；部分读取失败保留问题、有效内容及具体缺失项 ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
 - 新增 `send_message` 富消息发送与 `get_message_format` 按需格式发现，支持声明的平台扩展、合并转发和可见标签选项按钮 ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
 - 新增本轮附件复用和管理员确认后的本地文件上传；发送策略为 allow 时仍须确认后读取文件 ([#21](https://github.com/AlonaBot/alonabot-agent/pull/21))。
