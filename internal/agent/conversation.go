@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
@@ -41,7 +43,15 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 		chain = commandConversationChain(chain, c.Event().Payload.(*message.CreatedPayload).Chain)
 		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain) })
 	})
+	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.On(sdk.MessageCreated).Filter(sdk.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(sdk.NotCommand()).Handle(func(c *sdk.EventContext) error {
+		selected := a.config.model(c.Config().String("chat_model"))
+		if selected == nil || selected.modelType != modelChat {
+			missingChatModel.Do(func() {
+				slog.Warn("Agent skipped a triggered conversation because no default chat model is available; set a default chat model on the WebUI Models page")
+			})
+			return nil
+		}
 		chain := c.Event().Payload.(*message.CreatedPayload).Chain
 		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain) })
 	})

@@ -20,7 +20,7 @@ English · [简体中文](README.zh-CN.md)
 ## Features
 
 - **Multiple model providers** — Connect OpenAI, Anthropic, Gemini, DeepSeek, Ollama, and OpenAI-compatible services; configure retries and fallback chat models.
-- **Flexible conversations** — Use `/ask`, or enable group mentions and replies, wake words, and private chats as triggers; optionally keep separate group conversations per member.
+- **Flexible conversations** — Use `/ask`, private chats, or group mentions and replies by default, with optional wake words; optionally keep separate group conversations per member.
 - **Personas and memory** — Choose a persona per configuration profile and maintain persistent chat notes and user profiles.
 - **Images and quoted context** — Read quoted and forwarded message chains, pass images to vision models, or configure image captioning for text-only models.
 - **Tools, MCP, and skills** — Call plugin tools, connect `stdio` or `streamable-http` MCP servers, and load Markdown skills with a manual reload after edits.
@@ -68,7 +68,7 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `chat_model` | Configured name of the chat model to use | Unspecified |
 | `default_persona` | Persona selected for the configuration profile | Unspecified |
 | `history_entries` | Number of conversation history entries | `20` |
-| `triggers` | Free conversation triggers: `mention`, `wake_word`, `private` | `[]` (disabled) |
+| `triggers` | Free conversation triggers: `mention`, `wake_word`, `private` | `["private", "mention"]` |
 | `wake_words` | Words that trigger a conversation | `[]` |
 | `member_sessions` | Keep separate group conversations per member | `false` |
 | `max_attempts` | Maximum attempts per chat model, including the first request; at least 1 | `3` |
@@ -81,7 +81,7 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 
 Provider protocols: `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`.
 
-Administrators can use `/provider`, `/persona`, and `/profile` to select a chat model, persona, or configuration profile. Set `triggers` to enable free conversation; `mention` covers group mentions and replies.
+Administrators can use `/provider`, `/persona`, and `/profile` to select a chat model, persona, or configuration profile. Free conversation defaults to private chats and group mentions or replies; `mention` covers both group triggers. Explicitly saved `triggers` values, including `[]` to disable free conversation, are preserved.
 
 The `agent/shell` tool lets administrators run commands on the Core host in Agent's data directory and receive complete stdout, stderr, and the exit code. Its policy can be set to `allow`, `confirm`, or `deny` in WebUI tool settings.
 
