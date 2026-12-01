@@ -132,8 +132,9 @@ func adminSuggestion(c *sdk.ContinuationContext, category provider.ErrorCategory
 	}
 }
 
-func formatInputError(c *sdk.ContinuationContext, err error) string {
-	base := c.T("agent.input_error")
+// formatErrorSummary 返回 baseKey 的友好提示；管理员私聊中附带脱敏后的错误摘要。
+func formatErrorSummary(c *sdk.ContinuationContext, baseKey string, err error) string {
+	base := c.T(baseKey)
 	if !showDiagnostics(c) {
 		return base
 	}

@@ -64,10 +64,15 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 | `models` | 模型配置，关联提供商与远端模型 ID | 未指定 |
 | `models[].type` | 模型类型；对话使用 `chat` | `chat` |
 | `models[].max_tokens` | 对话模型的最大输出 token 数，至少为 1 | `2048` |
+| `models[].context_window` | 模型上下文容量（token），应大于最大输出；0 表示未知 | `0` |
 | `models[].image_input` | 对话模型是否接收图片 | `false` |
 | `chat_model` | 使用的对话模型配置名称 | 未指定 |
 | `default_persona` | 当前配置文件选择的人设 | 未指定 |
-| `history_entries` | 保留的会话历史条数 | `20` |
+| `history_entries` | 裁剪模式或容量未知时的历史条数 | `20` |
+| `compression_mode` | 压缩方式：`truncate` 或 `summary` | `summary` |
+| `compression_model` | 压缩模型；留空沿用本次实际对话模型 | 未指定 |
+| `compression_threshold` | 输入预算占用触发百分比，51～99 | `80` |
+| `compression_prompt` | 摘要额外保留重点 | 未指定 |
 | `triggers` | 自由对话触发方式：`mention`、`wake_word`、`private` | `["private", "mention"]` |
 | `wake_words` | 触发对话的唤醒词 | `[]` |
 | `member_sessions` | 按群成员分开保存会话 | `false` |

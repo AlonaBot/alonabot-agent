@@ -130,7 +130,17 @@
     "pages.uploading": "正在上传…",
     "pages.upload_btn": "上传并安装",
     "pages.external_source": "外部目录",
-    "agent.input_error": "无法读取附带的媒体或文件内容，请重新发送后重试。"
+    "agent.input_error": "无法读取附带的媒体或文件内容，请重新发送后重试。",
+    "agent.compression_error": "上下文处理失败，本轮已停止。请稍后重试，或请管理员检查模型容量与压缩设置。",
+    "agent.compacted": "已按 {mode} 处理上下文，估算从 {before} 降至 {after} token。",
+    "agent.compact_unchanged": "当前没有需要处理的旧上下文。",
+    "agent.compact_focus": "当前使用裁剪模式；请管理员切换到滚动摘要后指定保留重点。",
+    "agent.compression_truncate": "裁剪",
+    "agent.compression_summary": "滚动摘要",
+    "pages.compaction": "上下文压缩检查点",
+    "pages.covered_through": "覆盖至历史序号",
+    "pages.compression_truncate": "裁剪",
+    "pages.compression_summary": "滚动摘要"
   },
   "commands": {
     "new": {
@@ -153,6 +163,9 @@
     },
     "profile": {
       "description": "查看或切换配置文件"
+    },
+    "compact": {
+      "description": "压缩当前会话，可指定摘要保留重点"
     }
   },
   "config": {
@@ -342,6 +355,10 @@
         },
         "image_input": {
           "description": "图片输入"
+        },
+        "context_window": {
+          "description": "上下文容量（token）",
+          "hint": "填写模型容量；0 沿用现有历史条数处理。须大于最大输出 token 数。"
         }
       }
     },
@@ -377,6 +394,24 @@
     },
     "member_sessions": {
       "description": "群成员独立会话"
+    },
+    "compression_mode": {
+      "description": "上下文压缩",
+      "labels": [
+        "裁剪旧轮次",
+        "滚动摘要"
+      ]
+    },
+    "compression_model": {
+      "description": "压缩模型",
+      "hint": "留空沿用当前对话模型；填写模型上下文容量后启用压缩。"
+    },
+    "compression_threshold": {
+      "description": "压缩触发比例（%）"
+    },
+    "compression_prompt": {
+      "description": "摘要保留重点",
+      "hint": "补充需要在摘要中保留的事实与细节。"
     }
   },
   "pages": {

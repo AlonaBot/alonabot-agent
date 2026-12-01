@@ -130,7 +130,17 @@
     "pages.uploading": "Uploading…",
     "pages.upload_btn": "Upload & install",
     "pages.external_source": "External dir",
-    "agent.input_error": "Could not read the attached media or content. Please resend and try again."
+    "agent.input_error": "Could not read the attached media or content. Please resend and try again.",
+    "agent.compression_error": "Context processing failed, so this turn stopped. Please try again later, or ask an administrator to check the model capacity and compression settings.",
+    "agent.compacted": "Context processed using {mode}: estimated input changed from {before} to {after} tokens.",
+    "agent.compact_unchanged": "There is no older context to process.",
+    "agent.compact_focus": "The current mode trims history. Ask an administrator to select rolling summary before supplying preservation priorities.",
+    "agent.compression_truncate": "trimming",
+    "agent.compression_summary": "rolling summary",
+    "pages.compaction": "Context compression checkpoint",
+    "pages.covered_through": "Covers through sequence",
+    "pages.compression_truncate": "Trimming",
+    "pages.compression_summary": "Rolling summary"
   },
   "config": {
     "skills_dir": {
@@ -228,6 +238,10 @@
         },
         "image_input": {
           "description": "Image input"
+        },
+        "context_window": {
+          "description": "Context window (tokens)",
+          "hint": "Set the model context capacity. Zero keeps the existing history-entry behavior. Must exceed maximum output tokens."
         }
       }
     },
@@ -263,6 +277,24 @@
     },
     "member_sessions": {
       "description": "Separate group conversations by member"
+    },
+    "compression_mode": {
+      "description": "Context compression",
+      "labels": [
+        "Trim old turns",
+        "Rolling summary"
+      ]
+    },
+    "compression_model": {
+      "description": "Compression model",
+      "hint": "Leave empty to use the current chat model. Configure its context window to enable compression."
+    },
+    "compression_threshold": {
+      "description": "Compression threshold (%)"
+    },
+    "compression_prompt": {
+      "description": "Summary preservation priorities",
+      "hint": "Additional facts and details to preserve."
     }
   },
   "pages": {

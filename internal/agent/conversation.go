@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"sync"
 
@@ -25,13 +24,14 @@ const (
 )
 
 type conversationEntry struct {
-	Role       string   `json:"role"`
-	Kind       string   `json:"kind,omitempty"`
-	Speaker    string   `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
-	Content    string   `json:"content"`
-	Images     []uint64 `json:"images,omitempty"`
-	ImagePaths []string `json:"image_paths,omitempty"` // 与 Images 同序的节点路径；普通顶层图片省略。
-	seq        uint64   // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
+	Role        string                 `json:"role"`
+	Kind        string                 `json:"kind,omitempty"`
+	Speaker     string                 `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
+	Content     string                 `json:"content"`
+	Images      []uint64               `json:"images,omitempty"`
+	ImagePaths  []string               `json:"image_paths,omitempty"` // 与 Images 同序的节点路径；普通顶层图片省略。
+	Compression *compressionCheckpoint `json:"compression,omitempty"`
+	seq         uint64                 // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
 }
 
 func (a *component) registerConversation(p *sdk.Plugin) {
@@ -96,10 +96,14 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if err != nil {
 		return err
 	}
+	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, images)
+	if err != nil {
+		return compressionFailure(c, err)
+	}
 	input, err := readConversationInput(c, chain)
 	if err != nil {
 		c.Logger().ErrorContext(c, "message content read failed", "error", err)
-		return errors.Join(err, c.Reply(formatInputError(c, err)))
+		return errors.Join(err, c.Reply(formatErrorSummary(c, "agent.input_error", err)))
 	}
 	incoming := input.images
 	imagesToSave := incoming
@@ -125,13 +129,10 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 	var captioned *string
 	var attemptUsedCaption bool
-	prepare := func(model *configuredModel, request provider.Request) provider.Request {
-		messages := slices.Clone(prefix)
-		for _, entry := range history {
-			messages = append(messages, replayImages(entry, images, model.imageInput))
-		}
+	prepare := func(model *configuredModel, request provider.Request) (provider.Request, error) {
+		var suffix []provider.Message
 		if profile != "" {
-			messages = append(messages, provider.Message{Role: roleSystem, Content: profile})
+			suffix = append(suffix, provider.Message{Role: roleSystem, Content: profile})
 		}
 		current := provider.Message{Role: roleUser, Content: plainText}
 		attemptUsedCaption = !model.imageInput && captionModel != nil && len(imagesToSave) > 0
@@ -148,8 +149,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		default:
 			current.Content = imageLegend(prependImages(plainText, len(imagesToSave)), input.imagePaths, make([]bool, len(incoming)))
 		}
-		request.Messages = append(append(messages, current), request.Messages...)
-		return request
+		suffix = append(suffix, current)
+		return compression.prepare(model, prefix, suffix, request, false)
 	}
 
 	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
@@ -171,6 +172,9 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	retry := a.config.retryStream(c, c.Logger(), selected, prepare)
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
+		if err == nil {
+			a.calibrate(a.config.model(model), compression.lastRequest, result.Usage)
+		}
 		if err == nil && attemptUsedCaption {
 			usedCaption = true
 		}
@@ -206,6 +210,9 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		if c.Err() != nil {
 			return c.Err()
 		}
+		if errors.Is(providerError, errCompression) {
+			return compressionFailure(c, providerError)
+		}
 		if errors.Is(providerError, errModelUsage) {
 			return providerError
 		}
@@ -215,10 +222,9 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	return nil
 }
 
-// recentConversation 独立保留冻结快照，count 仅限制普通历史条数。
-func recentConversation(ctx context.Context, key string, count int) ([]conversationEntry, error) {
+// readConversation 保留原始顺序和检查点，模型可见的历史由压缩上下文选择。
+func readConversation(ctx context.Context, key string) ([]conversationEntry, error) {
 	var recent []conversationEntry
-	var snapshot *conversationEntry
 	var from uint64
 	for {
 		entries, next, more, err := conversationapi.List(ctx, key, from)
@@ -231,22 +237,12 @@ func recentConversation(ctx context.Context, key string, count int) ([]conversat
 				return nil, fmt.Errorf("decode conversation entry %d: %w", stored.Seq, err)
 			}
 			entry.seq = stored.Seq
-			if entry.Kind == memorySnapshot {
-				snapshot = &entry
-			} else if count > 0 {
-				recent = append(recent, entry)
-				if len(recent) > count {
-					recent = recent[len(recent)-count:]
-				}
-			}
+			recent = append(recent, entry)
 		}
 		if !more {
 			break
 		}
 		from = next
-	}
-	if snapshot != nil {
-		recent = append([]conversationEntry{*snapshot}, recent...)
 	}
 	return recent, nil
 }

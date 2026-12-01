@@ -1,0 +1,176 @@
+package agent_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/AlonaBot/AlonaBot/plugintest"
+	agent "github.com/AlonaBot/alonabot-agent"
+)
+
+// TestContextCompression 经真实 Core、会话存储和 Agent 验证摘要、复用、原文保留与清空主路径。
+func TestContextCompression(t *testing.T) {
+	// 1. 小容量摘要模型逐批归纳；对话模型保持正常回复。
+	var mu sync.Mutex
+	var requests []map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		requests = append(requests, request)
+		mu.Unlock()
+		content := "answer"
+		if request["model"] == "small" {
+			content = "Earlier context: preserve marker-0 and continue the original task."
+		}
+		chunk, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": content}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 50, "completion_tokens": 5}})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if _, err := fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer upstream.Close()
+	p := agent.New()
+	configuration, err := json.Marshal(map[string]any{
+		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
+		"models": []any{
+			map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024, "context_window": 100000},
+			map[string]any{"name": "small", "provider": "scripted", "model": "small", "type": "chat", "max_tokens": 512, "context_window": 4096},
+		}, "chat_model": "chat", "compression_model": "small",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+	chat, owner := plugintest.Group("compression"), plugintest.User{ID: "owner"}
+	original := "marker-0 " + strings.Repeat("original detail ", 1500)
+	h.Text(chat, owner, "/ask "+original).RequireReply(t, "answer")
+	for i := 1; i < 3; i++ {
+		h.Text(chat, owner, fmt.Sprintf("/ask marker-%d %s", i, strings.Repeat("important detail ", 1500))).RequireReply(t, "answer")
+	}
+	manual := h.Text(chat, owner, "/compact retain marker-0")
+	if len(manual.Sends) == 0 || !strings.Contains(manual.Sends[0].Text(), "Context processed") {
+		t.Fatalf("manual compaction failed: %+v", manual)
+	}
+	for i := 3; i < 10; i++ {
+		h.Text(chat, owner, fmt.Sprintf("/ask marker-%d %s", i, strings.Repeat("important detail ", 1500))).RequireReply(t, "answer")
+	}
+	// 2. 下一轮从 Core 重建压缩视图；原始正文与检查点都能通过 Agent 的真实页面接口读取。
+	h.Text(chat, owner, "/ask continue").RequireReply(t, "answer")
+	mu.Lock()
+	last, err := json.Marshal(requests[len(requests)-1]["messages"])
+	smallCalls, focused := 0, false
+	for _, request := range requests {
+		if request["model"] == "small" {
+			smallCalls++
+			body, marshalErr := json.Marshal(request["messages"])
+			if marshalErr != nil {
+				t.Error(marshalErr)
+			}
+			focused = focused || strings.Contains(string(body), "retain marker-0")
+		}
+	}
+	mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if smallCalls < 2 || !focused || !strings.Contains(string(last), "Earlier conversation summary") {
+		t.Fatalf("summary not reused: calls=%d focused=%v messages=%s", smallCalls, focused, last)
+	}
+	get := func(path string, result any) {
+		t.Helper()
+		client := h.DebugClient()
+		request, err := http.NewRequest(http.MethodGet, client.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = client.Host
+		request.Header.Set("Authorization", "Bearer "+client.Token)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := response.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, response.StatusCode, body)
+		}
+		if err := json.Unmarshal(body, result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const historyPath = "/plugins/alonabot-agent-official/pages/api/conversation"
+	var directory struct {
+		Conversations []struct {
+			Key string `json:"key"`
+		} `json:"conversations"`
+	}
+	get(historyPath, &directory)
+	if len(directory.Conversations) != 1 {
+		t.Fatalf("conversation directory = %+v", directory)
+	}
+	var history struct {
+		Entries []struct {
+			Entry struct{ Role, Kind, Content string }
+		} `json:"entries"`
+	}
+	get(historyPath+"?key="+url.QueryEscape(directory.Conversations[0].Key), &history)
+	foundOriginal, checkpoints := false, 0
+	for _, entry := range history.Entries {
+		foundOriginal = foundOriginal || entry.Entry.Content == original
+		if entry.Entry.Kind == "context_compaction" {
+			checkpoints++
+		}
+	}
+	if !foundOriginal || checkpoints < 2 {
+		t.Fatalf("stored history lost original or checkpoints: original=%v checkpoints=%d", foundOriginal, checkpoints)
+	}
+	var usage struct {
+		Models []struct {
+			Model       string
+			InputTokens int `json:"input_tokens"`
+		}
+	}
+	get("/plugins/alonabot-agent-official/models/usage", &usage)
+	usedSmall := false
+	for _, model := range usage.Models {
+		usedSmall = usedSmall || model.Model == "small" && model.InputTokens == smallCalls*50
+	}
+	if !usedSmall {
+		t.Fatalf("compression usage missing: %+v", usage)
+	}
+	// 3. 清空删除原文与摘要；后续请求只携带新会话输入。
+	h.Text(chat, owner, "/new")
+	h.Text(chat, owner, "/ask fresh").RequireReply(t, "answer")
+	mu.Lock()
+	last, err = json.Marshal(requests[len(requests)-1]["messages"])
+	mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(last), "marker-0") || strings.Contains(string(last), "Earlier conversation summary") {
+		t.Fatalf("reset retained previous context: %s", last)
+	}
+}

@@ -37,13 +37,14 @@ const (
 )
 
 type configuredModel struct {
-	name       string
-	provider   *configuredProvider
-	modelType  string
-	client     *provider.Client
-	maxTokens  int
-	model      string
-	imageInput bool
+	name          string
+	provider      *configuredProvider
+	modelType     string
+	client        *provider.Client
+	maxTokens     int
+	model         string
+	imageInput    bool
+	contextWindow int // 0 表示尚未配置容量，聊天沿用历史条数。
 }
 
 type configuration struct {
@@ -71,6 +72,7 @@ type component struct {
 	skillsMu            sync.RWMutex
 	skillProblems       []skillProblem
 	basePersona         string
+	tokenEstimates      sync.Map // 模型名到实际输入用量与基础估算的比值。
 }
 
 // Register 登记组件的业务路由、存储和生命周期。
@@ -88,6 +90,7 @@ func Register(p *sdk.Plugin) {
 		var err error
 		a.config, err = readConfiguration(p.Config())
 		if err == nil {
+			a.tokenEstimates.Clear()
 			a.basePersona = p.Config().String("default_persona")
 			if a.basePersona != "" {
 				if _, err := a.readPersona(ctx, a.basePersona); err != nil {
@@ -160,8 +163,12 @@ func readConfiguration(values config.Values) (configuration, error) {
 		if selected.modelType == modelChat {
 			selected.maxTokens = int(item.Int("max_tokens"))
 			selected.imageInput = item.Bool("image_input")
+			selected.contextWindow = int(item.Int("context_window"))
 			if selected.maxTokens < 1 {
 				return configuration{}, fmt.Errorf("%s.max_tokens: must be at least 1", path)
+			}
+			if selected.contextWindow < 0 || selected.contextWindow > 0 && selected.contextWindow <= selected.maxTokens {
+				return configuration{}, fmt.Errorf("%s.context_window: must be zero or greater than max_tokens", path)
 			}
 		} else if connection.Protocol != provider.OpenAI && connection.Protocol != provider.OpenAICompatible {
 			return configuration{}, fmt.Errorf("%s.type: model type requires openai or openai-compatible protocol", path)
@@ -197,6 +204,9 @@ func readConfiguration(values config.Values) (configuration, error) {
 		}
 	}
 	result.imageCaptionPrompt = values.String("image_caption_prompt")
+	if _, err := result.compression(values); err != nil {
+		return configuration{}, err
+	}
 	// 3. MCP 仅校验当前传输使用的字段；凭证已经过 SDK secret 解析。
 	servers, err := readMCPServers(values)
 	if err != nil {
