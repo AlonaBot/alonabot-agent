@@ -207,8 +207,14 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 			t.Fatalf("member sends = %+v", memberReply.Sends)
 		}
 
-		// 管理员在群聊中同样看到无标题的脱敏诊断行。
-		adminReply := h.Text(group, owner, "/ask hi")
+		// 群聊回复所有成员可见，管理员也只看到安全分类提示。
+		adminGroupReply := h.Text(group, owner, "/ask hi")
+		if len(adminGroupReply.Sends) != 1 || adminGroupReply.Sends[0].Text() != "The chat model configuration is invalid. Please ask an administrator to check it." {
+			t.Fatalf("admin group sends = %+v", adminGroupReply.Sends)
+		}
+
+		// 管理员在私聊中看到无标题的脱敏诊断行。
+		adminReply := h.Text(plugintest.Private(owner.ID), owner, "/ask hi")
 		if len(adminReply.Sends) != 1 {
 			t.Fatalf("admin sends = %+v, want 1", adminReply.Sends)
 		}
@@ -232,7 +238,7 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 		mu.Lock()
 		mode = "fallback"
 		mu.Unlock()
-		fallbackReply := h.Text(group, owner, "/ask fallback")
+		fallbackReply := h.Text(plugintest.Private(owner.ID), owner, "/ask fallback")
 		if len(fallbackReply.Sends) != 1 || !strings.Contains(fallbackReply.Sends[0].Text(), "Attempts: primary (1x, HTTP 429) → backup (1x, HTTP 503)") {
 			t.Fatalf("fallback reply = %+v", fallbackReply.Sends)
 		}

@@ -7,10 +7,11 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
-// formatProviderError 按失败类别与触发者身份组装面向用户的回复，管理员额外附带无标题脱敏诊断行。
+// formatProviderError 按失败类别与触发者身份组装面向用户的回复，管理员在私聊中额外附带无标题脱敏诊断行。
 func formatProviderError(c *sdk.ContinuationContext, err error) string {
 	var failure *attemptFailure
 	interrupted := false
@@ -25,7 +26,7 @@ func formatProviderError(c *sdk.ContinuationContext, err error) string {
 	}
 
 	userMessage := userProviderMessage(c, report.Category, interrupted)
-	if !c.Has(sdk.Admin) {
+	if !showDiagnostics(c) {
 		return userMessage
 	}
 
@@ -133,7 +134,7 @@ func adminSuggestion(c *sdk.ContinuationContext, category provider.ErrorCategory
 
 func formatInputError(c *sdk.ContinuationContext, err error) string {
 	base := c.T("agent.input_error")
-	if !c.Has(sdk.Admin) {
+	if !showDiagnostics(c) {
 		return base
 	}
 	summary := provider.SanitizeErrorSummary(err.Error())
@@ -145,7 +146,7 @@ func formatInputError(c *sdk.ContinuationContext, err error) string {
 
 func formatServiceError(c *sdk.ContinuationContext, baseKey string, err error) string {
 	base := c.T(baseKey)
-	if !c.Has(sdk.Admin) {
+	if !showDiagnostics(c) {
 		return base
 	}
 	code := errcode.Of(err)
@@ -153,4 +154,9 @@ func formatServiceError(c *sdk.ContinuationContext, baseKey string, err error) s
 		code = errcode.Unavailable
 	}
 	return base + "\n\n" + c.T("agent.diag.code", "code", code.String())
+}
+
+// showDiagnostics 只在 Core 管理员的私聊中附带诊断；群聊成员都能看到回复，模型名与上游摘要不应外露。
+func showDiagnostics(c *sdk.ContinuationContext) bool {
+	return c.Has(sdk.Admin) && c.ChatType() == message.ChatPrivate
 }

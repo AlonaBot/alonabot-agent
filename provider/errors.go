@@ -27,10 +27,8 @@ const (
 	ErrorUnknown       ErrorCategory = "unknown"
 )
 
-const (
-	maxSummaryRunes = 160
-	redactedURL     = "[URL]"
-)
+// redactedURL 替换错误说明中的完整 URL。
+const redactedURL = "[URL]"
 
 var (
 	bearerPattern = regexp.MustCompile(`(?i)\bBearer\s+[^\s,;"]+`)
@@ -92,7 +90,7 @@ func ClassifyError(err error) ErrorReport {
 	}
 }
 
-// SanitizeErrorSummary 清除常见密钥、鉴权头与完整 URL，合并空白并按字符上限截断。
+// SanitizeErrorSummary 清除常见密钥、鉴权头与完整 URL，并合并空白。
 func SanitizeErrorSummary(raw string) string {
 	cleaned := strings.TrimSpace(raw)
 	if cleaned == "" {
@@ -102,12 +100,7 @@ func SanitizeErrorSummary(raw string) string {
 	cleaned = keyKVPattern.ReplaceAllString(cleaned, redactedAPIKey)
 	cleaned = secretPattern.ReplaceAllString(cleaned, redactedAPIKey)
 	cleaned = urlPattern.ReplaceAllString(cleaned, redactedURL)
-	cleaned = strings.Join(strings.Fields(cleaned), " ")
-	runes := []rune(cleaned)
-	if len(runes) > maxSummaryRunes {
-		return string(runes[:maxSummaryRunes]) + "…"
-	}
-	return cleaned
+	return strings.Join(strings.Fields(cleaned), " ")
 }
 
 func extractSummary(err error, failure *requestFailure) string {
