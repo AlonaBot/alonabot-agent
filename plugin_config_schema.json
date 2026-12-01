@@ -378,6 +378,15 @@
         "condition": {
           "type": "chat"
         }
+      },
+      "context_window": {
+        "type": "int",
+        "description": "Context window (tokens)",
+        "hint": "Set the model context capacity. Zero keeps the existing history-entry behavior. Must exceed maximum output tokens.",
+        "default": 0,
+        "condition": {
+          "type": "chat"
+        }
       }
     }
   },
@@ -451,6 +460,49 @@
     "type": "bool",
     "description": "Separate group conversations by member",
     "default": false,
+    "profile": true
+  },
+  "compression_mode": {
+    "type": "string",
+    "description": "Context compression",
+    "options": [
+      "truncate",
+      "summary"
+    ],
+    "labels": [
+      "Trim old turns",
+      "Rolling summary"
+    ],
+    "default": "summary",
+    "profile": true
+  },
+  "compression_model": {
+    "type": "string",
+    "description": "Compression model",
+    "hint": "Leave empty to use the current chat model. Configure its context window to enable compression.",
+    "options_from": {
+      "source": "@agent/llm.models",
+      "filter": {
+        "type": "chat"
+      }
+    },
+    "profile": true
+  },
+  "compression_threshold": {
+    "type": "int",
+    "description": "Compression threshold (%)",
+    "default": 80,
+    "slider": {
+      "min": 51,
+      "max": 99,
+      "step": 1
+    },
+    "profile": true
+  },
+  "compression_prompt": {
+    "type": "text",
+    "description": "Summary preservation priorities",
+    "hint": "Additional facts and details to preserve.",
     "profile": true
   }
 }

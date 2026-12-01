@@ -8,7 +8,19 @@ After installation, add a provider in the WebUI model settings with a name, prot
 
 Send `/ask Hello` to start a conversation, and `/new` (alias `/reset`) to clear the current conversation. The current Profile's `triggers` controls free conversation: `mention`, `wake_word`, and `private`; the default is `["private", "mention"]` (private chats and group mentions or replies). Explicitly saved values are preserved, including `[]` to disable free conversation. `wake_words` supplies wake words. Administrators can use `/agent on` and `/agent off` to toggle free conversation, `/provider` to list or choose a chat model, `/persona` to list or choose a persona, and `/profile` to view or select a configuration profile.
 
-`history_entries` defaults to 20. `member_sessions` defaults to false and can separate group conversations by member. `max_attempts` defaults to 3, including the first request; `fallback_chat_models` lists alternate chat models. `image_caption_model` selects a chat model that accepts images; leave it empty to retain image placeholders. `image_caption_prompt` supplies caption instructions. Fields marked `profile` in the schema support Profile overrides.
+`member_sessions` defaults to false and can separate group conversations by member. `max_attempts` defaults to 3, including the first request; `fallback_chat_models` lists alternate chat models. `image_caption_model` selects a chat model that accepts images; leave it empty to retain image placeholders. `image_caption_prompt` supplies caption instructions. Fields marked `profile` in the schema support Profile overrides.
+
+## Context compression
+
+Set each chat model's context capacity in **Models → Edit model** using the provider's published token capacity. It must exceed the maximum output tokens. Zero means unknown: the Agent keeps the existing `history_entries` limit (default 20), warns in logs and WebUI, and requires capacity before manual compression.
+
+In **Profiles → AI → Context compression**, choose `summary` (default) to preserve older context in a rolling summary, or `truncate` to remove older complete turns from model input. `history_entries` also limits truncate mode. `compression_model` may name another chat model; leaving it empty uses the actual model selected for this request, including a fallback. Set that compression model's capacity too. `compression_prompt` supplies preservation priorities.
+
+The input budget is context capacity minus this request's maximum output tokens. Automatic processing checks each model request, including tool iterations and fallback attempts, at `compression_threshold` (default 80%, range 51–99), aiming for 50% of the input budget. Fixed instructions, memory snapshots, and current user input stay intact; when they occupy more than the target, the Agent uses half the remaining budget for older context. Token estimates include tool schemas, results, protocol replay and images, and rise when actual usage exceeds the estimate.
+
+Send `/compact` to process the current conversation manually, or `/compact preserve file paths and delivery receipts` to add priorities for that summary. The reply shows the mode and estimated before/after input tokens. Small compression models process the source in batches. If a summary fails, is empty or truncated, or does not reduce the context, the round stops with a specific reason and retains the last effective state. A fixed input that exhausts the budget also stops the request.
+
+Core retains original conversation entries alongside separate compression checkpoints, which later turns and process restarts reuse. The conversation page labels checkpoints with their mode and covered sequence. Raw tool results stay in the current run; their compressed view preserves call/result pairing and avoids repeating executed tools. `/new` clears original entries and checkpoints and invalidates compression already in progress. Scheduled conversations use the same mechanism.
 
 ## Quoted nodes and images
 

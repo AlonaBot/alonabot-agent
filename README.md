@@ -64,10 +64,15 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `models` | Named models referencing a provider and remote model ID | Unspecified |
 | `models[].type` | Model type; use `chat` for conversations | `chat` |
 | `models[].max_tokens` | Maximum output tokens for a chat model; at least 1 | `2048` |
+| `models[].context_window` | Context capacity in tokens; greater than maximum output, or 0 when unknown | `0` |
 | `models[].image_input` | Whether a chat model accepts images | `false` |
 | `chat_model` | Configured name of the chat model to use | Unspecified |
 | `default_persona` | Persona selected for the configuration profile | Unspecified |
-| `history_entries` | Number of conversation history entries | `20` |
+| `history_entries` | History entry limit in truncate mode or when capacity is unknown | `20` |
+| `compression_mode` | Context mode: `truncate` or `summary` | `summary` |
+| `compression_model` | Compression model; empty uses the actual current chat model | Unspecified |
+| `compression_threshold` | Trigger percentage of input budget, 51–99 | `80` |
+| `compression_prompt` | Additional summary preservation priorities | Unspecified |
 | `triggers` | Free conversation triggers: `mention`, `wake_word`, `private` | `["private", "mention"]` |
 | `wake_words` | Words that trigger a conversation | `[]` |
 | `member_sessions` | Keep separate group conversations per member | `false` |

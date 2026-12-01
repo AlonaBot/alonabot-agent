@@ -39,7 +39,18 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if selected == nil || selected.modelType != modelChat {
 		return fmt.Errorf("scheduled task has no configured chat model")
 	}
-	history, err := recentConversation(c, session, a.config.historyEntries)
+	lock := a.sessionLock(session)
+	lock.Lock()
+	settings, err := a.settings(c, session, db)
+	var history []conversationEntry
+	if err == nil {
+		history, err = readConversation(c, session)
+	}
+	lock.Unlock()
+	if err != nil {
+		return err
+	}
+	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, nil)
 	if err != nil {
 		return err
 	}
@@ -53,10 +64,8 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if len(skills) > 0 {
 		request.Messages = append(request.Messages, provider.Message{Role: roleSystem, Content: skillPrompt(skills, c.T("agent.skills.header"))})
 	}
-	for _, entry := range history {
-		request.Messages = append(request.Messages, provider.Message{Role: entry.Role, Content: entry.Content})
-	}
-	request.Messages = append(request.Messages, provider.Message{Role: roleUser, Content: task.Prompt})
+	prefix := request.Messages
+	suffix := []provider.Message{{Role: roleUser, Content: task.Prompt}}
 	catalog, err := a.listTools(c, c.Logger(), taskActor{Target: currentTaskTarget("", "")}, skills)
 	if err != nil {
 		return err
@@ -97,8 +106,17 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		assistant.Reset()
 		return nil
 	}
-	stream := a.config.retryStream(c, c.Logger(), selected, nil)
-	runError := runToolLoop(c, c.Logger(), db, request, catalog, c.Config().Bool("tool_search"), stream, func(delta conversationDelta) error {
+	retry := a.config.retryStream(c, c.Logger(), selected, func(model *configuredModel, request provider.Request) (provider.Request, error) {
+		return compression.prepare(model, prefix, suffix, request, false)
+	})
+	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
+		model, result, err := retry(request, emit)
+		if err == nil {
+			a.calibrate(a.config.model(model), compression.lastRequest, result.Usage)
+		}
+		return model, result, err
+	}
+	runError := runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, func(delta conversationDelta) error {
 		if delta.flush {
 			return flush()
 		}
@@ -125,7 +143,6 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		entries = append(entries, encoded)
 	}
 	// 正文与目录登记共用会话锁，避免页面把尚未完成的登记当作空会话清走。
-	lock := a.sessionLock(session)
 	lock.Lock()
 	defer lock.Unlock()
 	ctx := context.WithoutCancel(c)

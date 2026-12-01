@@ -58,6 +58,7 @@ func (a *component) updateSettingsFor(c context.Context, session string, update 
 }
 
 func (a *component) registerCommands(p *sdk.Plugin) {
+	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(sdk.User).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	p.Command("agent", "on").Permission(sdk.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return setProfile(c, "triggers", []string{"mention", "wake_word", "private"})

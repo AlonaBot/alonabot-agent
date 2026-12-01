@@ -32,7 +32,7 @@ func (e *attemptFailure) Error() string { return e.cause.Error() }
 func (e *attemptFailure) Unwrap() error { return e.cause }
 
 // retryStream 为工具循环的每次请求重新尝试模型链；工具结果由循环持有。
-func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, selected *configuredModel, prepare func(*configuredModel, provider.Request) provider.Request) conversationStream {
+func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, selected *configuredModel, prepare func(*configuredModel, provider.Request) (provider.Request, error)) conversationStream {
 	models := []*configuredModel{selected}
 	seen := map[string]bool{selected.name: true}
 	for _, name := range s.fallbackChatModels {
@@ -61,13 +61,17 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					return "", provider.Result{}, err
 				}
 				current := request
+				current.MaxTokens = model.maxTokens
 				if prepare != nil {
-					current = prepare(model, request)
+					var err error
+					current, err = prepare(model, current)
+					if err != nil {
+						return "", provider.Result{}, err
+					}
 				}
 				if err := ctx.Err(); err != nil {
 					return "", provider.Result{}, err
 				}
-				current.MaxTokens = model.maxTokens
 				started := time.Now()
 				attempts = attempt
 				logger.InfoContext(ctx, fmt.Sprintf("Agent is requesting model %s (attempt %d)", model.name, attempt), "model", model.name, "attempt", attempt)

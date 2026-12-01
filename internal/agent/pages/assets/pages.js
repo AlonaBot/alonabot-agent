@@ -11,7 +11,7 @@
     'problems', 'memory', 'user', 'conversations', 'view', 'scope', 'instance', 'entries',
     'add_entry', 'confirm_delete', 'task', 'creator', 'target', 'trigger', 'next_at',
     'created_at', 'close', 'disconnected', 'connected', 'error', 'count', 'images', 'role',
-    'kind', 'speaker',
+    'kind', 'speaker', 'compaction', 'covered_through', 'compression_truncate', 'compression_summary',
     'add_mcp', 'import_clipboard', 'manual_config', 'clipboard_import', 'transport', 'transport_stdio_desc', 'transport_http_desc', 'command',
     'args', 'args_hint', 'url', 'env', 'headers', 'add_pair', 'key_placeholder',
     'value_placeholder', 'secret_keep_placeholder', 'read_clipboard', 'clipboard_placeholder',
@@ -638,8 +638,11 @@
         if (!dialog.open || !content.isConnected) return;
         for (const stored of result.entries) {
           const entry = stored.entry, article = node('article', undefined, 'conversation-entry');
-          article.append(node('div', [`#${stored.seq}`, entry.role, entry.kind, entry.speaker].filter(Boolean).join(' · '), 'muted mono'));
-          article.append(node('pre', entry.content));
+          article.append(node('div', [`#${stored.seq}`, entry.role, entry.kind === 'context_compaction' ? text('compaction') : entry.kind, entry.speaker].filter(Boolean).join(' · '), 'muted mono'));
+          if (entry.compression) {
+            article.append(node('p', `${text('covered_through')}: #${entry.compression.through_sequence} · ${text('compression_' + entry.compression.mode)}`, 'muted'));
+          }
+          if (entry.content) article.append(node('pre', entry.content));
           if (entry.images?.length) {
             const images = node('p', undefined, 'mono');
             images.append(label('images'), `: ${entry.images.map(number => `#${number}`).join(', ')}`);

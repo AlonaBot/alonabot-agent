@@ -8,7 +8,19 @@
 
 发送 `/ask 你好` 发起对话，发送 `/new`（别名 `/reset`）清空当前会话。自由对话由当前 Profile 的 `triggers` 控制：`mention`、`wake_word`、`private`，默认为 `["private", "mention"]`（私聊与群聊提及或回复），已保存的显式值保持不变，设为 `[]` 可关闭自由对话；`wake_words` 提供唤醒词。管理员可用 `/agent on`、`/agent off` 切换自由对话，`/provider` 查看或选择聊天模型，`/persona` 查看或选择人设，`/profile` 查看或选择配置文件。
 
-`history_entries` 默认为 20，`member_sessions` 默认为 false，可按成员分开群聊。`max_attempts` 默认为 3，包含首次调用；`fallback_chat_models` 指定备用聊天模型。`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
+`member_sessions` 默认为 false，可按成员分开群聊。`max_attempts` 默认为 3，包含首次调用；`fallback_chat_models` 指定备用聊天模型。`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
+
+## 上下文压缩
+
+在「模型 → 编辑模型」中按 Provider 公布的 token 容量填写每个聊天模型的上下文容量，数值须大于最大输出 token。0 表示未知：Agent 沿用 `history_entries` 条数限制（默认 20），在日志与 WebUI 提示补齐；手动压缩需要先设置容量。
+
+在「配置文件 → AI → 上下文压缩」选择默认的 `summary`，通过滚动摘要保留较早上下文，或选择 `truncate`，从模型输入中移除较早完整轮次。裁剪模式同时遵守 `history_entries`。`compression_model` 可选择另一聊天模型，留空沿用本次实际选用的模型（含备用模型）；独立压缩模型也需要设置容量。`compression_prompt` 追加摘要保留重点。
+
+输入预算为上下文容量减去本次最大输出 token。每次模型请求（含工具迭代及备用模型尝试）都会检查预算；占用达到 `compression_threshold`（默认 80%，范围 51～99）时触发，目标为输入预算的 50%。固定提示、记忆快照与本轮用户输入完整携带；固定内容超过目标时，较早上下文使用剩余预算的一半。估算计入工具定义、结果、协议回放与图片，实际用量更高时向上校准。
+
+发送 `/compact` 手动处理当前会话，或发送 `/compact 保留文件路径和投递回执` 追加本次摘要重点。回复显示方式及估算前后 token 占用。小容量压缩模型分批读取原文。摘要请求失败、为空、截断或未缩小上下文时，本轮结束并返回具体原因，保留上一份有效状态；固定输入耗尽预算时也会停止请求。
+
+Core 在原始正文之外保存压缩检查点，后续轮次与进程重启后可继续复用；会话页面显示检查点的方式和覆盖序号。工具原始结果保留在本轮，压缩视图维持调用与结果对应，已经执行的工具继续使用原有结果。`/new` 清除原文与检查点，使在途压缩失效。定时对话使用同一机制。
 
 ## 引用节点与图片
 

@@ -243,7 +243,7 @@ func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, 
 			return nil, "", err
 		}
 	}
-	history, err := recentConversation(c, key, a.config.historyEntries)
+	history, err := readConversation(c, key)
 	return history, profile, err
 }
 
