@@ -252,9 +252,5 @@ func memoryError(c *sdk.ContinuationContext, err error) error {
 		return c.Err()
 	}
 	c.Logger().ErrorContext(c, "memory read failed", "error", err)
-	code := errcode.Of(err)
-	if code == 0 {
-		code = errcode.Unavailable
-	}
-	return c.Reply(c.T("agent.memory_error", "code", code.String()))
+	return c.Reply(formatServiceError(c, "agent.memory_error", err))
 }
