@@ -67,6 +67,8 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 	return response, nil
 }
 
+// allowModelService 只放行列在 llm_service_allowed_plugins 中的直接调用方，"*" 放行所有插件；
+// 调用方为空时总是拒绝，错误为 PermissionDenied。
 func (a *component) allowModelService(c *sdk.ServiceContext) error {
 	caller := c.Caller()
 	allowed := a.config.llmServiceAllowedPlugins
@@ -76,6 +78,8 @@ func (a *component) allowModelService(c *sdk.ServiceContext) error {
 	return nil
 }
 
+// prepareGenerate 校验独立生成请求并选定模型，返回可直接发送的 Provider 请求。未指定模型时使用 Profile 的
+// chat_model，MaxOutputTokens 为 0 时使用模型的 maxTokens；错误都带 errcode，可直接返回给调用方。
 func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*configuredModel, provider.Request, error) {
 	// 1. 许可只取 Core 认证的直接调用方，在请求 Provider 前完成准入。
 	if err := a.allowModelService(c); err != nil {

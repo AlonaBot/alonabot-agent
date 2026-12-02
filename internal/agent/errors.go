@@ -44,6 +44,7 @@ func formatProviderError(c *sdk.ContinuationContext, err error) string {
 	return userMessage + "\n\n" + strings.Join(lines, "\n")
 }
 
+// userProviderMessage 选择不含诊断的用户提示；已中途交付过正文时只提示中断，不再按类别区分。
 func userProviderMessage(c *sdk.ContinuationContext, category provider.ErrorCategory, interrupted bool) string {
 	if interrupted {
 		return c.T("agent.error.interrupted")
@@ -66,6 +67,7 @@ func userProviderMessage(c *sdk.ContinuationContext, category provider.ErrorCate
 	}
 }
 
+// formatCause 返回失败类别标签，有 HTTP 状态时附带状态码。
 func formatCause(c *sdk.ContinuationContext, report provider.ErrorReport) string {
 	label := categoryLabel(c, report.Category)
 	if report.StatusCode > 0 {
@@ -74,6 +76,7 @@ func formatCause(c *sdk.ContinuationContext, report provider.ErrorReport) string
 	return label
 }
 
+// formatAttempts 按回退顺序列出每个模型的尝试次数和最后一次失败：有 HTTP 状态时显示状态码，否则显示类别标签。
 func formatAttempts(c *sdk.ContinuationContext, attempts []modelAttempt) string {
 	parts := make([]string, 0, len(attempts))
 	for _, entry := range attempts {
@@ -115,6 +118,7 @@ func categoryLabel(c *sdk.ContinuationContext, category provider.ErrorCategory) 
 	}
 }
 
+// adminSuggestion 返回给管理员的处理建议；没有对应建议的类别返回空串，调用方据此省略建议行。
 func adminSuggestion(c *sdk.ContinuationContext, category provider.ErrorCategory) string {
 	switch category {
 	case provider.ErrorAuth:
@@ -145,6 +149,8 @@ func formatErrorSummary(c *sdk.ContinuationContext, baseKey string, err error) s
 	return base + "\n\n" + c.T("agent.diag.summary", "value", summary)
 }
 
+// formatServiceError 返回 baseKey 的友好提示；管理员私聊中只附带 errcode 码，不展示错误正文，
+// 错误不带码时按 Unavailable 显示。
 func formatServiceError(c *sdk.ContinuationContext, baseKey string, err error) string {
 	base := c.T(baseKey)
 	if !showDiagnostics(c) {

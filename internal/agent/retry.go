@@ -28,6 +28,7 @@ type attemptFailure struct {
 	cause       error
 }
 
+// Error 只返回最后一次失败的原因；回退链记录由 formatProviderError 展示。
 func (e *attemptFailure) Error() string { return e.cause.Error() }
 func (e *attemptFailure) Unwrap() error { return e.cause }
 

@@ -44,7 +44,7 @@ type ErrorReport struct {
 	Summary    string
 }
 
-// ClassifyError 将 Provider 错误归类为稳定类别，并生成脱敏截断后的诊断摘要。
+// ClassifyError 将 Provider 错误归类为稳定类别，并生成脱敏后的诊断摘要。
 func ClassifyError(err error) ErrorReport {
 	if err == nil {
 		return ErrorReport{Category: ErrorUnknown}
@@ -103,6 +103,8 @@ func SanitizeErrorSummary(raw string) string {
 	return strings.Join(strings.Fields(cleaned), " ")
 }
 
+// extractSummary 取出上游给出的错误说明，去掉本包错误消息的固定前缀；HTTP 状态错误只保留冒号后的说明，
+// 没有说明时返回空串。
 func extractSummary(err error, failure *requestFailure) string {
 	text := err.Error()
 	if failure != nil && failure.message != "" {
@@ -135,6 +137,8 @@ func isTimeoutError(err error) bool {
 	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
+// isNetworkError 判断连接层失败：请求标记为连接错误，或错误链中有 net.OpError、DNS 错误或意外 EOF。
+// net.OpError 也可能是超时，调用方须先用 isTimeoutError 排除。
 func isNetworkError(err error, failure *requestFailure) bool {
 	if failure != nil && failure.connection {
 		return true
@@ -145,6 +149,7 @@ func isNetworkError(err error, failure *requestFailure) bool {
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
+// looksLikeQuota 按常见上游措辞判断已转为小写的说明是否表示额度或余额耗尽。
 func looksLikeQuota(lower string) bool {
 	for _, marker := range []string{"insufficient_quota", "exceeded your current quota", "insufficient balance", "credit balance", "billing", "out of credits"} {
 		if strings.Contains(lower, marker) {
@@ -154,6 +159,7 @@ func looksLikeQuota(lower string) bool {
 	return false
 }
 
+// looksLikeContextLength 按常见上游措辞判断已转为小写的说明是否表示输入超出上下文长度。
 func looksLikeContextLength(lower string) bool {
 	for _, marker := range []string{"context_length_exceeded", "context length", "maximum context", "too many tokens", "token limit", "prompt is too long", "input is too long", "exceeds the maximum"} {
 		if strings.Contains(lower, marker) {

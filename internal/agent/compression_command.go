@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
+// compressionFailure 记录压缩失败并回复友好提示，返回原错误与回复错误的合并。
 func compressionFailure(c *sdk.ContinuationContext, err error) error {
 	c.Logger().ErrorContext(c, "Agent could not process conversation context", "error", err)
 	return errors.Join(err, c.Reply(formatErrorSummary(c, "agent.compression_error", err)))
