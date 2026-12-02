@@ -34,6 +34,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 		if first.text == "" {
 			continue
 		}
+
 		var text strings.Builder
 		pending := first.text
 		results, err := r.conversation.Stream(func(context.Context) (string, error) {

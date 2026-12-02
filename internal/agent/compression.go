@@ -126,6 +126,7 @@ func estimateRequest(request provider.Request) int {
 	for _, entry := range request.Messages {
 		total += estimateMessage(entry)
 	}
+
 	for _, tool := range request.Tools {
 		total += estimatedMessageTokens + estimateText(tool.Name) + estimateText(tool.Description) + estimateText(string(tool.InputSchema))
 	}
@@ -199,6 +200,7 @@ func (s *compressionContext) visibleHistory(legacy bool) []conversationEntry {
 		}
 		history = history[start:]
 	}
+
 	if legacy || s.policy.mode == compressionTruncate {
 		count := s.agent.config.historyEntries
 		if len(history) > count {
@@ -211,6 +213,7 @@ func (s *compressionContext) visibleHistory(legacy bool) []conversationEntry {
 			history = history[start:]
 		}
 	}
+
 	return history
 }
 
@@ -228,6 +231,7 @@ func (s *compressionContext) build(model *configuredModel, prefix, suffix []prov
 		messages = append(messages, provider.Message{Role: roleUser, Content: "[Earlier tool activity]\n" + s.workingSummary})
 	}
 	request.Messages = append(messages, s.working...)
+
 	return request
 }
 
@@ -254,9 +258,11 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 		*s = candidate
 		return current, nil
 	}
+
 	budget := model.contextWindow - request.MaxTokens
 	current := candidate.build(model, prefix, suffix, request, false)
 	before := s.agent.estimate(model, current)
+
 	if !force && before < percentOf(budget, s.policy.threshold) {
 		candidate.lastRequest = current
 		*s = candidate
@@ -350,6 +356,7 @@ func (s *compressionContext) reduce(model *configuredModel, target, needed int, 
 		if end == 0 {
 			return false, nil
 		}
+
 		if s.policy.mode == compressionSummary {
 			messages := make([]provider.Message, 0, end)
 			for _, entry := range history[:end] {
@@ -420,9 +427,11 @@ func (s *compressionContext) publish() error {
 	if err != nil {
 		return err
 	}
+
 	if settings.ResetGeneration != s.generation {
 		return errors.New("conversation was reset during compression")
 	}
+
 	entries, err := readConversation(s.ctx, s.session)
 	if err != nil {
 		return err
@@ -435,6 +444,7 @@ func (s *compressionContext) publish() error {
 			return nil // 更晚的轮次已发布覆盖范围更大的检查点。
 		}
 	}
+
 	entry, err := json.Marshal(conversationEntry{Role: roleUser, Kind: compressionEntry, Content: s.summary, Compression: &compressionCheckpoint{Mode: s.policy.mode, ThroughSequence: s.covered}})
 	if err != nil {
 		return fmt.Errorf("encode compression checkpoint: %w", err)

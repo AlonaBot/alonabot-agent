@@ -51,12 +51,14 @@ func readImage(ctx context.Context, source message.MediaSource) (provider.Image,
 	if incoming == nil {
 		return provider.Image{}, fmt.Errorf("image source has no incoming media")
 	}
+
 	if incoming.Readability != message.Readable {
 		return provider.Image{}, fmt.Errorf("image is not readable: %d", incoming.Readability)
 	}
 	if incoming.MIME != "" && !supportedImageMIME(incoming.MIME) {
 		return provider.Image{}, fmt.Errorf("unsupported image MIME: %q", incoming.MIME)
 	}
+
 	reader, err := mediaapi.Open(ctx, source)
 	if err != nil {
 		return provider.Image{}, err
@@ -68,6 +70,7 @@ func readImage(ctx context.Context, source message.MediaSource) (provider.Image,
 	if len(data) == 0 {
 		return provider.Image{}, fmt.Errorf("image is empty")
 	}
+
 	mime := incoming.MIME
 	if mime == "" {
 		// 入站媒体可省略未知 MIME；只在缺少声明时按内容判断。
@@ -95,6 +98,7 @@ func storedImages(ctx context.Context, db *gorm.DB, session string, count uint64
 	if count == 0 {
 		return images, nil
 	}
+
 	var rows []conversationImage
 	if err := db.WithContext(ctx).Where("session = ? AND number > ?", session, imageBoundary(count)).Find(&rows).Error; err != nil {
 		return nil, err
@@ -110,6 +114,7 @@ func storedImages(ctx context.Context, db *gorm.DB, session string, count uint64
 func replayImages(entry conversationEntry, images map[uint64]conversationImage, enabled bool) provider.Message {
 	result := provider.Message{Role: entry.Role, Content: entry.Content}
 	attached := make([]bool, len(entry.Images))
+
 	for index, number := range entry.Images {
 		image, ok := images[number]
 		if enabled && ok && image.Seq == entry.seq {
@@ -119,6 +124,7 @@ func replayImages(entry conversationEntry, images map[uint64]conversationImage, 
 			result.Content = prependImages(result.Content, 1)
 		}
 	}
+
 	result.Content = imageLegend(result.Content, entry.ImagePaths, attached)
 	return result
 }
@@ -142,6 +148,7 @@ func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, genera
 			settings.ImageCount++
 			user.Images = append(user.Images, settings.ImageCount)
 		}
+
 		encoded, err := json.Marshal(user)
 		if err != nil {
 			return fmt.Errorf("encode user conversation entry: %w", err)
@@ -182,6 +189,7 @@ func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, genera
 	if err != nil && appended {
 		c.Logger().WarnContext(c, "image persistence failed after conversation append", "session", session, "error", err)
 	}
+
 	if appended {
 		// 管理员可能在生成期间清空正文和目录；仍持有会话锁时恢复目录。
 		if directoryError := db.WithContext(ctx).Save(&conversationRecord{Key: session}).Error; directoryError != nil {

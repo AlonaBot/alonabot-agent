@@ -46,15 +46,18 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 			seen[name] = true
 		}
 	}
+
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		// 2. 每次尝试只按实际模型准备容量与图片，钩子 Patch 已在外层完成。
 		var lastError error
 		var lastModel string
 		var lastResult provider.Result
 		var tried []modelAttempt
+
 		for _, model := range models {
 			var modelError error
 			var attempts int64
+
 			for attempt := int64(1); ; attempt++ {
 				if lastError != nil {
 					timer := time.NewTimer(providerRetryInterval)
@@ -65,6 +68,7 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					case <-timer.C:
 					}
 				}
+
 				if err := ctx.Err(); err != nil {
 					return "", provider.Result{}, err
 				}
@@ -80,6 +84,7 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 				if err := ctx.Err(); err != nil {
 					return "", provider.Result{}, err
 				}
+
 				started := time.Now()
 				attempts = attempt
 				logger.InfoContext(ctx, fmt.Sprintf("Agent is requesting model %s (attempt %d)", model.name, attempt), "model", model.name, "attempt", attempt)
@@ -117,10 +122,12 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					break
 				}
 			}
+
 			if modelError != nil {
 				tried = append(tried, modelAttempt{model: model.name, attempts: attempts, report: provider.ClassifyError(modelError)})
 			}
 		}
+
 		return lastModel, lastResult, &attemptFailure{attempts: tried, cause: lastError}
 	}
 }

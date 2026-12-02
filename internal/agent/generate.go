@@ -35,16 +35,20 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
 	caller := c.Caller()
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
+
 	var text strings.Builder
 	started := time.Now()
+
 	result, err := selected.client.Stream(c, request, func(event provider.Event) error {
 		text.WriteString(event.Text)
 		return nil
 	})
+
 	fields := []any{"caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model, "duration_ms", time.Since(started).Milliseconds()}
 	if result.Usage != nil {
 		fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
 	}
+
 	response = responseFrom(selected.name, text.String(), result)
 	if err != nil {
 		kind := providerErrorKind(err)
@@ -55,6 +59,7 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 
 	// 4. 有用量时先写入用量表（失败返回 errModelUsage，响应仍带已生成文本），再填入 Input/OutputTokens（0 也保留）；无用量时保持 nil。
 	response = llm.Response{Text: text.String(), Model: selected.name, StopReason: string(result.StopReason)}
+
 	if result.Usage != nil {
 		db, err := gormdb.Open(c)
 		if err != nil {
@@ -66,6 +71,7 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 		response.InputTokens = &result.Usage.InputTokens
 		response.OutputTokens = &result.Usage.OutputTokens
 	}
+
 	return response, nil
 }
 
@@ -98,6 +104,7 @@ func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*co
 	if req.MaxOutputTokens < 0 {
 		return nil, provider.Request{}, errcode.InvalidArgument.New("max_output_tokens must be non-negative")
 	}
+
 	name := req.Model
 	if name == "" {
 		name = c.Config().String("chat_model")
@@ -121,6 +128,7 @@ func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*co
 	for _, message := range req.Messages {
 		request.Messages = append(request.Messages, provider.Message{Role: string(message.Role), Content: message.Text})
 	}
+
 	return selected, request, nil
 }
 

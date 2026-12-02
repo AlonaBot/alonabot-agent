@@ -208,6 +208,7 @@ func updateMemory(db *gorm.DB, scopes map[string]memoryRecord, operations []memo
 				}
 			}
 		}
+
 		for _, target := range []string{memoryTarget, userTarget} {
 			if record, ok := records[target]; ok {
 				if err := tx.Save(&record).Error; err != nil {
@@ -245,6 +246,7 @@ func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, 
 		history, err := readConversation(c, key)
 		return history, "", err
 	}
+
 	profile, err := memoryText(c, db, c, userTarget)
 	if err != nil {
 		return nil, "", err
@@ -253,6 +255,7 @@ func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, 
 	if err != nil {
 		return nil, "", err
 	}
+
 	if len(entries) == 0 {
 		notes, err := memoryText(c, db, c, memoryTarget)
 		if err != nil {
@@ -269,6 +272,7 @@ func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, 
 			return nil, "", err
 		}
 	}
+
 	history, err := readConversation(c, key)
 	return history, profile, err
 }

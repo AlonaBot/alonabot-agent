@@ -36,6 +36,7 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 		catalog.enableSearch()
 	}
 	steps := 0
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -103,6 +104,7 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 			}
 			results = append(results, provider.ToolResult{ToolCallID: call.ID, Content: content})
 		}
+
 		request.Messages = append(request.Messages, provider.Message{Role: roleUser, ToolResults: results})
 	}
 }

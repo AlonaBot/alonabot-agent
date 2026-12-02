@@ -51,10 +51,12 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err != nil {
 		return err
 	}
+
 	selected := a.config.model(c.Config().String("chat_model"))
 	if selected == nil || selected.modelType != modelChat {
 		return fmt.Errorf("scheduled task has no configured chat model")
 	}
+
 	lock := a.sessionLock(session)
 	lock.Lock()
 	settings, err := a.settings(c, session, db)
@@ -66,14 +68,17 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err != nil {
 		return err
 	}
+
 	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, nil)
 	if err != nil {
 		return err
 	}
+
 	prompt, err := a.personaPrompt(c, c.Config().String("default_persona"))
 	if err != nil {
 		return err
 	}
+
 	skills, _ := a.skillSnapshotFor(c)
 	skillText := ""
 	if len(skills) > 0 {
@@ -85,23 +90,29 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err := h.beforeRun(c, &req); err != nil {
 		return err
 	}
+
 	selected = a.config.model(req.Input.Model)
 	prompt = req.Input.System
+
 	var prefix []provider.Message
 	var suffix []provider.Message
 	for _, m := range req.Input.Messages {
 		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
+
 	catalog, err := a.listTools(c, c.Logger(), taskActor{Target: currentTaskTarget("", "")}, skills)
 	if err != nil {
 		return err
 	}
+
 	round, err := newMessageRound(c, task.Target, nil, nil)
 	if err != nil {
 		return err
 	}
+
 	round.addTools(&catalog)
 	h.bindSend(&catalog, round)
+
 	if req.Tools != nil {
 		if err := filterRunTools(&catalog, req.Tools.Names); err != nil {
 			return err
@@ -115,6 +126,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		if assistant.Len() == 0 {
 			return nil
 		}
+
 		var limit uint64
 		var unit message.TextUnit
 		if declared := round.textLimit(); declared != nil {
@@ -124,8 +136,10 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		if err != nil {
 			return err
 		}
+
 		for _, chunk := range chunks {
 			result, err := c.SendTo(task.Target.session(), message.Text(chunk), sdk.Via(task.Target.Instance))
+
 			// 在处理发送错误前保存该段已确认的投递事实。
 			h.delivery(chunk, []messageReceipt{sendReceipt(result, err)})
 			if result != nil {
@@ -139,9 +153,11 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 				return err
 			}
 		}
+
 		assistant.Reset()
 		return nil
 	}
+
 	retry := h.hookStream(c, c.Logger(), selected, prompt, func() ([]hook.Injection, error) { return agentInjections(c.Config(), skillText, nil, "") }, func(request provider.Request) []provider.Message {
 		var messages []provider.Message
 		for _, entry := range compression.history {
@@ -153,6 +169,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		prefix = []provider.Message{{Role: roleSystem, Content: system}}
 		return compression.prepare(model, prefix, suffix, request, false)
 	}, compression)
+
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
@@ -160,6 +177,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 		return model, result, err
 	}
+
 	runError := runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, func(delta conversationDelta) error {
 		if delta.flush {
 			return flush()
@@ -170,6 +188,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if runError == nil || errors.Is(runError, errToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
+
 	if len(round.history) == 0 {
 		return runError
 	}
@@ -179,6 +198,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err != nil {
 		return err
 	}
+
 	entries := []json.RawMessage{userJSON}
 	for _, entry := range round.history {
 		encoded, err := json.Marshal(entry)
@@ -187,6 +207,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 		entries = append(entries, encoded)
 	}
+
 	// 正文与目录登记共用会话锁，避免页面把尚未完成的登记当作空会话清走。
 	lock.Lock()
 	defer lock.Unlock()
@@ -194,6 +215,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if _, err := conversation.Append(ctx, session, entries...); err != nil {
 		return errors.Join(runError, err)
 	}
+
 	h.historyWritten = true
 	return errors.Join(runError, db.WithContext(ctx).Save(&conversationRecord{Key: session}).Error)
 }

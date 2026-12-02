@@ -32,6 +32,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 	requestID := h.meta.RequestID
 	ctx, cancel := context.WithCancel(c)
 	defer cancel()
+
 	var delivered strings.Builder
 	var sequence uint64
 	var deliveryError error // emit 的失败；Stream 随之返回的取消错误在步骤 4 与它合并。
@@ -59,6 +60,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 		err = fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
 	err = errors.Join(err, deliveryError)
+
 	if result.Usage != nil {
 		response.InputTokens = &result.Usage.InputTokens
 		response.OutputTokens = &result.Usage.OutputTokens
@@ -69,10 +71,12 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 			err = errors.Join(err, fmt.Errorf("%w: %w", errModelUsage, usageError))
 		}
 	}
+
 	fields := []any{"caller_plugin_id", c.Caller(), "request_id", requestID, "provider", selected.provider.name, "model", selected.model, "duration_ms", time.Since(started).Milliseconds()}
 	if result.Usage != nil {
 		fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
 	}
+
 	if err != nil {
 		slog.WarnContext(c, fmt.Sprintf("Agent model %s failed: %s", selected.name, providerErrorKind(err)), fields...)
 	} else {

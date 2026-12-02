@@ -26,10 +26,12 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 		if model == nil || model.modelType != modelChat {
 			return c.Reply(c.T("agent.no_model"))
 		}
+
 		db, err := gormdb.Open(c)
 		if err != nil {
 			return memoryError(c, err)
 		}
+
 		key := conversationKey(c)
 		lock := a.sessionLock(key)
 		lock.Lock()
@@ -46,10 +48,12 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 		if err != nil {
 			return compressionFailure(c, err)
 		}
+
 		state, err := newCompressionContext(a, c, db, key, settings.ResetGeneration, c.Config(), entries, images)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
+
 		if focus != "" {
 			if state.policy.mode == compressionTruncate {
 				return c.Reply(c.T("agent.compact_focus"))
@@ -62,11 +66,13 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 		if err != nil {
 			return err
 		}
+
 		skills, _ := a.skillSnapshotFor(c)
 		skillText := ""
 		if len(skills) > 0 {
 			skillText = skillPrompt(skills, c.T("agent.skills.header"))
 		}
+
 		profile := ""
 		if c.Config().Bool("memory_enabled") {
 			profile, err = memoryText(c, db, c, userTarget)
@@ -74,22 +80,27 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 				return memoryError(c, err)
 			}
 		}
+
 		// 手动压缩复用正常请求的 Agent 段落顺序，快照只从已冻结历史读取。
 		memory := ""
 		if state.snapshot != nil {
 			memory = state.snapshot.Content
 		}
+
 		injections, err := agentInjections(c.Config(), skillText, &memory, profile)
 		if err != nil {
 			return err
 		}
+
 		view := hook.RequestInput{Request: hook.RequestView{Persona: prompt}, Injections: injections}
 		prefix := []provider.Message{{Role: roleSystem, Content: view.SystemText()}}
 		var suffix []provider.Message
+
 		catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
+
 		round, err := newMessageRound(c, currentTaskTarget(c.Session(), c.Instance()), c, nil)
 		if err != nil {
 			return compressionFailure(c, err)
@@ -99,11 +110,13 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 		// 3. 以 force 调用 prepare 至少压缩一次，回复压缩前后的估算值；估算不变时回复无变化。
 		request := provider.Request{MaxTokens: model.maxTokens, Tools: catalog.definitions}
 		before := a.estimate(model, state.build(model, prefix, suffix, request, false))
+
 		prepared, err := state.prepare(model, prefix, suffix, request, true)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
 		after := a.estimate(model, prepared)
+
 		if after == before {
 			return c.Reply(c.T("agent.compact_unchanged"))
 		}

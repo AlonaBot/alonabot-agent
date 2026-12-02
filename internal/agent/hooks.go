@@ -162,6 +162,7 @@ func (h *hookRun) effective(base []hook.Injection) []hook.Injection {
 		}
 		plugins = append(plugins, v)
 	}
+
 	rank := func(v hook.Injection) int {
 		for i, r := range h.routes {
 			if r.PluginID == v.PluginID && r.RouteID == v.RouteID {
@@ -187,6 +188,7 @@ func (h *hookRun) effective(base []hook.Injection) []hook.Injection {
 		}
 		return false
 	})
+
 	return append(append(result, plugins...), datetime...)
 }
 
@@ -215,6 +217,7 @@ func agentInjections(values config.Values, skills string, memory *string, profil
 	if values.Bool("datetime_prompt") {
 		add(datetimeInjectionKey, time.Now().In(location).Format("2006-01-02 15:04:05 Monday MST -07:00")+" "+location.String())
 	}
+
 	return result, nil
 }
 
@@ -429,6 +432,7 @@ func (h *hookRun) bindSend(catalog *toolCatalog, r *messageRound) {
 			if decode := json.Unmarshal([]byte(text), &receipt); decode != nil {
 				return text, fmt.Errorf("decode send receipt: %w", decode)
 			}
+
 			h.delivery(strings.TrimSuffix(r.history[len(r.history)-1].Content, "\n"+text), []messageReceipt{receipt})
 		}
 		return text, err
@@ -522,6 +526,7 @@ func (h *hookRun) hookStream(ctx context.Context, logger *slog.Logger, selected 
 			return nil
 		})
 		h.onResponse(ctx, responseFrom(model, text.String(), result), err)
+
 		return model, result, err
 	}
 }
@@ -536,12 +541,14 @@ func filterRunTools(catalog *toolCatalog, names []string) error {
 		}
 		definitions = append(definitions, tool.definition)
 	}
+
 	catalog.definitions = definitions
 	for name := range catalog.byName {
 		if !slices.Contains(names, name) {
 			delete(catalog.byName, name)
 		}
 	}
+
 	return nil
 }
 
@@ -559,6 +566,7 @@ func (a *component) generateHooks(c context.Context, selected *configuredModel, 
 		}
 	}
 	view := hook.RequestView{Persona: persona, Messages: hookMessages(request.Messages), Model: selected.name, MaxOutputTokens: request.MaxTokens}
+
 	_, system, err := h.beforeRequest(c, &view, nil)
 	if err != nil {
 		return h, selected, request, err
@@ -572,6 +580,7 @@ func (a *component) generateHooks(c context.Context, selected *configuredModel, 
 	if request.MaxTokens == 0 {
 		request.MaxTokens = selected.maxTokens
 	}
+
 	return h, selected, request, nil
 }
 

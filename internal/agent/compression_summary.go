@@ -60,6 +60,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 	if previous != "" {
 		sources = append([]provider.Message{{Role: roleUser, Content: "[Previous summary]\n" + previous}}, sources...)
 	}
+
 	var records []provider.Message
 	for index, source := range sources {
 		text, images := summarySource(source, model.imageInput)
@@ -83,6 +84,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 			messages = append(messages, provider.Message{Role: roleUser, Images: images})
 			request := provider.Request{MaxTokens: limit, Messages: messages}
 			budget := model.contextWindow - limit
+
 			// 用同一估算器二分查找本批能装下的最长前缀，再回退到 UTF-8 字符边界；剩余文本留给后续批次。
 			low, high := 0, len(remaining)
 			for low < high {
@@ -100,7 +102,9 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 			if low == 0 {
 				return "", fmt.Errorf("compression model %s cannot fit the summary, source image and next source fragment in input budget %d", model.name, budget)
 			}
+
 			request.Messages[len(messages)-1].Content = remaining[:low]
+
 			started := time.Now()
 			slog.InfoContext(s.ctx, fmt.Sprintf("Agent is requesting compression model %s", model.name), "model", model.name)
 			var output strings.Builder
@@ -114,10 +118,12 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 			if err != nil {
 				return "", fmt.Errorf("summarize context with model %s: %w", model.name, err)
 			}
+
 			if err := recordUsage(s.ctx, s.db, model.name, time.Now(), result.Usage); err != nil {
 				return "", fmt.Errorf("%w: %w", errModelUsage, err)
 			}
 			s.agent.calibrate(model, request, result.Usage)
+
 			if result.StopReason == provider.StopMaxTokens {
 				return "", fmt.Errorf("compression model %s truncated the summary at %d output tokens", model.name, limit)
 			}
@@ -126,6 +132,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 				return "", fmt.Errorf("compression model %s returned an empty summary", model.name)
 			}
 			slog.InfoContext(s.ctx, fmt.Sprintf("Agent compression model %s completed in %s", model.name, time.Since(started).Round(time.Millisecond)), "model", model.name, "duration_ms", time.Since(started).Milliseconds())
+
 			remaining, images = remaining[low:], nil
 		}
 	}

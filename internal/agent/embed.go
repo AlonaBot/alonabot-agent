@@ -25,6 +25,7 @@ func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.Embe
 			return llm.EmbedResponse{}, errcode.InvalidArgument.New("input text must not be empty")
 		}
 	}
+
 	name := req.Model
 	code := errcode.InvalidArgument
 	if name == "" {
@@ -45,7 +46,9 @@ func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.Embe
 	if err != nil {
 		return llm.EmbedResponse{}, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider embedding failed"), err)
 	}
+
 	response := llm.EmbedResponse{Vectors: vectors, Model: selected.name}
+
 	if usage != nil {
 		response.InputTokens = &usage.InputTokens
 		db, err := gormdb.Open(c)
@@ -56,5 +59,6 @@ func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.Embe
 			return response, fmt.Errorf("%w: %w", errModelUsage, err)
 		}
 	}
+
 	return response, nil
 }

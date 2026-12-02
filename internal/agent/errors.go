@@ -21,6 +21,7 @@ func formatProviderError(c *sdk.ContinuationContext, err error) string {
 		interrupted = failure.interrupted
 		attempts = failure.attempts
 	}
+
 	report := provider.ClassifyError(err)
 	if len(attempts) > 0 {
 		report = attempts[len(attempts)-1].report
@@ -42,6 +43,7 @@ func formatProviderError(c *sdk.ContinuationContext, err error) string {
 	if suggestion := adminSuggestion(c, report.Category); suggestion != "" {
 		lines = append(lines, c.T("agent.diag.suggestion", "value", suggestion))
 	}
+
 	return userMessage + "\n\n" + strings.Join(lines, "\n")
 }
 
@@ -91,6 +93,7 @@ func formatAttempts(c *sdk.ContinuationContext, attempts []modelAttempt) string 
 			"detail", detail,
 		))
 	}
+
 	return strings.Join(parts, " → ")
 }
 
@@ -144,10 +147,12 @@ func formatErrorSummary(c *sdk.ContinuationContext, baseKey string, err error) s
 	if !showDiagnostics(c) {
 		return base
 	}
+
 	summary := provider.SanitizeErrorSummary(err.Error())
 	if summary == "" {
 		return base
 	}
+
 	return base + "\n\n" + c.T("agent.diag.summary", "value", summary)
 }
 
@@ -158,10 +163,12 @@ func formatServiceError(c *sdk.ContinuationContext, baseKey string, err error) s
 	if !showDiagnostics(c) {
 		return base
 	}
+
 	code := errcode.Of(err)
 	if code == 0 {
 		code = errcode.Unavailable
 	}
+
 	return base + "\n\n" + c.T("agent.diag.code", "code", code.String())
 }
 

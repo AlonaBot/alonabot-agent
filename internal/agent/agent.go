@@ -105,7 +105,9 @@ func Register(p *sdk.Plugin) {
 					return fmt.Errorf("default_persona: %w", err)
 				}
 			}
+
 			a.skills, a.skillProblems = readAllSkills(a.config.skillsDir, "")
+
 			a.mcpMu.Lock()
 			a.mcp = nil
 			for _, server := range a.config.mcpServers {
@@ -147,6 +149,7 @@ func readConfiguration(values config.Values) (configuration, error) {
 	}
 	result.embeddingModel = values.String("embedding_model")
 	result.skillsDir = values.String("skills_dir")
+
 	names := make(map[string]bool)
 	for i, item := range values.TemplateList("providers") {
 		path := fmt.Sprintf("$.providers[%d].%s", i, item.Key())

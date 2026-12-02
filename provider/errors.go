@@ -51,6 +51,7 @@ func ClassifyError(err error) ErrorReport {
 	if err == nil {
 		return ErrorReport{Category: ErrorUnknown}
 	}
+
 	var failure *requestFailure
 	hasFailure := errors.As(err, &failure)
 	status := 0
@@ -98,6 +99,7 @@ func SanitizeErrorSummary(raw string) string {
 	if cleaned == "" {
 		return ""
 	}
+
 	cleaned = bearerPattern.ReplaceAllString(cleaned, "Bearer "+redactedAPIKey)
 	cleaned = keyKVPattern.ReplaceAllString(cleaned, redactedAPIKey)
 	cleaned = secretPattern.ReplaceAllString(cleaned, redactedAPIKey)
@@ -112,6 +114,7 @@ func extractSummary(err error, failure *requestFailure) string {
 	if failure != nil && failure.message != "" {
 		text = failure.message
 	}
+
 	if strings.HasPrefix(text, "provider returned HTTP status ") {
 		if _, detail, ok := strings.Cut(text, ": "); ok {
 			return detail
@@ -128,6 +131,7 @@ func extractSummary(err error, failure *requestFailure) string {
 			return trimmed
 		}
 	}
+
 	return text
 }
 
