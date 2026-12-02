@@ -6,6 +6,8 @@ cloud.google.com/go/compute/metadata v0.5.0 h1:Zr0eK8JbFv6+Wi4ilXAR8FJ3wyNdpxHKJ
 cloud.google.com/go/compute/metadata v0.5.0/go.mod h1:aHnloV2TPI38yx4s9+wAZhHykWvVCfu7hQbF+9CWoiY=
 github.com/AlonaBot/AlonaBot v0.5.1-0.20261201121416-e40045a228aa h1:9UiOJs/MOFOME9wf2NY0WYPlwnErJr62/51VKmu+R5I=
 github.com/AlonaBot/AlonaBot v0.5.1-0.20261201121416-e40045a228aa/go.mod h1:tCzyYoM/myXWV+X+DBWfIv2JCho1mNcjcI1F+j+rxEY=
+github.com/AlonaBot/AlonaBot v0.5.1-0.20261202045335-650c9125292e h1:/S7XKinX4fZX1aBrTmcIDwvTY75ze9Uz1y0wJNYuH4A=
+github.com/AlonaBot/AlonaBot v0.5.1-0.20261202045335-650c9125292e/go.mod h1:tCzyYoM/myXWV+X+DBWfIv2JCho1mNcjcI1F+j+rxEY=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3/go.mod h1:XtxD48QPInqoj+GMlcRlXHEYsoOxFnP6w2JgIZ9rDS4=
 github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.14.1 h1:u93s+zU2JD62im61Bm5CZIc1ZrOJaIAWEg0WOrMVkEo=
