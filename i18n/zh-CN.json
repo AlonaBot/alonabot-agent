@@ -140,7 +140,30 @@
     "pages.compaction": "上下文压缩检查点",
     "pages.covered_through": "覆盖至历史序号",
     "pages.compression_truncate": "裁剪",
-    "pages.compression_summary": "滚动摘要"
+    "pages.compression_summary": "滚动摘要",
+    "pages.actions": "操作",
+    "pages.clear": "清空",
+    "pages.confirm_clear_conversation": "清空这条会话的全部对话历史？",
+    "pages.persona_delete_warning": "以下配置文件正在引用此人格，删除后将自动清除引用并回退默认系统提示词：",
+    "pages.mcp_hint": "可直接编辑数据目录下的 mcp.json 后点击「重新读取」同步，或在页面增删改自动写回。",
+    "pages.managed_source": "托管目录",
+    "pages.skill_source": "存放目录",
+    "pages.new_memory": "新建笔记",
+    "pages.new_user_profile": "新建用户档案",
+    "pages.scope_memory_hint": "例如 telegram:123456@tg1",
+    "pages.scope_user_hint": "外部平台用户 ID，例如 123456",
+    "pages.instance_hint": "适配器实例 ID，例如 tg1",
+    "pages.new_task": "新建任务",
+    "pages.edit_task": "编辑任务",
+    "pages.chat_sid": "目标会话 (SID)",
+    "pages.chat_sid_hint": "格式为 adapter:chat_id，例如 telegram:123456",
+    "pages.thread": "话题 ID（可选）",
+    "pages.trigger_type": "触发类型",
+    "pages.trigger_cron": "Cron 表达式",
+    "pages.trigger_interval": "固定间隔（秒）",
+    "pages.trigger_at": "指定时间 (RFC 3339)",
+    "pages.timezone": "时区（可选，IANA）",
+    "pages.task_prompt": "任务提示词"
   },
   "commands": {
     "new": {
@@ -170,8 +193,8 @@
   },
   "config": {
     "skills_dir": {
-      "description": "技能目录",
-      "hint": "留空关闭技能。相对路径以插件工作目录为基准；修改文件后可在技能页重新读取。"
+      "description": "外部技能目录",
+      "hint": "可选：在默认托管技能目录之外额外挂载的宿主机技能目录。支持在技能页双向编辑与删除，手工改动文件后点重新读取同步。"
     },
     "providers": {
       "description": "Provider",
@@ -285,48 +308,6 @@
     },
     "history_entries": {
       "description": "历史条数"
-    },
-    "mcp_servers": {
-      "description": "MCP 服务器",
-      "items": {
-        "name": {
-          "description": "名称"
-        },
-        "transport": {
-          "description": "传输方式"
-        },
-        "command": {
-          "description": "命令"
-        },
-        "args": {
-          "description": "参数"
-        },
-        "env": {
-          "description": "环境变量",
-          "items": {
-            "name": {
-              "description": "名称"
-            },
-            "value": {
-              "description": "秘密值"
-            }
-          }
-        },
-        "url": {
-          "description": "服务地址"
-        },
-        "headers": {
-          "description": "HTTP 请求头",
-          "items": {
-            "name": {
-              "description": "名称"
-            },
-            "value": {
-              "description": "秘密值"
-            }
-          }
-        }
-      }
     },
     "llm_service_allowed_plugins": {
       "description": "允许生成文本的插件"

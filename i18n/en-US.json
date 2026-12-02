@@ -140,54 +140,35 @@
     "pages.compaction": "Context compression checkpoint",
     "pages.covered_through": "Covers through sequence",
     "pages.compression_truncate": "Trimming",
-    "pages.compression_summary": "Rolling summary"
+    "pages.compression_summary": "Rolling summary",
+    "pages.actions": "Actions",
+    "pages.clear": "Clear",
+    "pages.confirm_clear_conversation": "Clear all conversation history for this record?",
+    "pages.persona_delete_warning": "The following profiles reference this persona. Deleting it will automatically clear those references and fall back to the default system prompt:",
+    "pages.mcp_hint": "Edit mcp.json directly and click Reload to sync, or add/edit/delete here to write back automatically.",
+    "pages.managed_source": "Managed dir",
+    "pages.skill_source": "Target directory",
+    "pages.new_memory": "New note",
+    "pages.new_user_profile": "New user profile",
+    "pages.scope_memory_hint": "e.g. telegram:123456@tg1",
+    "pages.scope_user_hint": "External platform user ID, e.g. 123456",
+    "pages.instance_hint": "Adapter instance ID, e.g. tg1",
+    "pages.new_task": "New task",
+    "pages.edit_task": "Edit task",
+    "pages.chat_sid": "Target chat (SID)",
+    "pages.chat_sid_hint": "Format: adapter:chat_id, e.g. telegram:123456",
+    "pages.thread": "Thread ID (optional)",
+    "pages.trigger_type": "Trigger type",
+    "pages.trigger_cron": "Cron expression",
+    "pages.trigger_interval": "Interval (seconds)",
+    "pages.trigger_at": "Specific time (RFC 3339)",
+    "pages.timezone": "Timezone (optional IANA)",
+    "pages.task_prompt": "Task prompt"
   },
   "config": {
     "skills_dir": {
-      "description": "Skills directory",
-      "hint": "Empty disables skills. Relative paths use the plugin working directory. Use Reload skills after editing files."
-    },
-    "mcp_servers": {
-      "description": "MCP servers",
-      "items": {
-        "name": {
-          "description": "Name"
-        },
-        "transport": {
-          "description": "Transport"
-        },
-        "command": {
-          "description": "Command"
-        },
-        "args": {
-          "description": "Arguments"
-        },
-        "env": {
-          "description": "Environment variables",
-          "items": {
-            "name": {
-              "description": "Name"
-            },
-            "value": {
-              "description": "Secret value"
-            }
-          }
-        },
-        "url": {
-          "description": "URL"
-        },
-        "headers": {
-          "description": "HTTP headers",
-          "items": {
-            "name": {
-              "description": "Name"
-            },
-            "value": {
-              "description": "Secret value"
-            }
-          }
-        }
-      }
+      "description": "External skills directory",
+      "hint": "Optional external skills directory in addition to the managed directory. Supports bidirectional editing and deletion on the Skills page; click Reload after manual edits."
     },
     "llm_service_allowed_plugins": {
       "description": "Plugins allowed to generate text"

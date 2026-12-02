@@ -62,15 +62,20 @@ type configuration struct {
 type component struct {
 	config              configuration
 	sessionLocks        [sessionLockCount]sync.Mutex
-	mcpManageMu         sync.Mutex // 串行化页面 MCP 增删改，保证持久化与内存发布一致。
+	mcpManageMu         sync.Mutex // 串行化 mcp.json 读写、重载与内存发布，保证持久化与运行态一致。
 	mcpMu               sync.RWMutex
-	mcp                 []*mcpPeer // 当前插件 Session 拥有，支持静态配置与页面热增删。
-	skillsManageMu      sync.Mutex // 串行化托管技能编辑、上传覆盖、删除与重读。
-	managedSkillsDir    string     // 随插件数据目录持久化的托管技能目录（激活后首次访问时惰性绑定）。
+	mcp                 []*mcpPeer // 当前插件 Session 拥有，来源唯一收敛到 plugin_data/<agent>/mcp.json。
+	mcpFilePath         string
+	mcpLoaded           bool
+	mcpProblems         []mcpProblem
+	legacyConfigMCP     []mcpServer // 升级过渡：仅用于首次启动且 mcp.json 不存在时的自动迁移。
+	skillsManageMu      sync.Mutex  // 串行化技能目录编辑、重命名、上传覆盖、删除与重读。
+	managedSkillsDir    string      // 随插件数据目录持久化的托管技能目录（激活后首次访问时惰性绑定）。
 	managedSkillsLoaded bool
 	skills              []skill // skillsMu 保护；轮次捕获后保持不变。
 	skillsMu            sync.RWMutex
 	skillProblems       []skillProblem
+	personaMu           sync.RWMutex
 	basePersona         string
 	tokenEstimates      sync.Map // 模型名到实际输入用量与基础估算的比值。
 }
@@ -91,22 +96,22 @@ func Register(p *sdk.Plugin) {
 		a.config, err = readConfiguration(p.Config())
 		if err == nil {
 			a.tokenEstimates.Clear()
-			a.basePersona = p.Config().String("default_persona")
-			if a.basePersona != "" {
-				if _, err := a.readPersona(ctx, a.basePersona); err != nil {
+			a.setBasePersona(p.Config().String("default_persona"))
+			if base := a.getBasePersona(); base != "" {
+				if _, err := a.readPersona(ctx, base); err != nil {
 					return fmt.Errorf("default_persona: %w", err)
 				}
 			}
 			a.skills, a.skillProblems = readAllSkills(a.config.skillsDir, "")
+			a.mcpManageMu.Lock()
+			a.legacyConfigMCP = append([]mcpServer(nil), a.config.mcpServers...)
+			a.mcpLoaded = false
+			a.mcpFilePath = ""
 			a.mcpMu.Lock()
 			a.mcp = nil
-			for _, server := range a.config.mcpServers {
-				a.mcp = append(a.mcp, newMCPPeer(server))
-			}
+			a.mcpProblems = nil
 			a.mcpMu.Unlock()
-			if err := a.loadManagedMCP(ctx); err != nil {
-				return fmt.Errorf("load managed MCP servers: %w", err)
-			}
+			a.mcpManageMu.Unlock()
 		}
 		return err
 	})
@@ -207,12 +212,6 @@ func readConfiguration(values config.Values) (configuration, error) {
 	if _, err := result.compression(values); err != nil {
 		return configuration{}, err
 	}
-	// 3. MCP 仅校验当前传输使用的字段；凭证已经过 SDK secret 解析。
-	servers, err := readMCPServers(values)
-	if err != nil {
-		return configuration{}, err
-	}
-	result.mcpServers = servers
 	return result, nil
 }
 

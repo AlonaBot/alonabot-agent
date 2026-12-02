@@ -28,17 +28,31 @@ const (
 	loadSkillToolName     = "load_skill"
 )
 
+const (
+	skillSourceManaged  = "managed"
+	skillSourceExternal = "external"
+)
+
 type skill struct {
 	name, description, body string
 	managed                 bool
+	source                  string
+	dirName                 string
 }
 
 type skillProblem struct {
-	Path    string `json:"path"`
-	Message string `json:"message"`
+	Path      string `json:"path"`
+	Message   string `json:"message"`
+	Source    string `json:"source,omitempty"`
+	DirName   string `json:"dir_name,omitempty"`
+	Deletable bool   `json:"deletable,omitempty"`
 }
 
 func readSkills(directory string) ([]skill, []skillProblem) {
+	return readSkillsWithSource(directory, "")
+}
+
+func readSkillsWithSource(directory, source string) ([]skill, []skillProblem) {
 	skills, problems := []skill{}, []skillProblem{}
 	if directory == "" {
 		return skills, problems
@@ -47,13 +61,13 @@ func readSkills(directory string) ([]skill, []skillProblem) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		slog.Warn("skills directory unavailable", "path", directory, "error", err)
-		return skills, []skillProblem{{Path: directory, Message: err.Error()}}
+		return skills, []skillProblem{{Path: directory, Message: err.Error(), Source: source}}
 	}
 	defer root.Close()
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		slog.Warn("skills directory unavailable", "path", directory, "error", err)
-		return skills, []skillProblem{{Path: directory, Message: err.Error()}}
+		return skills, []skillProblem{{Path: directory, Message: err.Error(), Source: source}}
 	}
 	names := make(map[string]bool)
 	for _, entry := range entries {
@@ -62,6 +76,7 @@ func readSkills(directory string) ([]skill, []skillProblem) {
 		}
 		path := filepath.Join(directory, entry.Name(), skillFileName)
 		info, err := root.Lstat(entry.Name())
+		deletable := err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0
 		var loaded skill
 		var found bool
 		if err == nil {
@@ -75,9 +90,17 @@ func readSkills(directory string) ([]skill, []skillProblem) {
 		}
 		if err != nil {
 			slog.Warn("invalid skill file", "path", path, "error", err)
-			problems = append(problems, skillProblem{Path: path, Message: err.Error()})
+			problems = append(problems, skillProblem{
+				Path:      path,
+				Message:   err.Error(),
+				Source:    source,
+				DirName:   entry.Name(),
+				Deletable: deletable,
+			})
 			continue
 		}
+		loaded.dirName = entry.Name()
+		loaded.source = source
 		names[loaded.name] = true
 		skills = append(skills, loaded)
 	}

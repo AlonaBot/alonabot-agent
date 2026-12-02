@@ -140,10 +140,11 @@ func (r *messageRound) messageSources(format message.MessageFormat) ([]string, b
 	unknown := isMediaFormat(format.Name) && len(format.Sources) == 0
 	available := map[string]bool{}
 	for _, name := range format.Sources {
-		if name == "incoming" {
-			name = "attachment"
+		source := string(name)
+		if source == "incoming" {
+			source = "attachment"
 		}
-		available[name] = true
+		available[source] = true
 	}
 	if unknown {
 		for _, name := range []string{"https_url", "media_ref", "attachment"} {

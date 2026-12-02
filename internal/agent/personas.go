@@ -86,6 +86,45 @@ func (a *component) personaOptions(ctx context.Context, q options.Query) (option
 	return result, nil
 }
 
+func (a *component) getBasePersona() string {
+	a.personaMu.RLock()
+	defer a.personaMu.RUnlock()
+	return a.basePersona
+}
+
+func (a *component) setBasePersona(name string) {
+	a.personaMu.Lock()
+	a.basePersona = name
+	a.personaMu.Unlock()
+}
+
+func (a *component) replacePersonaReferences(ctx context.Context, oldName, newName string) (*pb.ProfileReplaceFieldResponse, error) {
+	oldJSON, err := json.Marshal(oldName)
+	if err != nil {
+		return nil, err
+	}
+	newJSON := ""
+	if newName != "" {
+		encoded, err := json.Marshal(newName)
+		if err != nil {
+			return nil, err
+		}
+		newJSON = string(encoded)
+	}
+	resp, err := profileReplaceField.Call(ctx, &pb.ProfileReplaceFieldRequest{
+		Path:         "default_persona",
+		OldValueJson: string(oldJSON),
+		NewValueJson: newJSON,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("update persona references: %w", err)
+	}
+	if resp.UpdatedBase {
+		a.setBasePersona(newName)
+	}
+	return resp, nil
+}
+
 func (a *component) personaReferences(ctx context.Context) (map[string][]personaReference, error) {
 	overrides, err := sdk.ProfileOverrides(ctx)
 	if err != nil {
@@ -95,9 +134,10 @@ func (a *component) personaReferences(ctx context.Context) (map[string][]persona
 	if err != nil {
 		return nil, fmt.Errorf("list profiles: %w", err)
 	}
+	base := a.getBasePersona()
 	result := make(map[string][]personaReference)
 	for _, profile := range profiles.Profiles {
-		name := a.basePersona
+		name := base
 		if raw, ok := overrides[profile.Id]["default_persona"]; ok {
 			if err := json.Unmarshal(raw, &name); err != nil {
 				return nil, fmt.Errorf("decode persona override: %w", err)

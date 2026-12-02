@@ -19,6 +19,10 @@
     'fill_manual', 'import_now', 'config_source', 'new_skill', 'upload_skill', 'description',
     'skill_body', 'skill_name_hint', 'skill_body_placeholder', 'archive_file',
     'archive_drop_hint', 'overwrite_existing', 'uploading', 'upload_btn', 'external_source',
+    'actions', 'clear', 'confirm_clear_conversation', 'persona_delete_warning', 'mcp_hint',
+    'managed_source', 'skill_source', 'new_memory', 'new_user_profile', 'scope_memory_hint',
+    'scope_user_hint', 'instance_hint', 'new_task', 'edit_task', 'chat_sid', 'chat_sid_hint',
+    'thread', 'trigger_type', 'trigger_cron', 'trigger_interval', 'trigger_at', 'timezone', 'task_prompt',
   ];
   let words = {}, state, filter = '', currentPage = 1, section = 'conversations', targetFilter = '';
   let localeVersion = 0, loadFailure = null;
@@ -86,7 +90,7 @@
       app.setAttribute('aria-busy', 'false');
     }
   }
-  function openDialog(title, content, save, submitKey = 'save') {
+  function openDialog(title, content, save, submitKey = 'save', submitClass = 'ab-btn-primary') {
     dialog.replaceChildren();
     const heading = node('h2');
     if (typeof title === 'string') heading.textContent = title; else heading.append(title);
@@ -98,7 +102,7 @@
     if (save) {
       const submit = button(submitKey, () => {});
       submit.type = 'submit';
-      submit.classList.add('ab-btn-primary');
+      if (submitClass) submit.classList.add(submitClass);
       actions.append(submit);
       form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -251,8 +255,8 @@
     // 手动配置表单控件
     const nameInput = node('input');
     nameInput.type = 'text';
+    nameInput.required = true;
     nameInput.value = existingServer?.name || '';
-    nameInput.readOnly = isEdit;
 
     let selectedTransport = existingServer?.transport || 'stdio';
     const transportGroup = node('div', undefined, 'transport-grid');
@@ -465,6 +469,7 @@
       }
       const transport = selectedTransport;
       const payload = { name: nameInput.value.trim(), transport };
+      if (isEdit) payload.original_name = existingServer.name;
       if (transport === 'stdio') {
         payload.command = commandInput.value.trim();
         payload.args = argsInput.value.split('\n').map(line => line.trim()).filter(Boolean);
@@ -493,7 +498,7 @@
     nameInput.type = 'text';
     nameInput.required = true;
     nameInput.value = existingSkill?.name || '';
-    nameInput.readOnly = isEdit || readOnly;
+    nameInput.readOnly = readOnly;
     nameInput.placeholder = 'my-custom-skill';
 
     const descInput = node('input');
@@ -508,8 +513,19 @@
     bodyInput.readOnly = readOnly;
     bodyInput.placeholder = text('skill_body_placeholder');
 
+    let sourceSelect = null;
+    if (!isEdit && !readOnly && state?.external_dir) {
+      sourceSelect = node('select');
+      const managedOpt = node('option', text('managed_source'));
+      managedOpt.value = 'managed';
+      const extOpt = node('option', `${text('external_source')} (${state.external_dir})`);
+      extOpt.value = 'external';
+      sourceSelect.append(managedOpt, extOpt);
+    }
+
     content.append(
-      field('name', nameInput, isEdit || readOnly ? undefined : 'skill_name_hint'),
+      field('name', nameInput, readOnly ? undefined : 'skill_name_hint'),
+      ...(sourceSelect ? [field('skill_source', sourceSelect)] : []),
       field('description', descInput),
       field('skill_body', bodyInput),
     );
@@ -517,13 +533,21 @@
       openDialog(existingSkill.name, content);
       return;
     }
-    openDialog(label(isEdit ? 'edit' : 'new_skill'), content, () =>
-      request(isEdit ? 'PUT' : 'POST', 'skills', {
+    openDialog(label(isEdit ? 'edit' : 'new_skill'), content, () => {
+      const payload = {
         name: nameInput.value.trim(),
         description: descInput.value.trim(),
         body: bodyInput.value,
-      }),
-    );
+      };
+      if (isEdit) {
+        payload.original_name = existingSkill.name;
+        payload.source = existingSkill.source || (existingSkill.managed ? 'managed' : 'external');
+        if (existingSkill.dir_name) payload.dir_name = existingSkill.dir_name;
+      } else if (sourceSelect) {
+        payload.source = sourceSelect.value;
+      }
+      return request(isEdit ? 'PUT' : 'POST', 'skills', payload);
+    });
   }
 
   function fileToBase64(file) {
@@ -583,15 +607,162 @@
 
   function editPersona(persona) {
     const fields = node('div'), name = node('input'), prompt = node('textarea');
-    name.type = 'text'; name.required = true; name.value = persona?.name || ''; name.readOnly = !!persona;
+    name.type = 'text'; name.required = true; name.value = persona?.name || '';
     prompt.value = persona?.prompt || ''; prompt.rows = 10;
     fields.append(field('name', name), field('prompt', prompt));
-    openDialog(label(persona ? 'edit' : 'new_persona'), fields, () => request(persona ? 'PUT' : 'POST', 'personas', { name: name.value, prompt: prompt.value }));
+    openDialog(label(persona ? 'edit' : 'new_persona'), fields, () => {
+      const payload = { name: name.value.trim(), prompt: prompt.value };
+      if (persona) payload.original_name = persona.name;
+      return request(persona ? 'PUT' : 'POST', 'personas', payload);
+    });
   }
-  function confirmDelete(title, action) {
-    const content = node('p');
-    content.append(label('confirm_delete'), ` ${title}`);
-    openDialog(label('delete'), content, action);
+  function confirmDelete(title, action, options = {}) {
+    const content = node('div');
+    const promptLine = node('p');
+    promptLine.append(label(options.promptKey || 'confirm_delete'), ` ${title}`);
+    content.append(promptLine);
+    if (options.warning) {
+      content.append(node('div', options.warning, 'warning-box'));
+    }
+    const submitKey = options.submitKey || 'delete';
+    openDialog(label(submitKey), content, action, submitKey, 'ab-btn-danger');
+  }
+  function createMemoryDialog(target) {
+    const content = node('div');
+    const scopeInput = node('input', undefined, 'mono');
+    scopeInput.type = 'text';
+    scopeInput.required = true;
+    scopeInput.placeholder = text(target === 'user' ? 'scope_user_hint' : 'scope_memory_hint');
+    const instanceInput = node('input', undefined, 'mono');
+    instanceInput.type = 'text';
+    instanceInput.required = true;
+    instanceInput.placeholder = text('instance_hint');
+    const rows = node('div'), editors = [];
+    const add = (value = '') => {
+      const row = node('div', undefined, 'memory-entry'), input = node('textarea', undefined, 'entry-input');
+      input.value = value; input.rows = 3; input.required = true;
+      const editor = { input, removed: false }; editors.push(editor);
+      row.append(input, button('delete', () => { editor.removed = true; row.remove(); }));
+      rows.append(row);
+    };
+    add('');
+    content.append(
+      field('scope', scopeInput, target === 'user' ? 'scope_user_hint' : 'scope_memory_hint'),
+      field('instance', instanceInput, 'instance_hint'),
+      field('entries', rows),
+      button('add_entry', () => add('')),
+    );
+    openDialog(label(target === 'user' ? 'new_user_profile' : 'new_memory'), content, () => {
+      const entries = editors.filter(e => !e.removed).map(e => e.input.value.trim()).filter(Boolean);
+      return request('POST', 'memory', {
+        target,
+        scope: scopeInput.value.trim(),
+        instance: instanceInput.value.trim(),
+        entries,
+      });
+    });
+  }
+  function openTaskDialog(existingTask) {
+    const isEdit = Boolean(existingTask);
+    const content = node('div');
+    const instanceInput = node('input', undefined, 'mono');
+    instanceInput.type = 'text';
+    instanceInput.required = true;
+    instanceInput.placeholder = text('instance_hint');
+    instanceInput.value = existingTask?.target?.instance || '';
+
+    const chatInput = node('input', undefined, 'mono');
+    chatInput.type = 'text';
+    chatInput.required = true;
+    chatInput.placeholder = 'telegram:123456';
+    chatInput.value = existingTask?.target?.chat || '';
+
+    const threadInput = node('input', undefined, 'mono');
+    threadInput.type = 'text';
+    threadInput.value = existingTask?.target?.thread || '';
+
+    const promptInput = node('textarea');
+    promptInput.rows = 5;
+    promptInput.required = true;
+    promptInput.value = existingTask?.prompt || '';
+
+    const triggerType = node('select');
+    for (const [val, key] of [['cron', 'trigger_cron'], ['interval', 'trigger_interval'], ['at', 'trigger_at']]) {
+      const opt = node('option', text(key));
+      opt.value = val;
+      triggerType.append(opt);
+    }
+    const initialType = existingTask?.at ? 'at' : existingTask?.interval_seconds ? 'interval' : 'cron';
+    triggerType.value = initialType;
+
+    const cronInput = node('input', undefined, 'mono');
+    cronInput.type = 'text';
+    cronInput.placeholder = '0 9 * * *';
+    cronInput.value = existingTask?.cron || '';
+
+    const tzInput = node('input', undefined, 'mono');
+    tzInput.type = 'text';
+    tzInput.placeholder = 'Asia/Shanghai';
+    tzInput.value = existingTask?.timezone || '';
+
+    const intervalInput = node('input', undefined, 'mono');
+    intervalInput.type = 'number';
+    intervalInput.min = '60';
+    intervalInput.placeholder = '3600';
+    intervalInput.value = existingTask?.interval_seconds ? String(existingTask.interval_seconds) : '';
+
+    const atInput = node('input', undefined, 'mono');
+    atInput.type = 'text';
+    atInput.placeholder = new Date(Date.now() + 3600_000).toISOString();
+    atInput.value = existingTask?.at || '';
+
+    const cronGroup = node('div');
+    cronGroup.append(field('trigger_cron', cronInput), field('timezone', tzInput));
+    const intervalGroup = node('div');
+    intervalGroup.append(field('trigger_interval', intervalInput));
+    const atGroup = node('div');
+    atGroup.append(field('trigger_at', atInput));
+
+    const syncTrigger = () => {
+      const mode = triggerType.value;
+      cronGroup.hidden = mode !== 'cron';
+      intervalGroup.hidden = mode !== 'interval';
+      atGroup.hidden = mode !== 'at';
+      cronInput.required = mode === 'cron';
+      intervalInput.required = mode === 'interval';
+      atInput.required = mode === 'at';
+    };
+    triggerType.addEventListener('change', syncTrigger);
+    syncTrigger();
+
+    content.append(
+      field('instance', instanceInput),
+      field('chat_sid', chatInput, 'chat_sid_hint'),
+      field('thread', threadInput),
+      field('trigger_type', triggerType),
+      cronGroup,
+      intervalGroup,
+      atGroup,
+      field('task_prompt', promptInput),
+    );
+    openDialog(label(isEdit ? 'edit_task' : 'new_task'), content, () => {
+      const payload = {
+        instance: instanceInput.value.trim(),
+        chat: chatInput.value.trim(),
+        thread: threadInput.value.trim(),
+        prompt: promptInput.value.trim(),
+      };
+      if (isEdit) payload.key = existingTask.key;
+      if (triggerType.value === 'cron') {
+        payload.cron = cronInput.value.trim();
+        if (tzInput.value.trim()) payload.timezone = tzInput.value.trim();
+      } else if (triggerType.value === 'interval') {
+        payload.interval_seconds = Number(intervalInput.value);
+      } else {
+        payload.at = atInput.value.trim();
+      }
+      return request(isEdit ? 'PUT' : 'POST', 'tasks', payload);
+    });
   }
   function editMemory(record) {
     const content = node('div'), rows = node('div'), editors = [];
@@ -674,14 +845,24 @@
     if (!list) return;
     if (!state) { list.replaceChildren(skeleton(4)); return; }
     list.replaceChildren(); footer.replaceChildren();
-    let records = page === 'personas' ? state.personas : page === 'mcp' ? state.servers : page === 'skills' ? [...state.skills, ...state.problems.map(problem => ({ ...problem, problem: true }))] : page === 'tasks' ? state.tasks : section === 'conversations' ? state.conversations : state.records.filter(record => record.target === section);
+    let records = page === 'personas'
+      ? state.personas
+      : page === 'mcp'
+        ? [...(state.problems || []).map(problem => ({ ...problem, problem: true })), ...state.servers]
+        : page === 'skills'
+          ? [...state.skills, ...state.problems.map(problem => ({ ...problem, problem: true }))]
+          : page === 'tasks'
+            ? state.tasks
+            : section === 'conversations'
+              ? state.conversations
+              : state.records.filter(record => record.target === section);
     records = records.filter(record => JSON.stringify(record).toLocaleLowerCase().includes(filter.toLocaleLowerCase()) && (!targetFilter || record.target?.chat === targetFilter));
     const pages = Math.max(1, Math.ceil(records.length / pageSize));
     currentPage = Math.min(currentPage, pages);
     if (!records.length) list.append(node('p', text('empty'), 'empty muted'));
     if (page === 'tasks' && records.length) {
       const table = node('table'), head = node('thead'), tr = node('tr');
-      for (const key of ['task', 'target', 'creator', 'trigger', 'next_at', 'delete']) tr.append(node('th', text(key)));
+      for (const key of ['task', 'target', 'creator', 'trigger', 'next_at', 'actions']) tr.append(node('th', text(key)));
       head.append(tr); table.append(head); const body = node('tbody');
       for (const task of records.slice((currentPage - 1) * pageSize, currentPage * pageSize)) {
         const row = node('tr');
@@ -690,8 +871,13 @@
         const values = [task.prompt, `${task.target.instance} · ${task.target.chat} ${task.target.thread}`, `${task.creator.instance} · ${task.creator.user}`, trigger, task.next_at ? new Date(task.next_at).toLocaleString() : '—'];
         values.forEach((value, index) => { const cell = node('td', value); cell.dataset.label = text(columns[index]); row.append(cell); });
         row.firstChild.append(node('div', task.key, 'muted mono secondary'), node('div', `${text('created_at')}: ${new Date(task.created_at).toLocaleString()}`, 'muted secondary'));
-        const actions = node('td'); actions.dataset.label = text('delete');
-        actions.append(button('delete', () => confirmDelete(task.prompt, () => request('DELETE', `tasks?${new URLSearchParams({ key: task.key })}`)), 'ab-btn-danger'));
+        const actions = node('td'); actions.dataset.label = text('actions');
+        const actionWrap = node('div', undefined, 'row-actions');
+        actionWrap.append(
+          button('edit', () => openTaskDialog(task)),
+          button('delete', () => confirmDelete(task.prompt, () => request('DELETE', `tasks?${new URLSearchParams({ key: task.key })}`)), 'ab-btn-danger'),
+        );
+        actions.append(actionWrap);
         row.append(actions); body.append(row);
       }
       table.append(body); list.append(table);
@@ -699,43 +885,56 @@
       if (page === 'personas') {
         const references = record.references.map(ref => `${ref.name} · ${ref.sessions} ${text('sessions')}`).join(', ');
         const summary = node('p', record.prompt, 'summary'); summary.title = record.prompt;
-        list.append(card(record.name, references, [button('edit', () => editPersona(record)), button('delete', () => confirmDelete(record.name, () => request('DELETE', `personas?${new URLSearchParams({ name: record.name })}`)), 'ab-btn-danger')], summary));
+        const deleteWarning = record.references.length
+          ? `${text('persona_delete_warning')}\n${record.references.map(ref => `• ${ref.name} (${ref.sessions} ${text('sessions')})`).join('\n')}`
+          : '';
+        list.append(card(record.name, references, [
+          button('edit', () => editPersona(record)),
+          button('delete', () => confirmDelete(record.name, () => request('DELETE', `personas?${new URLSearchParams({ name: record.name })}`), { warning: deleteWarning }), 'ab-btn-danger'),
+        ], summary));
       } else if (page === 'mcp') {
-        const status = node('div', `${text(record.status)} · ${record.tools.length} ${text('tools')}`, `status ${record.status}`);
-        if (record.error) status.append(node('p', record.error, 'error'));
-        const rowActions = [
-          button('tools', () => showTools(record)),
-          button('reconnect', async event => {
-            const control = event.currentTarget, error = document.querySelector('#page-error'); control.disabled = true;
-            try { const next = await request('POST', 'mcp/reconnect', { name: record.name }); state.servers[state.servers.indexOf(record)] = next; renderList(); }
-            catch (failure) { errorAt(error, failure); } finally { control.disabled = false; }
-          }),
-        ];
-        if (record.managed) {
-          rowActions.push(
-            button('edit', () => openMCPDialog(record, 'manual')),
-            button('delete', () => confirmDelete(record.name, () => request('DELETE', `mcp?${new URLSearchParams({ name: record.name })}`)), 'ab-btn-danger'),
-          );
-        }
-        const detail = record.transport === 'stdio'
-          ? `${record.transport}${record.command ? ` · ${record.command}` : ''}`
-          : `${record.transport}${record.url ? ` · ${record.url}` : ''}`;
-        list.append(card(record.name, detail, rowActions, status, record.managed ? undefined : 'config_source'));
-      } else if (page === 'skills') {
         if (record.problem) {
-          list.append(card(record.path, record.message, []));
+          list.append(card(record.name || 'mcp.json', record.message, []));
           list.lastChild.classList.add('problem');
         } else {
-          const skillActions = record.managed
-            ? [
-                button('edit', () => openSkillEditor(record, false)),
-                button('delete', () => confirmDelete(record.name, () => request('DELETE', `skills?${new URLSearchParams({ name: record.name })}`)), 'ab-btn-danger'),
-              ]
-            : [button('view', () => openSkillEditor(record, true))];
-          list.append(card(record.name, record.description, skillActions, undefined, record.managed ? undefined : 'external_source'));
+          const status = node('div', `${text(record.status)} · ${record.tools.length} ${text('tools')}`, `status ${record.status}`);
+          if (record.error) status.append(node('p', record.error, 'error'));
+          const rowActions = [
+            button('tools', () => showTools(record)),
+            button('reconnect', async event => {
+              const control = event.currentTarget, error = document.querySelector('#page-error'); control.disabled = true;
+              try { const next = await request('POST', 'mcp/reconnect', { name: record.name }); state.servers[state.servers.indexOf(record)] = next; renderList(); }
+              catch (failure) { errorAt(error, failure); } finally { control.disabled = false; }
+            }),
+            button('edit', () => openMCPDialog(record, 'manual')),
+            button('delete', () => confirmDelete(record.name, () => request('DELETE', `mcp?${new URLSearchParams({ name: record.name })}`)), 'ab-btn-danger'),
+          ];
+          const detail = record.transport === 'stdio'
+            ? `${record.transport}${record.command ? ` · ${record.command}` : ''}`
+            : `${record.transport}${record.url ? ` · ${record.url}` : ''}`;
+          list.append(card(record.name, detail, rowActions, status));
         }
-      } else if (section === 'conversations') list.append(card(record.key, '', [button('view', () => showConversation(record.key))]));
-      else {
+      } else if (page === 'skills') {
+        if (record.problem) {
+          const problemActions = record.deletable
+            ? [button('delete', () => confirmDelete(record.path, () => request('DELETE', `skills?${new URLSearchParams({ source: record.source || 'managed', dir: record.dir_name })}`)), 'ab-btn-danger')]
+            : [];
+          list.append(card(record.path, record.message, problemActions, undefined, record.source === 'external' ? 'external_source' : record.source === 'managed' ? 'managed_source' : undefined));
+          list.lastChild.classList.add('problem');
+        } else {
+          const src = record.source || (record.managed ? 'managed' : 'external');
+          const skillActions = [
+            button('edit', () => openSkillEditor(record, false)),
+            button('delete', () => confirmDelete(record.name, () => request('DELETE', `skills?${new URLSearchParams({ name: record.name, source: src, dir: record.dir_name || record.name })}`)), 'ab-btn-danger'),
+          ];
+          list.append(card(record.name, record.description, skillActions, undefined, src === 'external' ? 'external_source' : 'managed_source'));
+        }
+      } else if (section === 'conversations') {
+        list.append(card(record.key, '', [
+          button('view', () => showConversation(record.key)),
+          button('clear', () => confirmDelete(record.key, () => request('DELETE', `conversation?${new URLSearchParams({ key: record.key })}`), { promptKey: 'confirm_clear_conversation', submitKey: 'clear' }), 'ab-btn-danger'),
+        ]));
+      } else {
         const preview = node('pre', record.entries.join('\n'), 'memory-preview');
         list.append(card(record.scope, record.instance, [button('edit', () => editMemory(record)), button('delete', () => confirmDelete(record.scope, () => request('DELETE', 'memory', { target: record.target, scope: record.scope, instance: record.instance })), 'ab-btn-danger')], preview));
       }
@@ -782,6 +981,10 @@
     if (page === 'personas') actions.append(button('new_persona', () => editPersona(), 'ab-btn-primary'));
     if (page === 'mcp') {
       actions.append(
+        button('reload', async event => {
+          const control = event.currentTarget, errEl = document.querySelector('#page-error'); control.disabled = true;
+          try { state = await request('POST', 'mcp/reload', {}); renderList(); } catch (failure) { if (failure?.cleanupError) await load(); errorAt(errEl, failure); } finally { control.disabled = false; }
+        }),
         button('import_clipboard', () => openMCPDialog(null, 'import')),
         button('add_mcp', () => openMCPDialog(null, 'manual'), 'ab-btn-primary'),
       );
@@ -796,6 +999,12 @@
         button('new_skill', () => openSkillEditor(null, false), 'ab-btn-primary'),
       );
     }
+    if (page === 'memory' && (section === 'memory' || section === 'user')) {
+      actions.append(button(section === 'user' ? 'new_user_profile' : 'new_memory', () => createMemoryDialog(section), 'ab-btn-primary'));
+    }
+    if (page === 'tasks') {
+      actions.append(button('new_task', () => openTaskDialog(null), 'ab-btn-primary'));
+    }
     toolbar.append(actions);
     const error = errorRegion(); error.id = 'page-error';
     if (previousError && !previousError.hidden) { error.textContent = previousError.textContent; error.hidden = false; }
@@ -804,6 +1013,7 @@
     const footer = node('footer'); footer.id = 'pagination';
     app.append(toolbar, error, list, footer);
     if (page === 'skills') app.append(node('p', text('skill_hint'), 'muted'));
+    if (page === 'mcp') app.append(node('p', text('mcp_hint'), 'muted'));
     renderList();
   }
   async function translate() {

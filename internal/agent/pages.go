@@ -17,6 +17,8 @@ import (
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -46,10 +48,11 @@ func (a *component) registerPages(p *sdk.Plugin) {
 	p.Route(http.MethodGet, "/pages/assets/").Public(sdk.AuthStatic).Handle(http.StripPrefix("/pages/assets/", http.FileServerFS(assets)))
 	for _, route := range []struct{ method, path string }{
 		{"GET", "personas"}, {"POST", "personas"}, {"PUT", "personas"}, {"DELETE", "personas"},
-		{"GET", "mcp"}, {"POST", "mcp"}, {"PUT", "mcp"}, {"DELETE", "mcp"}, {"POST", "mcp/reconnect"},
+		{"GET", "mcp"}, {"POST", "mcp"}, {"PUT", "mcp"}, {"DELETE", "mcp"}, {"POST", "mcp/reconnect"}, {"POST", "mcp/reload"},
 		{"GET", "skills"}, {"POST", "skills"}, {"PUT", "skills"}, {"DELETE", "skills"}, {"POST", "skills/upload"}, {"POST", "skills/reload"},
-		{"GET", "memory"}, {"PATCH", "memory"}, {"DELETE", "memory"},
-		{"GET", "conversation"}, {"GET", "tasks"}, {"DELETE", "tasks"},
+		{"GET", "memory"}, {"POST", "memory"}, {"PATCH", "memory"}, {"DELETE", "memory"},
+		{"GET", "conversation"}, {"DELETE", "conversation"},
+		{"GET", "tasks"}, {"POST", "tasks"}, {"PUT", "tasks"}, {"DELETE", "tasks"},
 	} {
 		p.Route(route.method, "/pages/api/"+route.path).HandleFunc(a.pageData)
 	}
@@ -127,6 +130,21 @@ func (a *component) pageData(w http.ResponseWriter, r *http.Request) {
 				result, err = a.pageMCP(r, input.Name)
 			}
 		}
+	case "mcp/reload":
+		if r.ContentLength != 0 {
+			if err = decodePageRequest(r, &struct{}{}); err != nil {
+				break
+			}
+		}
+		reloadErr := a.reloadMCP(r.Context())
+		result, err = a.pageMCP(r, "")
+		if err == nil && reloadErr != nil {
+			result = pageMCPPartialFailure{
+				Description:  "MCP configuration reloaded, but closing previous connections failed: " + reloadErr.Error(),
+				CleanupError: reloadErr.Error(),
+			}
+			status = http.StatusInternalServerError
+		}
 	case "skills":
 		result, status, err = a.pageSkillsManage(r)
 	case "skills/upload":
@@ -144,11 +162,11 @@ func (a *component) pageData(w http.ResponseWriter, r *http.Request) {
 		result = a.skillsPageResponse()
 		a.skillsManageMu.Unlock()
 	case "memory":
-		result, err = a.pageMemory(r)
+		result, status, err = a.pageMemory(r)
 	case "conversation":
 		result, err = a.pageConversation(r)
 	case "tasks":
-		result, err = a.pageTasks(r)
+		result, status, err = a.pageTasks(r)
 	}
 	if err != nil {
 		pageError(w, r, err)
@@ -189,15 +207,18 @@ func (a *component) pagePersonas(r *http.Request) (any, int, error) {
 		}{listed}, http.StatusOK, nil
 	}
 	var request struct {
-		Name   string  `json:"name"`
-		Prompt *string `json:"prompt"`
+		OriginalName string  `json:"original_name,omitempty"`
+		Name         string  `json:"name"`
+		Prompt       *string `json:"prompt"`
 	}
 	if r.Method == http.MethodDelete {
 		request.Name = r.URL.Query().Get("name")
 	} else if err := decodePageRequest(r, &request); err != nil {
 		return nil, 0, err
 	}
-	if strings.TrimSpace(request.Name) == "" {
+	request.Name = strings.TrimSpace(request.Name)
+	request.OriginalName = strings.TrimSpace(request.OriginalName)
+	if request.Name == "" {
 		return nil, 0, errcode.InvalidArgument.New("name is required")
 	}
 	if r.Method != http.MethodDelete && request.Prompt == nil {
@@ -217,28 +238,60 @@ func (a *component) pagePersonas(r *http.Request) (any, int, error) {
 		}
 		return input, http.StatusCreated, nil
 	}
-	if _, err := a.readPersona(r.Context(), input.Name); err != nil {
+	lookupName := input.Name
+	if r.Method == http.MethodPut && request.OriginalName != "" {
+		lookupName = request.OriginalName
+	}
+	previous, err := a.readPersona(r.Context(), lookupName)
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			err = errcode.NotFound.New("unknown persona")
 		}
 		return nil, 0, err
 	}
 	if r.Method == http.MethodDelete {
-		references, err := a.personaReferences(r.Context())
+		// 先原子清空所有 Profile 覆盖、当前有效配置与 Pending 草稿中的引用，再删除人格记录，避免悬挂引用导致重启失败。
+		cleared, err := a.replacePersonaReferences(r.Context(), input.Name, "")
 		if err != nil {
 			return nil, 0, err
 		}
-		if len(references[input.Name]) > 0 {
-			return pageFailure{Description: "This persona is referenced by configuration profiles.", References: references[input.Name]}, http.StatusConflict, nil
+		if err := db.Delete(&input).Error; err != nil {
+			return nil, 0, err
 		}
-		return struct{}{}, http.StatusOK, db.Delete(&input).Error
+		return struct {
+			ClearedProfiles int  `json:"cleared_profiles"`
+			UpdatedBase     bool `json:"updated_base"`
+		}{len(cleared.UpdatedProfiles), cleared.UpdatedBase}, http.StatusOK, nil
 	}
-	updated := db.Model(&persona{}).Where("name = ?", input.Name).Update("prompt", input.Prompt)
-	if updated.Error != nil {
-		return nil, 0, updated.Error
+	if lookupName == input.Name {
+		updated := db.Model(&persona{}).Where("name = ?", input.Name).Update("prompt", input.Prompt)
+		if updated.Error != nil {
+			return nil, 0, updated.Error
+		}
+		if updated.RowsAffected == 0 {
+			return nil, 0, errcode.NotFound.New("unknown persona")
+		}
+		return input, http.StatusOK, nil
 	}
-	if updated.RowsAffected == 0 {
-		return nil, 0, errcode.NotFound.New("unknown persona")
+	// 重命名人格：事务内替换主键并同步更新所有 Profile、基础配置与 Pending 引用；引用更新失败则回滚数据库。
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&input)
+		if created.Error != nil {
+			return created.Error
+		}
+		if created.RowsAffected == 0 {
+			return errcode.AlreadyExists.New("duplicate persona name")
+		}
+		return tx.Delete(&persona{Name: lookupName}).Error
+	}); err != nil {
+		return nil, 0, err
+	}
+	if _, err := a.replacePersonaReferences(r.Context(), lookupName, input.Name); err != nil {
+		_ = db.Transaction(func(tx *gorm.DB) error {
+			_ = tx.Delete(&persona{Name: input.Name}).Error
+			return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&previous).Error
+		})
+		return nil, 0, err
 	}
 	return input, http.StatusOK, nil
 }
@@ -310,6 +363,7 @@ func (p *mcpPeer) pageStatus(r *http.Request) (pageMCPServer, error) {
 }
 
 func (a *component) pageMCP(r *http.Request, name string) (any, error) {
+	filePath := a.ensureMCPLoaded(r.Context())
 	servers := []pageMCPServer{}
 	for _, peer := range a.mcpSnapshot() {
 		if name != "" && peer.config.Name != name {
@@ -333,20 +387,22 @@ func (a *component) pageMCP(r *http.Request, name string) (any, error) {
 		return nil, errcode.NotFound.New("unknown MCP server")
 	}
 	return struct {
-		Servers []pageMCPServer `json:"servers"`
-	}{servers}, nil
+		Servers  []pageMCPServer `json:"servers"`
+		Problems []mcpProblem    `json:"problems"`
+		FilePath string          `json:"file_path,omitempty"`
+	}{servers, a.mcpProblemsSnapshot(), filePath}, nil
 }
 
-func (a *component) pageMemory(r *http.Request) (any, error) {
+func (a *component) pageMemory(r *http.Request) (any, int, error) {
 	db, err := gormdb.Open(r.Context())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	db = db.WithContext(r.Context())
 	if r.Method == http.MethodGet {
 		records := []memoryRecord{}
 		if err := db.Order("target, scope, instance").Find(&records).Error; err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for i := range records {
 			if records[i].Entries == nil {
@@ -355,48 +411,98 @@ func (a *component) pageMemory(r *http.Request) (any, error) {
 		}
 		return struct {
 			Records []memoryRecord `json:"records"`
-		}{records}, nil
+		}{records}, http.StatusOK, nil
 	}
 	var input struct {
-		Target     string `json:"target"`
-		Scope      string `json:"scope"`
-		Instance   string `json:"instance"`
+		Target     string   `json:"target"`
+		Scope      string   `json:"scope"`
+		Instance   string   `json:"instance"`
+		Entries    []string `json:"entries,omitempty"`
 		Operations []struct {
 			Op      string `json:"op"`
 			Text    string `json:"text,omitempty"`
 			OldText string `json:"old_text,omitempty"`
-		} `json:"operations"`
+		} `json:"operations,omitempty"`
 	}
 	if err := decodePageRequest(r, &input); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	input.Scope = strings.TrimSpace(input.Scope)
+	input.Instance = strings.TrimSpace(input.Instance)
 	if (input.Target != memoryTarget && input.Target != userTarget) || input.Scope == "" || input.Instance == "" {
-		return nil, errcode.InvalidArgument.New("target, scope and instance are required")
+		return nil, 0, errcode.InvalidArgument.New("target, scope and instance are required")
 	}
 	scope := memoryRecord{Target: input.Target, Scope: input.Scope, Instance: input.Instance}
 	if r.Method == http.MethodDelete {
-		return struct{}{}, db.Delete(&scope).Error
+		return struct{}{}, http.StatusOK, db.Delete(&scope).Error
+	}
+	if r.Method == http.MethodPost {
+		existing, err := readMemory(db, scope)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(existing.Entries) > 0 {
+			return nil, 0, errcode.AlreadyExists.New("memory record already exists")
+		}
+		operations := make([]memoryOperation, 0, len(input.Entries))
+		for _, text := range input.Entries {
+			trimmed := strings.TrimSpace(text)
+			if trimmed == "" {
+				continue
+			}
+			operations = append(operations, memoryOperation{Target: input.Target, Op: "add", Text: trimmed})
+		}
+		if len(operations) == 0 {
+			return nil, 0, errcode.InvalidArgument.New("at least one non-empty entry is required")
+		}
+		if err := updateMemory(db, map[string]memoryRecord{input.Target: scope}, operations); err != nil {
+			return nil, 0, err
+		}
+		record, err := readMemory(db, scope)
+		if record.Entries == nil {
+			record.Entries = []string{}
+		}
+		return record, http.StatusCreated, err
 	}
 	if len(input.Operations) == 0 {
-		return nil, errcode.InvalidArgument.New("operations must not be empty")
+		return nil, 0, errcode.InvalidArgument.New("operations must not be empty")
 	}
 	operations := make([]memoryOperation, len(input.Operations))
 	for i, operation := range input.Operations {
 		operations[i] = memoryOperation{Target: input.Target, Op: operation.Op, Text: operation.Text, OldText: operation.OldText}
 	}
 	if err := updateMemory(db, map[string]memoryRecord{input.Target: scope}, operations); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	record, err := readMemory(db, scope)
 	if record.Entries == nil {
 		record.Entries = []string{}
 	}
-	return record, err
+	return record, http.StatusOK, err
 }
 
 func (a *component) pageConversation(r *http.Request) (any, error) {
 	query := r.URL.Query()
 	key := query.Get("key")
+	if r.Method == http.MethodDelete {
+		if strings.TrimSpace(key) == "" {
+			return nil, errcode.InvalidArgument.New("key is required")
+		}
+		db, err := gormdb.Open(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		lock := a.sessionLock(key)
+		lock.Lock()
+		defer lock.Unlock()
+		if err := conversationapi.Clear(r.Context(), key); err != nil {
+			return nil, fmt.Errorf("clear conversation: %w", err)
+		}
+		if err := db.WithContext(r.Context()).Delete(&conversationRecord{Key: key}).Error; err != nil {
+			return nil, err
+		}
+		return struct{}{}, nil
+	}
 	if key == "" {
 		db, err := gormdb.Open(r.Context())
 		if err != nil {
@@ -462,17 +568,136 @@ func (a *component) pageConversation(r *http.Request) (any, error) {
 	}{listed, next, more}, nil
 }
 
-func (a *component) pageTasks(r *http.Request) (any, error) {
+func (a *component) pageTasks(r *http.Request) (any, int, error) {
 	if r.Method == http.MethodDelete {
 		key := r.URL.Query().Get("key")
 		if key == "" {
-			return nil, errcode.InvalidArgument.New("key is required")
+			return nil, 0, errcode.InvalidArgument.New("key is required")
 		}
-		return struct{}{}, agentTask.Cancel(r.Context(), key)
+		return struct{}{}, http.StatusOK, agentTask.Cancel(r.Context(), key)
+	}
+	if r.Method == http.MethodPost || r.Method == http.MethodPut {
+		var input struct {
+			Key      string `json:"key,omitempty"`
+			Prompt   string `json:"prompt"`
+			Instance string `json:"instance"`
+			Chat     string `json:"chat"`
+			Thread   string `json:"thread,omitempty"`
+			At       string `json:"at,omitempty"`
+			Interval int64  `json:"interval_seconds,omitempty"`
+			Cron     string `json:"cron,omitempty"`
+			Timezone string `json:"timezone,omitempty"`
+		}
+		if err := decodePageRequest(r, &input); err != nil {
+			return nil, 0, err
+		}
+		input.Prompt = strings.TrimSpace(input.Prompt)
+		input.Instance = strings.TrimSpace(input.Instance)
+		input.Chat = strings.TrimSpace(input.Chat)
+		input.Thread = strings.TrimSpace(input.Thread)
+		input.At = strings.TrimSpace(input.At)
+		input.Cron = strings.TrimSpace(input.Cron)
+		input.Timezone = strings.TrimSpace(input.Timezone)
+		if input.Prompt == "" || input.Instance == "" || input.Chat == "" {
+			return nil, 0, errcode.InvalidArgument.New("prompt, instance and chat are required")
+		}
+		adapterID, chatID, _, err := message.ParseSID(input.Chat)
+		if err != nil {
+			return nil, 0, errcode.InvalidArgument.New("chat must be a valid session SID (adapter:chat_id)")
+		}
+		triggers := 0
+		for _, present := range []bool{input.At != "", input.Interval != 0, input.Cron != ""} {
+			if present {
+				triggers++
+			}
+		}
+		if triggers != 1 || (input.Timezone != "" && input.Cron == "") {
+			return nil, 0, errcode.InvalidArgument.New("exactly one trigger is required; timezone is only valid with cron")
+		}
+		var at time.Time
+		var interval time.Duration
+		if input.At != "" {
+			at, err = time.Parse(time.RFC3339, input.At)
+		}
+		if input.Interval != 0 {
+			interval = time.Duration(input.Interval) * time.Second
+			if interval < minimumTaskInterval {
+				err = errcode.InvalidArgument.New("interval_seconds must be at least 60")
+			}
+		}
+		if err != nil {
+			return nil, 0, errcode.InvalidArgument.New(err.Error())
+		}
+
+		args := scheduledPrompt{
+			Creator: taskCreator{Instance: input.Instance, User: "admin"},
+			Target: taskTarget{
+				Instance: input.Instance,
+				Chat:     message.SID(adapterID, chatID, ""),
+				Thread:   input.Thread,
+			},
+			Prompt:    input.Prompt,
+			CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		}
+		oldKey := strings.TrimSpace(input.Key)
+		if r.Method == http.MethodPut {
+			if oldKey == "" {
+				return nil, 0, errcode.InvalidArgument.New("key is required")
+			}
+			instances, listErr := agentTask.List(r.Context())
+			if listErr != nil {
+				return nil, 0, fmt.Errorf("list tasks: %w", listErr)
+			}
+			var found bool
+			for _, inst := range instances {
+				if inst.Key == oldKey {
+					found = true
+					args.Creator = inst.Args.Creator
+					args.CreatedAt = inst.Args.CreatedAt
+					if inst.Args.Target.Instance == args.Target.Instance && inst.Args.Target.Chat == args.Target.Chat {
+						args.Target.TextLimit = inst.Args.Target.TextLimit
+						args.Target.TextUnit = inst.Args.Target.TextUnit
+					}
+					break
+				}
+			}
+			if !found {
+				return nil, 0, errcode.NotFound.New("unknown task")
+			}
+		}
+
+		var newKey string
+		switch {
+		case input.At != "":
+			newKey, err = agentTask.At(r.Context(), at, args)
+		case input.Interval != 0:
+			newKey, err = agentTask.Every(r.Context(), interval, args)
+		case input.Cron != "":
+			var opts []taskapi.Option
+			if input.Timezone != "" {
+				opts = append(opts, taskapi.Timezone(input.Timezone))
+			}
+			newKey, err = agentTask.Cron(r.Context(), input.Cron, args, opts...)
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		if r.Method == http.MethodPut {
+			if cancelErr := agentTask.Cancel(r.Context(), oldKey); cancelErr != nil && errcode.Of(cancelErr) != errcode.NotFound {
+				_ = agentTask.Cancel(r.Context(), newKey)
+				return nil, 0, cancelErr
+			}
+			return struct {
+				Key string `json:"key"`
+			}{newKey}, http.StatusOK, nil
+		}
+		return struct {
+			Key string `json:"key"`
+		}{newKey}, http.StatusCreated, nil
 	}
 	instances, err := agentTask.List(r.Context())
 	if err != nil {
-		return nil, fmt.Errorf("list tasks: %w", err)
+		return nil, 0, fmt.Errorf("list tasks: %w", err)
 	}
 	type listedTask struct {
 		Key string `json:"key"`
@@ -493,5 +718,5 @@ func (a *component) pageTasks(r *http.Request) (any, error) {
 	}
 	return struct {
 		Tasks []listedTask `json:"tasks"`
-	}{tasks}, nil
+	}{tasks}, http.StatusOK, nil
 }

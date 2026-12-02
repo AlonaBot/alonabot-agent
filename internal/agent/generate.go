@@ -55,7 +55,7 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Respon
 		request.Messages = append(request.Messages, provider.Message{Role: roleSystem, Content: req.System})
 	}
 	for _, message := range req.Messages {
-		request.Messages = append(request.Messages, provider.Message{Role: message.Role, Content: message.Text})
+		request.Messages = append(request.Messages, provider.Message{Role: string(message.Role), Content: message.Text})
 	}
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
 	var text strings.Builder

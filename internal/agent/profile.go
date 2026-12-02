@@ -10,10 +10,11 @@ import (
 )
 
 var (
-	profileList    = service.Proto[*pb.ProfileListRequest, *pb.ProfileListResponse]("core.profile.list")
-	profileCurrent = service.Proto[*pb.ProfileCurrentRequest, *pb.ProfileCurrentResponse]("core.profile.current")
-	profileAssign  = service.Proto[*pb.ProfileAssignRequest, *pb.ProfileAssignResponse]("core.profile.assign")
-	profileSet     = service.Proto[*pb.ProfileSetRequest, *pb.ProfileSetResponse]("core.profile.set")
+	profileList         = service.Proto[*pb.ProfileListRequest, *pb.ProfileListResponse]("core.profile.list")
+	profileCurrent      = service.Proto[*pb.ProfileCurrentRequest, *pb.ProfileCurrentResponse]("core.profile.current")
+	profileAssign       = service.Proto[*pb.ProfileAssignRequest, *pb.ProfileAssignResponse]("core.profile.assign")
+	profileSet          = service.Proto[*pb.ProfileSetRequest, *pb.ProfileSetResponse]("core.profile.set")
+	profileReplaceField = service.Proto[*pb.ProfileReplaceFieldRequest, *pb.ProfileReplaceFieldResponse]("core.profile.replace_field")
 )
 
 func setProfile(c *sdk.CommandContext, path string, value any) error {
