@@ -10,6 +10,8 @@ Send `/ask Hello` to start a conversation, and `/new` (alias `/reset`) to clear 
 
 `member_sessions` defaults to false and can separate group conversations by member. `max_attempts` defaults to 3, including the first request; `fallback_chat_models` lists alternate chat models. `image_caption_model` selects a chat model that accepts images; leave it empty to retain image placeholders. `image_caption_prompt` supplies caption instructions. Fields marked `profile` in the schema support Profile overrides.
 
+Free conversations follow path commands, registered regex and text commands, the Agent, Raw handlers, and remaining message events. Once the Agent accepts a conversation, it stops further propagation to avoid duplicate replies from repeaters or other listeners. If triggers do not match or no default chat model is available, later plugins continue. Model failures after acceptance are reported by the Agent. Use a Core build containing this dispatch-order fix as well.
+
 ## Context compression
 
 Set each chat model's context capacity in **Models → Edit model** using the provider's published token capacity. It must exceed the maximum output tokens. Zero means unknown: the Agent keeps the existing `history_entries` limit (default 20), warns in logs and WebUI, and requires capacity before manual compression.

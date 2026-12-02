@@ -10,6 +10,8 @@
 
 `member_sessions` 默认为 false，可按成员分开群聊。`max_attempts` 默认为 3，包含首次调用；`fallback_chat_models` 指定备用聊天模型。`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
 
+自由对话按路径命令、已注册的正则与文本命令、Agent、Raw 和其余消息事件的顺序处理。Agent 成功接纳对话后停止后续传播，避免同一条消息又被复读或其他监听器回复；未命中触发条件或缺少默认聊天模型时，后续插件继续处理。已接纳对话的模型错误由 Agent 反馈。需要同时使用包含此分发顺序修复的 Core。
+
 ## 上下文压缩
 
 在「模型 → 编辑模型」中按 Provider 公布的 token 容量填写每个聊天模型的上下文容量，数值须大于最大输出 token。0 表示未知：Agent 沿用 `history_entries` 条数限制（默认 20），在日志与 WebUI 提示补齐；手动压缩需要先设置容量。

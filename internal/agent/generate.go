@@ -103,7 +103,7 @@ func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*co
 		request.Messages = append(request.Messages, provider.Message{Role: roleSystem, Content: req.System})
 	}
 	for _, message := range req.Messages {
-		request.Messages = append(request.Messages, provider.Message{Role: message.Role, Content: message.Text})
+		request.Messages = append(request.Messages, provider.Message{Role: string(message.Role), Content: message.Text})
 	}
 	return selected, request, nil
 }
