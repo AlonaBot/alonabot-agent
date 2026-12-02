@@ -65,7 +65,8 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 }
 
 // converse 在延续调用内完成一个对话轮次：读取历史、调度 AI 钩子、流式投递并按代次追加历史。
-// 钩子快照建立后，任何退出路径都恰好触发一次 AfterRun；本轮失败时先回复用户，再返回原始错误。
+// 钩子快照建立后，任何退出路径都恰好触发一次 AfterRun。已在本层记录并回复用户的失败只交给 AfterRun，
+// 返回值保持回复结果，避免 Core 重复记录同一错误。
 func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool) (turnError error) {
 	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
 	selected := a.config.model(c.Config().String("chat_model"))
@@ -81,9 +82,10 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 
 	// 2. 固定整轮钩子快照，所有退出路径都由同一 defer 通知 AfterRun。
+	var reported error // 已在本层记录日志并回复用户的失败；只交给 AfterRun，不再返回给 Core。
 	h, err := a.newHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: conversationKey(c), Persona: c.Config().String("default_persona")}, nil, false)
 	if h != nil {
-		defer func() { h.afterRun(c, turnError) }()
+		defer func() { h.afterRun(c, errors.Join(reported, turnError)) }()
 	}
 	if err != nil {
 		return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
@@ -91,7 +93,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	// 3. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
 	db, err := gormdb.Open(c)
 	if err != nil {
-		return errors.Join(err, memoryError(c, err))
+		reported = err
+		return memoryError(c, err)
 	}
 	session := conversationKey(c)
 	lock := a.sessionLock(session)
@@ -106,7 +109,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	history, profile, err := a.conversationMemory(c, db, session)
 	if err != nil {
 		lock.Unlock()
-		return errors.Join(err, memoryError(c, err))
+		reported = err
+		return memoryError(c, err)
 	}
 	images, err := storedImages(c, db, session, settings.ImageCount)
 	lock.Unlock()
@@ -211,7 +215,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			return c.Err()
 		}
 		c.Logger().ErrorContext(c, "tool directory failed", "error", err)
-		return errors.Join(err, c.Reply(formatServiceError(c, "agent.tools_error", err)))
+		reported = err
+		return c.Reply(formatServiceError(c, "agent.tools_error", err))
 	}
 	round, err := newMessageRound(c, currentTaskTarget(c.Session(), c.Instance()), c, input.attachments)
 	if err != nil {
