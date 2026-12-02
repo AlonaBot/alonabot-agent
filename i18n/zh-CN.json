@@ -140,7 +140,8 @@
     "pages.compaction": "上下文压缩检查点",
     "pages.covered_through": "覆盖至历史序号",
     "pages.compression_truncate": "裁剪",
-    "pages.compression_summary": "滚动摘要"
+    "pages.compression_summary": "滚动摘要",
+    "agent.hook_error": "AI 钩子执行失败（{code}）。"
   },
   "commands": {
     "new": {

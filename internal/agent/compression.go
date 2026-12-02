@@ -51,7 +51,7 @@ type compressionContext struct {
 	generation     uint64
 	policy         compressionPolicy
 	history        []conversationEntry
-	snapshot       *conversationEntry
+	snapshot       *conversationEntry // 历史首条冻结的记忆快照；由调用方作为 memory 段放入 system 区，不随历史发送。nil 表示没有快照。
 	images         map[uint64]conversationImage
 	covered        uint64
 	summary        string
@@ -190,9 +190,6 @@ func (s *compressionContext) visibleHistory(legacy bool) []conversationEntry {
 
 func (s *compressionContext) build(model *configuredModel, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
 	messages := slices.Clone(prefix)
-	if s.snapshot != nil {
-		messages = append(messages, provider.Message{Role: roleSystem, Content: s.snapshot.Content})
-	}
 	if !legacy && s.summary != "" {
 		messages = append(messages, provider.Message{Role: roleUser, Content: "[Earlier conversation summary]\n" + s.summary})
 	}
@@ -237,9 +234,6 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 	// 2. 固定提示和本轮用户输入原样保留，容量压力只处理历史和已完成的工具活动。
 	fixed := request
 	fixed.Messages = append(slices.Clone(prefix), suffix...)
-	if s.snapshot != nil {
-		fixed.Messages = append(fixed.Messages, provider.Message{Role: roleSystem, Content: s.snapshot.Content})
-	}
 	fixedTokens := s.agent.estimate(model, fixed)
 	if fixedTokens >= budget {
 		return provider.Request{}, fmt.Errorf("%w: model %s input budget %d is exhausted by system instructions, tools and current input (estimated %d tokens)", errCompression, model.name, budget, fixedTokens)

@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,13 +15,20 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
+// generateStream 处理 @agent/llm.generate.stream：调度规则同 generate，每个文本事件经 emit 交付一个增量。
+// emit 失败时取消上游请求，并返回已交付部分与错误。
 func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
 	// 1. 与完整模式共用准入与模型解析，每次调用使用独立请求标识。
 	selected, request, err := a.prepareGenerate(c, req)
 	if err != nil {
 		return llm.Response{}, err
 	}
-	requestID := rand.Text()
+	// 2. 应用请求钩子，并让流增量与观察结果共用同一 RequestID。
+	h, selected, request, err := a.generateHooks(c, selected, request)
+	if err != nil {
+		return llm.Response{}, err
+	}
+	requestID := h.meta.RequestID
 	ctx, cancel := context.WithCancel(c)
 	defer cancel()
 	var delivered strings.Builder
@@ -30,6 +36,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 	var deliveryError error // 上游取消错误与交付错误一起保留。
 	started := time.Now()
 	slog.InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", c.Caller(), "request_id", requestID)
+	// 3. 仅累积已交付增量；回调失败取消上游并保留交付错误。
 	result, err := selected.client.Stream(ctx, request, func(event provider.Event) error {
 		if event.ToolCall != nil {
 			return nil
@@ -44,7 +51,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 		return nil
 	})
 
-	// 2. 仅汇总已确认交付的文本，错误与已有结果一起返回。
+	// 4. 仅汇总已确认交付的文本，错误与已有结果一起返回。
 	response := llm.Response{Text: delivered.String(), Model: selected.name, StopReason: string(result.StopReason)}
 	if err != nil && deliveryError == nil {
 		err = fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
@@ -69,5 +76,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 	} else {
 		slog.InfoContext(c, fmt.Sprintf("Agent model %s completed", selected.name), fields...)
 	}
+	// 5. 观察者在最终错误及用量确定后执行，覆盖成功与部分交付失败。
+	h.onResponse(c, response, err)
 	return response, err
 }

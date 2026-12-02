@@ -140,7 +140,8 @@
     "pages.compaction": "Context compression checkpoint",
     "pages.covered_through": "Covers through sequence",
     "pages.compression_truncate": "Trimming",
-    "pages.compression_summary": "Rolling summary"
+    "pages.compression_summary": "Rolling summary",
+    "agent.hook_error": "AI hook failed ({code})."
   },
   "config": {
     "skills_dir": {

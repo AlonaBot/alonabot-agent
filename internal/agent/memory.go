@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	memoryTool      = "alonabot-agent-official/memory"
+	memoryTool      = agentPluginID + "/memory"
 	memoryTarget    = "memory"
 	userTarget      = "user"
 	memoryLimit     = 2200 // 会话笔记的 Unicode 码点上限，包含条目间的换行。

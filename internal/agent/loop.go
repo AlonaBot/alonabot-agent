@@ -2,12 +2,15 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/alonabot-agent/provider"
 	"gorm.io/gorm"
@@ -26,7 +29,8 @@ type conversationDelta struct {
 	flush bool // 为 true 时 text 为空；emit 须完成当前正文投递后返回，才可执行发送工具。
 }
 
-func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request provider.Request, catalog toolCatalog, searchTools bool, stream conversationStream, emit func(conversationDelta) error) error {
+// runToolLoop 按模型与工具的实际顺序推进一轮，并保留取消前已执行的步骤。
+func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request provider.Request, catalog toolCatalog, searchTools bool, stream conversationStream, emit func(conversationDelta) error, h *hookRun) error {
 	if searchTools {
 		catalog.enableSearch()
 	}
@@ -76,6 +80,10 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 			}
 			var content string
 			tool, exists := catalog.byName[call.Name]
+			// 当前目录仍供工具搜索使用，执行时同时遵守本次请求的 Patch 子集。
+			if h.requestTools != nil {
+				exists = exists && slices.Contains(*h.requestTools, call.Name)
+			}
 			if !exists {
 				content = toolResult("", errcode.NotFound.New("unknown tool"))
 			} else {
@@ -85,6 +93,8 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 				}
 				content = tool.invoke(ctx, logger, call.Arguments)
 			}
+			// 先确认已执行步骤，再响应取消，避免 AfterRun 丢失执行事实。
+			h.result.Steps = append(h.result.Steps, agentapi.RunStep{Kind: agentapi.ToolStep, RequestID: h.meta.RequestID, Tool: runToolResult(call, content)})
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -92,4 +102,10 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 		}
 		request.Messages = append(request.Messages, provider.Message{Role: roleUser, ToolResults: results})
 	}
+}
+
+// runToolResult 将工具返回的完整文本编码为观察步骤，保留调用参数和原始文本。
+func runToolResult(call provider.ToolCall, content string) *agentapi.ToolResult {
+	raw, _ := json.Marshal(content) // 字符串编码不会失败。
+	return &agentapi.ToolResult{Call: agentapi.ToolCall{Name: call.Name, CallID: call.ID, Arguments: call.Arguments}, Raw: raw, Text: content}
 }
