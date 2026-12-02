@@ -71,3 +71,15 @@ Select an `embedding` model as the global `embedding_model`, then call `llm.Embe
 ## Runtime logs
 
 INFO records summarize model requests, completion time and usage, and tool invocation starts and completions. Request bodies, model output, tool arguments and results are omitted. Failure records retain an error classification or specific error; MCP errors retain credential redaction. Expand **Details** in Core's log page to inspect structured fields and use Trace to connect events, model requests, tools and sends.
+
+## AI hooks and prompt sections
+
+Add trusted plugin IDs to `hook_allowed_plugins` to enable `BeforeRun`, `BeforeRequest`, `OnResponse`, and `AfterRun` for conversations and scheduled Agent tasks. The default list is empty; `*` admits all plugins. Services are discovered once per run and ordered by priority, plugin ID, and route ID. Independent `llm.generate` and `llm.generate.stream` calls run only BeforeRequest and OnResponse. Reentrant calls into Agent skip hooks.
+
+The system prompt contains the original persona, followed by sections owned by `alonabot-agent-official`: `skills` (skill instructions), `memory` (the built-in memory snapshot frozen on the first turn of this history key), and `profile` (the current user profile). Plugin injections follow, with `datetime` (current date, time, weekday, and timezone) last. Agent sections use Request scope and an empty RouteID. Disabling `memory_enabled` omits `memory`; empty skills and profiles are omitted. The snapshot remains stored in history and is presented to the model as a system section. Compression counts the persona and Agent sections as fixed content.
+
+`datetime_prompt` defaults to false and supports Profile overrides. `timezone` also supports Profile overrides and accepts an IANA timezone such as `Asia/Shanghai`; an empty value uses the host timezone. Invalid timezones return a configuration error.
+
+Hooks read the original persona through `RequestView.Persona` and named sections through `Injection(pluginID, key)`. `RequestPatch.Persona` replaces only the current request's persona. Plugins can update their own injections. Run injections last for the run; Request injections last for one request and override matching Run keys for that request. Injections and patches stay in runtime state; history retains the original user input. Retries and fallback models reuse the patched request, with one BeforeRequest and one OnResponse per model request.
+
+A required modifying hook failure ends the operation; conversation replies include its error code. Optional hooks log and skip Unavailable, DeadlineExceeded, and NotFound failures; other failures end the operation. Observer failures log warnings and allow subsequent observers to run. AfterRun receives inputs, ordered model and tool steps, delivery text and message references, and the history-write outcome. A conversation reset through `/new` reports cancellation while retaining delivery facts.

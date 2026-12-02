@@ -71,3 +71,15 @@ Agent 用固定的 `send_message` 发送富消息，用 `get_message_format` 查
 ## 运行日志
 
 INFO 记录模型请求、完成耗时与用量，以及工具调用开始和完成摘要；请求正文、模型输出、工具参数与结果均省略。失败记录保留错误分类或具体错误，MCP 错误沿用凭据脱敏。可在 Core 日志页展开「详情」查看结构化字段，并用 Trace 串联事件、模型、工具与发送记录。
+
+## AI 钩子与提示词段落
+
+将可信插件 ID 加入 `hook_allowed_plugins` 后，插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。默认列表为空；`*` 允许所有插件。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `llm.generate` 和 `llm.generate.stream` 只运行请求前与响应后的钩子；调用链重入 Agent 时跳过钩子。
+
+系统提示词依次包含人格原文，以及官方 Agent（`alonabot-agent-official`）拥有的 `skills`（技能说明）、`memory`（当前历史键首轮冻结的内置记忆快照）、`profile`（本轮用户档案），然后是插件注入，最后是 `datetime`（当前日期、时间、星期和时区）。这些 Agent 段落使用 Request 作用域，RouteID 为空；关闭 `memory_enabled` 时省略 `memory`，空技能和档案省略。快照条目保留在历史存储中，模型通过系统段落读取。压缩将人格与 Agent 段落计入固定内容。
+
+`datetime_prompt` 默认关闭，可按 Profile 开启；`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。非法时区会返回配置错误。
+
+插件通过 `RequestView.Persona` 读取人格原文，通过 `Injection(pluginID, key)` 读取指定段落。`RequestPatch.Persona` 只替换当前请求的人格。插件仅能更新自己的注入；Run 注入持续整轮，Request 注入持续一次请求，同名 Request 内容覆盖该请求的 Run 内容。注入及请求 Patch 保留在运行态，历史继续保存用户原文。重试与备用模型沿用已修改请求，每个模型请求只运行一次请求前与响应后钩子。
+
+必需的修改钩子失败会结束操作，对话回复包含错误码。Optional 钩子遇到 Unavailable、DeadlineExceeded、NotFound 时记录警告并跳过；其他错误结束操作。观察钩子错误记录警告后继续。AfterRun 接收输入、模型与工具步骤、投递文本及消息句柄、历史写入结果；会话被 `/new` 重置时报告取消并保留已投递事实。

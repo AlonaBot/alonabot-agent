@@ -16,12 +16,19 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
-func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
-	// 1. 校验独立生成请求，再向模型发送一次请求。
+func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response llm.Response, generationError error) {
+	// 1. 校验独立生成的准入、模型与消息。
 	selected, request, err := a.prepareGenerate(c, req)
 	if err != nil {
 		return llm.Response{}, err
 	}
+	// 2. 请求钩子只应用一次；defer 观察后续生成或用量记录的最终结果。
+	h, selected, request, err := a.generateHooks(c, selected, request)
+	if err != nil {
+		return llm.Response{}, err
+	}
+	defer func() { h.onResponse(c, response, generationError) }()
+	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
 	caller := c.Caller()
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
 	var text strings.Builder
@@ -34,22 +41,23 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Respon
 	if result.Usage != nil {
 		fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
 	}
+	response = responseFrom(selected.name, text.String(), result)
 	if err != nil {
 		kind := providerErrorKind(err)
 		c.Logger().WarnContext(c, fmt.Sprintf("Agent model %s failed: %s", selected.name, kind), append(fields, "error_kind", kind)...)
-		return llm.Response{}, errcode.Unavailable.New("provider generation failed")
+		return response, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent model %s completed in %s", selected.name, time.Since(started).Round(time.Millisecond)), fields...)
 
-	// 2. nil 用量保持缺失，有用量时通过指针保留零值。
-	response := llm.Response{Text: text.String(), Model: selected.name}
+	// 4. nil 用量保持缺失，有用量时通过指针保留零值。
+	response = llm.Response{Text: text.String(), Model: selected.name, StopReason: string(result.StopReason)}
 	if result.Usage != nil {
 		db, err := gormdb.Open(c)
 		if err != nil {
-			return llm.Response{}, fmt.Errorf("%w: %w", errModelUsage, err)
+			return response, fmt.Errorf("%w: %w", errModelUsage, err)
 		}
 		if err := recordUsage(c, db, selected.name, time.Now(), result.Usage); err != nil {
-			return llm.Response{}, fmt.Errorf("%w: %w", errModelUsage, err)
+			return response, fmt.Errorf("%w: %w", errModelUsage, err)
 		}
 		response.InputTokens = &result.Usage.InputTokens
 		response.OutputTokens = &result.Usage.OutputTokens

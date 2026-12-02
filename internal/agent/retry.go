@@ -33,6 +33,7 @@ func (e *attemptFailure) Unwrap() error { return e.cause }
 
 // retryStream 为工具循环的每次请求重新尝试模型链；工具结果由循环持有。
 func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, selected *configuredModel, prepare func(*configuredModel, provider.Request) (provider.Request, error)) conversationStream {
+	// 1. 固定去重后的回退链，沿用调用方携带 trace 的 logger。
 	models := []*configuredModel{selected}
 	seen := map[string]bool{selected.name: true}
 	for _, name := range s.fallbackChatModels {
@@ -42,7 +43,10 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 		}
 	}
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
+		// 2. 每次尝试只按实际模型准备容量与图片，钩子 Patch 已在外层完成。
 		var lastError error
+		var lastModel string
+		var lastResult provider.Result
 		var tried []modelAttempt
 		for _, model := range models {
 			var modelError error
@@ -83,6 +87,8 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					delivered = delivered || event.Text != "" || event.ToolCall != nil
 					return emit(event)
 				})
+				// 3. 保留最终尝试的模型与部分用量，外层观察者只接收这一次结果。
+				lastModel, lastResult = model.name, result
 				if err == nil {
 					fields := []any{"model", model.name, "duration_ms", time.Since(started).Milliseconds()}
 					if result.Usage != nil {
@@ -98,7 +104,7 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 				modelError = err
 				if delivered || !provider.Retryable(err) {
 					tried = append(tried, modelAttempt{model: model.name, attempts: attempts, report: provider.ClassifyError(err)})
-					return "", provider.Result{}, &attemptFailure{attempts: tried, interrupted: delivered, cause: err}
+					return model.name, result, &attemptFailure{attempts: tried, interrupted: delivered, cause: err}
 				}
 				lastError = err
 				if attempt == s.maxAttempts {
@@ -109,6 +115,6 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 				tried = append(tried, modelAttempt{model: model.name, attempts: attempts, report: provider.ClassifyError(modelError)})
 			}
 		}
-		return "", provider.Result{}, &attemptFailure{attempts: tried, cause: lastError}
+		return lastModel, lastResult, &attemptFailure{attempts: tried, cause: lastError}
 	}
 }

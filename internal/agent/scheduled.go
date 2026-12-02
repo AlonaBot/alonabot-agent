@@ -9,9 +9,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
@@ -29,8 +32,16 @@ func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 	return err
 }
 
-func (a *component) runScheduled(c *sdk.TaskContext, session string, task scheduledPrompt) error {
-	// 1. 使用调度调用的配置视图，历史仅使用独立的任务会话；不读取记忆服务。
+func (a *component) runScheduled(c *sdk.TaskContext, session string, task scheduledPrompt) (turnError error) {
+	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
+	h, err := a.newHookRun(c, hook.Meta{Session: task.Target.session(), Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
+	if h != nil {
+		defer func() { h.afterRun(c, turnError) }()
+	}
+	if err != nil {
+		return err
+	}
+	// 2. 使用调度调用的配置视图，历史仅使用独立的任务会话；不读取记忆服务。
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return err
@@ -54,18 +65,28 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err != nil {
 		return err
 	}
-	var request provider.Request
 	prompt, err := a.personaPrompt(c, c.Config().String("default_persona"))
 	if err != nil {
 		return err
 	}
-	request.Messages = append(request.Messages, provider.Message{Role: roleSystem, Content: prompt})
 	skills, _ := a.skillSnapshotFor(c)
+	skillText := ""
 	if len(skills) > 0 {
-		request.Messages = append(request.Messages, provider.Message{Role: roleSystem, Content: skillPrompt(skills, c.T("agent.skills.header"))})
+		skillText = skillPrompt(skills, c.T("agent.skills.header"))
 	}
-	prefix := request.Messages
-	suffix := []provider.Message{{Role: roleUser, Content: task.Prompt}}
+
+	// 3. 应用初始请求 Patch，并在查询发送能力后收窄本轮工具目录。
+	req := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.name, MaxOutputTokens: selected.maxTokens}}
+	if err := h.beforeRun(c, &req); err != nil {
+		return err
+	}
+	selected = a.config.model(req.Input.Model)
+	prompt = req.Input.System
+	var prefix []provider.Message
+	var suffix []provider.Message
+	for _, m := range req.Input.Messages {
+		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
+	}
 	catalog, err := a.listTools(c, c.Logger(), taskActor{Target: currentTaskTarget("", "")}, skills)
 	if err != nil {
 		return err
@@ -75,7 +96,13 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		return err
 	}
 	round.addTools(&catalog)
-	// 2. 在富消息前和本轮结束时刷新正文，按本轮查询的限额分块并保留回执。
+	h.bindSend(&catalog, round)
+	if req.Tools != nil {
+		if err := filterRunTools(&catalog, req.Tools.Names); err != nil {
+			return err
+		}
+	}
+	// 4. 在富消息前和本轮结束时刷新正文，按本轮查询的限额分块并保留回执。
 	var assistant strings.Builder
 	flush := func() error {
 		if assistant.Len() == 0 {
@@ -92,6 +119,8 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 		for _, chunk := range chunks {
 			result, err := c.SendTo(task.Target.session(), message.Text(chunk), sdk.Via(task.Target.Instance))
+			// 在处理发送错误前保存该段已确认的投递事实。
+			h.delivery(chunk, []messageReceipt{sendReceipt(result, err)})
 			if result != nil {
 				content := chunk
 				if err != nil || result.Status != message.SendAccepted {
@@ -106,9 +135,17 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		assistant.Reset()
 		return nil
 	}
-	retry := a.config.retryStream(c, c.Logger(), selected, func(model *configuredModel, request provider.Request) (provider.Request, error) {
+	retry := h.hookStream(c, c.Logger(), selected, prompt, func() ([]hook.Injection, error) { return agentInjections(c.Config(), skillText, nil, "") }, func(request provider.Request) []provider.Message {
+		var messages []provider.Message
+		for _, entry := range compression.history {
+			messages = append(messages, replayImages(entry, nil, false))
+		}
+		messages = append(messages, suffix...)
+		return append(messages, request.Messages...)
+	}, func(model *configuredModel, request provider.Request, system string) (provider.Request, error) {
+		prefix = []provider.Message{{Role: roleSystem, Content: system}}
 		return compression.prepare(model, prefix, suffix, request, false)
-	})
+	}, compression)
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
@@ -122,14 +159,14 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 		assistant.WriteString(delta.text)
 		return nil
-	})
+	}, h)
 	if runError == nil || errors.Is(runError, errToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
 	if len(round.history) == 0 {
 		return runError
 	}
-	// 3. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
+	// 5. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
 	userJSON, err := json.Marshal(conversationEntry{Role: roleUser, Content: task.Prompt})
 	if err != nil {
 		return err
@@ -149,6 +186,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if _, err := conversation.Append(ctx, session, entries...); err != nil {
 		return errors.Join(runError, err)
 	}
+	h.historyWritten = true
 	return errors.Join(runError, db.WithContext(ctx).Save(&conversationRecord{Key: session}).Error)
 }
 

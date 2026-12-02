@@ -322,7 +322,12 @@
   "embedding_model": {
     "type": "string",
     "description": "Embedding model",
-    "options_from": {"source": "@agent/llm.models", "filter": {"type": "embedding"}}
+    "options_from": {
+      "source": "@agent/llm.models",
+      "filter": {
+        "type": "embedding"
+      }
+    }
   },
   "memory_enabled": {
     "type": "bool",
@@ -514,6 +519,23 @@
     "type": "text",
     "description": "Summary preservation priorities",
     "hint": "Additional facts and details to preserve.",
+    "profile": true
+  },
+  "hook_allowed_plugins": {
+    "type": "list",
+    "description": "Plugins whose AI hooks run",
+    "default": []
+  },
+  "datetime_prompt": {
+    "type": "bool",
+    "description": "Add current date and time to the system prompt",
+    "default": false,
+    "profile": true
+  },
+  "timezone": {
+    "type": "string",
+    "description": "IANA timezone for the date and time prompt",
+    "default": "",
     "profile": true
   }
 }

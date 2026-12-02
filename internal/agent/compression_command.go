@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
@@ -56,19 +57,30 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 		if err != nil {
 			return err
 		}
-		prefix := []provider.Message{{Role: roleSystem, Content: prompt}}
 		skills, _ := a.skillSnapshotFor(c)
+		skillText := ""
 		if len(skills) > 0 {
-			prefix = append(prefix, provider.Message{Role: roleSystem, Content: skillPrompt(skills, c.T("agent.skills.header"))})
+			skillText = skillPrompt(skills, c.T("agent.skills.header"))
 		}
-		profile, err := memoryText(c, db, c, userTarget)
+		profile := ""
+		if c.Config().Bool("memory_enabled") {
+			profile, err = memoryText(c, db, c, userTarget)
+			if err != nil {
+				return memoryError(c, err)
+			}
+		}
+		// 手动压缩复用正常请求的 Agent 段落顺序，快照只从已冻结历史读取。
+		memory := ""
+		if state.snapshot != nil {
+			memory = state.snapshot.Content
+		}
+		injections, err := agentInjections(c.Config(), skillText, &memory, profile)
 		if err != nil {
-			return memoryError(c, err)
+			return err
 		}
+		view := hook.RequestInput{Request: hook.RequestView{Persona: prompt}, Injections: injections}
+		prefix := []provider.Message{{Role: roleSystem, Content: view.SystemText()}}
 		var suffix []provider.Message
-		if profile != "" {
-			suffix = append(suffix, provider.Message{Role: roleSystem, Content: profile})
-		}
 		catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
 		if err != nil {
 			return compressionFailure(c, err)

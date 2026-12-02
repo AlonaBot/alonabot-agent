@@ -11,7 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-func (r *messageRound) streamConversation(run func(func(conversationDelta) error) error) error {
+func (r *messageRound) streamConversation(run func(func(conversationDelta) error) error, h *hookRun) error {
 	// 1. 用 Pull 暂停 Provider 工具循环；flush 后先完成当前正文投递，再拉取并执行发送工具。
 	var providerError error
 	next, stop := iter.Pull(func(yield func(conversationDelta) bool) {
@@ -59,7 +59,18 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 				}
 			}
 		})
-		// 3. 追加正文历史；投递不完整时附上回执和错误。
+		// 3. 无论投递是否完整，都先将本段回执交给 AfterRun。
+		{
+			var receipts []messageReceipt
+			for _, result := range results {
+				receipts = append(receipts, sendReceipt(result, err))
+			}
+			if len(results) == 0 && err != nil {
+				receipts = append(receipts, sendReceipt(nil, err))
+			}
+			h.delivery(text.String(), receipts)
+		}
+		// 4. 追加正文历史；投递不完整时附上回执和错误。
 		complete := err == nil
 		for _, result := range results {
 			complete = complete && result.Status == message.SendAccepted

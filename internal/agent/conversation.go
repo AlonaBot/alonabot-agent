@@ -10,9 +10,12 @@ import (
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
@@ -61,7 +64,7 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 	})
 }
 
-func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool) error {
+func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool) (turnError error) {
 	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
 	selected := a.config.model(c.Config().String("chat_model"))
 	if selected == nil || selected.modelType != modelChat {
@@ -75,10 +78,18 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return c.Reply(c.T("agent.no_model"))
 	}
 
-	// 2. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
+	// 2. 固定整轮钩子快照，所有退出路径都由同一 defer 通知 AfterRun。
+	h, err := a.newHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: conversationKey(c), Persona: c.Config().String("default_persona")}, nil, false)
+	if h != nil {
+		defer func() { h.afterRun(c, turnError) }()
+	}
+	if err != nil {
+		return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
+	}
+	// 3. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
 	db, err := gormdb.Open(c)
 	if err != nil {
-		return memoryError(c, err)
+		return errors.Join(err, memoryError(c, err))
 	}
 	session := conversationKey(c)
 	lock := a.sessionLock(session)
@@ -93,7 +104,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	history, profile, err := a.conversationMemory(c, db, session)
 	if err != nil {
 		lock.Unlock()
-		return memoryError(c, err)
+		return errors.Join(err, memoryError(c, err))
 	}
 	images, err := storedImages(c, db, session, settings.ImageCount)
 	lock.Unlock()
@@ -116,16 +127,49 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	for index := range attached {
 		attached[index] = true
 	}
-	var prefix []provider.Message
 	prompt, err := a.personaPrompt(c, c.Config().String("default_persona"))
 	if err != nil {
 		return err
 	}
-	prefix = append(prefix, provider.Message{Role: roleSystem, Content: prompt})
 	skills, _ := a.skillSnapshotFor(c)
+	skillText := ""
 	if len(skills) > 0 {
-		prefix = append(prefix, provider.Message{Role: roleSystem, Content: skillPrompt(skills, c.T("agent.skills.header"))})
+		skillText = skillPrompt(skills, c.T("agent.skills.header"))
 	}
+	memory := ""
+	if compression.snapshot != nil {
+		memory = compression.snapshot.Content
+	}
+	base := func() ([]hook.Injection, error) { return agentInjections(c.Config(), skillText, &memory, profile) }
+	speaker := ""
+	if c.Event().Actor != nil {
+		speaker = c.Event().Actor.ExternalUserID
+	}
+	// 4. 原始输入供观察者复用；请求 Patch 只改变发给模型的视图。
+	h.inputs = []hook.TurnInput{{Text: plainText, Speaker: speaker, Message: triggerMessage(c.Event())}}
+	// 后登记的 defer 先核对代次，再让外层 AfterRun 读取最终取消与写入结果。
+	defer func() {
+		lock.Lock()
+		current, readError := a.settings(context.WithoutCancel(c), session, db)
+		lock.Unlock()
+		if readError != nil {
+			turnError = errors.Join(turnError, readError)
+		} else if current.ResetGeneration != settings.ResetGeneration {
+			h.historyWritten = false
+			turnError = errors.Join(errConversationReset, turnError)
+		}
+	}()
+	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.name, MaxOutputTokens: selected.maxTokens}}
+	if err := h.beforeRun(c, &runRequest); err != nil {
+		return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
+	}
+	selected = a.config.model(runRequest.Input.Model)
+	prompt = runRequest.Input.System
+	var turnMessages []provider.Message
+	for _, m := range runRequest.Input.Messages {
+		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
+	}
+	var prefix []provider.Message
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.config.model(captionName)
 	if captionName != "" && (captionModel == nil || captionModel.modelType != modelChat || !captionModel.imageInput) {
@@ -133,11 +177,9 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 	var captioned *string
 	var attemptUsedCaption bool
-	prepare := func(model *configuredModel, request provider.Request) (provider.Request, error) {
+	prepare := func(model *configuredModel, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
-		if profile != "" {
-			suffix = append(suffix, provider.Message{Role: roleSystem, Content: profile})
-		}
+
 		current := provider.Message{Role: roleUser, Content: plainText}
 		attemptUsedCaption = !model.imageInput && captionModel != nil && len(imagesToSave) > 0
 		switch {
@@ -153,7 +195,12 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		default:
 			current.Content = imageLegend(prependImages(plainText, len(imagesToSave)), input.imagePaths, make([]bool, len(incoming)))
 		}
-		suffix = append(suffix, current)
+		suffix = append(suffix, turnMessages...)
+		// 仅未替换的原始输入携带本轮图片或图片转述。
+		if !h.runRequestPatched {
+			suffix[0] = current
+		}
+		prefix = []provider.Message{{Role: roleSystem, Content: system}}
 		return compression.prepare(model, prefix, suffix, request, false)
 	}
 
@@ -163,17 +210,35 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			return c.Err()
 		}
 		c.Logger().ErrorContext(c, "tool directory failed", "error", err)
-		return c.Reply(formatServiceError(c, "agent.tools_error", err))
+		return errors.Join(err, c.Reply(formatServiceError(c, "agent.tools_error", err)))
 	}
 	round, err := newMessageRound(c, currentTaskTarget(c.Session(), c.Instance()), c, input.attachments)
 	if err != nil {
 		return err
 	}
 	round.addTools(&catalog)
+	h.bindSend(&catalog, round)
+	if runRequest.Tools != nil {
+		if err := filterRunTools(&catalog, runRequest.Tools.Names); err != nil {
+			return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
+		}
+	}
 
-	// 3. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
+	// 5. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
 	var usedCaption bool
-	retry := a.config.retryStream(c, c.Logger(), selected, prepare)
+	retry := h.hookStream(c, c.Logger(), selected, prompt, base, func(request provider.Request) []provider.Message {
+		var messages []provider.Message
+		for _, entry := range compression.history {
+			messages = append(messages, replayImages(entry, images, false))
+		}
+		// 钩子读取图片占位文本，实际图片在每个模型尝试中附带。
+		viewTurn := cloneMessages(turnMessages)
+		if !h.runRequestPatched {
+			viewTurn[0].Content = imageLegend(prependImages(plainText, len(incoming)), input.imagePaths, make([]bool, len(incoming)))
+		}
+		messages = append(messages, viewTurn...)
+		return append(messages, request.Messages...)
+	}, prepare, compression)
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
@@ -185,14 +250,13 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return model, result, err
 	}
 	providerError := round.streamConversation(func(emit func(conversationDelta) error) error {
-		return runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit)
-	})
+		return runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit, h)
+	}, h)
 	toolLimitReached := errors.Is(providerError, errToolLimit)
 
-	// 4. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
+	// 6. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
 	user := conversationEntry{Role: roleUser, Content: plainText, ImagePaths: input.imagePaths}
 	if usedCaption {
-		user.Content = *captioned
 		imagesToSave = nil
 		user.ImagePaths = nil
 	}
@@ -201,7 +265,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 	if len(round.history) > 0 {
 		lock.Lock()
-		err = a.appendImages(c, db, settings.ResetGeneration, user, round.history, imagesToSave)
+		h.historyWritten, err = a.appendImages(c, db, settings.ResetGeneration, user, round.history, imagesToSave)
 		lock.Unlock()
 		if err != nil {
 			return errors.Join(providerError, err)
@@ -213,6 +277,10 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if providerError != nil {
 		if c.Err() != nil {
 			return c.Err()
+		}
+		var hookFailure *hookError
+		if errors.As(providerError, &hookFailure) {
+			return errors.Join(providerError, c.Reply(formatServiceError(c, "agent.hook_error", providerError)))
 		}
 		if errors.Is(providerError, errCompression) {
 			return compressionFailure(c, providerError)
