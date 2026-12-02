@@ -240,6 +240,17 @@
       "*"
     ]
   },
+  "embedding_model": {
+    "type": "string",
+    "description": "Embedding model",
+    "options_from": {"source": "@agent/llm.models", "filter": {"type": "embedding"}}
+  },
+  "memory_enabled": {
+    "type": "bool",
+    "description": "Enable built-in memory",
+    "default": true,
+    "profile": true
+  },
   "chat_model": {
     "type": "string",
     "description": "Chat model",

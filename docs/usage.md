@@ -52,9 +52,19 @@ Link buttons open their URL. Choice buttons submit the visible label as a new tu
 
 `agent/shell` is available to administrators in interactive conversations. It runs shell commands on the Core host in the Agent's data directory using `sh -c` on Unix or `cmd /C` on Windows, returning complete stdout, stderr, and the exit code as JSON. It follows the call's cancellation and deadline. The WebUI tool settings let administrators choose allow, confirm, or deny.
 
-`mcp_servers` supports `stdio` and `streamable-http`. Configure command, args, and secret env for stdio; configure URL and secret headers for HTTP. Use trusted services and grant the permissions they need. An empty `skills_dir` disables skills; relative paths use the plugin working directory. Use Reload skills after editing files. `llm_service_allowed_plugins` selects plugins allowed to call text generation and defaults to `["*"]`.
+`mcp_servers` supports `stdio` and `streamable-http`. Configure command, args, and secret env for stdio; configure URL and secret headers for HTTP. Use trusted services and grant the permissions they need. An empty `skills_dir` disables skills; relative paths use the plugin working directory. Use Reload skills after editing files. `llm_service_allowed_plugins` selects plugins allowed to call model services and defaults to `["*"]`.
 
 Management pages expose personas, memory, conversations, and usage. The public provider package is `provider/`, and the implementation is `internal/agent/`. See [development](development.md).
+
+## Plugin model services and built-in memory
+
+Plugins can call `llm.Generate` (`@agent/llm.generate`), `llm.GenerateStream` (`@agent/llm.generate.stream`), and `llm.Embed` (`@agent/llm.embed`) through the SDK. All three services support reentrant calls and share `llm_service_allowed_plugins`, including `*`. Each call sends one provider request.
+
+Generation uses `chat_model` when `Model` is empty. Stream callbacks receive the same `RequestID` and a `Sequence` starting at zero. On success, response `Text` concatenates delivered deltas. A callback error cancels the request and returns delivered text with the error.
+
+Select an `embedding` model as the global `embedding_model`, then call `llm.Embed(ctx, llm.EmbedRequest{Inputs: []string{"first", "second"}})`. Response `Vectors` follow input order, `Model` names the actual configured model, and `InputTokens` is present when the provider reports usage. Requests may explicitly set `Model`; an empty model without a configured default returns `FailedPrecondition`. `embedding_model` is global only. Calling plugins must rebuild their vector index after changing models.
+
+`memory_enabled` defaults to true and supports Profile overrides. When false, the round's tool catalog hides memory and direct calls return `FailedPrecondition` (`built-in memory is disabled`). Conversations and `/compact` skip user profiles and existing memory snapshots, and stop writing new snapshots. Stored data stays intact and becomes available again when memory is enabled.
 
 ## Runtime logs
 

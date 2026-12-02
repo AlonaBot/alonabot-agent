@@ -1,0 +1,6 @@
+id: model-service-caller
+name: Model service test caller
+version: 0.1.0
+author: AlonaBot
+role: plugin
+source: github.com/AlonaBot/alonabot-agent

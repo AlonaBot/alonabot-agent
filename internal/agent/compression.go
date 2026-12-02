@@ -88,7 +88,9 @@ func newCompressionContext(a *component, ctx context.Context, db *gorm.DB, sessi
 	for _, entry := range entries {
 		switch entry.Kind {
 		case memorySnapshot:
-			state.snapshot = new(entry)
+			if values.Bool("memory_enabled") {
+				state.snapshot = new(entry)
+			}
 		case compressionEntry:
 			if entry.Compression == nil || entry.Compression.ThroughSequence >= entry.seq {
 				return nil, fmt.Errorf("%w: invalid compression checkpoint at sequence %d", errCompression, entry.seq)
