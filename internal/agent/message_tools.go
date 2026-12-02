@@ -143,7 +143,7 @@ func (r *messageRound) messageSources(format message.MessageFormat) ([]string, b
 		if name == "incoming" {
 			name = "attachment"
 		}
-		available[name] = true
+		available[string(name)] = true
 	}
 	if unknown {
 		for _, name := range []string{"https_url", "media_ref", "attachment"} {

@@ -53,7 +53,11 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 			return nil
 		}
 		chain := c.Event().Payload.(*message.CreatedPayload).Chain
-		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, false) })
+		if err := c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, false) }); err != nil {
+			return err
+		}
+		c.StopPropagation()
+		return nil
 	})
 }
 
