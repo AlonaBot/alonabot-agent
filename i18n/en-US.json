@@ -214,6 +214,12 @@
         }
       }
     },
+    "embedding_model": {
+      "description": "Embedding model"
+    },
+    "memory_enabled": {
+      "description": "Enable built-in memory"
+    },
     "chat_model": {
       "description": "Chat model"
     },

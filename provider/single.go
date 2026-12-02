@@ -61,19 +61,36 @@ func (c *Client) Synthesize(ctx context.Context, text string) ([]byte, string, e
 	return audio, mime, nil
 }
 
-// Embed 返回一段文本的嵌入向量。
-func (c *Client) Embed(ctx context.Context, text string) ([]float64, error) {
-	request := map[string]string{"model": c.config.Model, "input": text, "encoding_format": "float"}
+// Embed 返回与输入同序的嵌入向量和可选用量。
+func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, *Usage, error) {
+	request := map[string]any{"model": c.config.Model, "input": texts, "encoding_format": "float"}
 	var result struct {
-		Data []struct{ Embedding []float64 }
+		Data []struct {
+			Index     *int
+			Embedding []float32
+		}
+		Usage *struct {
+			PromptTokens int `json:"prompt_tokens"`
+		}
 	}
 	if err := c.singleJSON(ctx, "embeddings", "application/json", jsonBody(request), &result); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if len(result.Data) != 1 || len(result.Data[0].Embedding) == 0 {
-		return nil, errors.New("provider response is missing the embedding vector")
+	if len(result.Data) != len(texts) {
+		return nil, nil, errors.New("provider response must include an embedding vector for each input")
 	}
-	return result.Data[0].Embedding, nil
+	vectors := make([][]float32, len(texts))
+	for _, entry := range result.Data {
+		if entry.Index == nil || *entry.Index < 0 || *entry.Index >= len(texts) || vectors[*entry.Index] != nil || len(entry.Embedding) == 0 {
+			return nil, nil, errors.New("provider returned an invalid embedding vector index or value")
+		}
+		vectors[*entry.Index] = entry.Embedding
+	}
+	var usage *Usage
+	if result.Usage != nil {
+		usage = &Usage{InputTokens: result.Usage.PromptTokens}
+	}
+	return vectors, usage, nil
 }
 
 // RankedText 保存文本在原列表中的序号和相关性分数。

@@ -147,7 +147,7 @@ func probeModel(ctx context.Context, selected *configuredModel) error {
 		_, _, err := selected.client.Synthesize(ctx, "Hello there.")
 		return err
 	case modelEmbedding:
-		_, err := selected.client.Embed(ctx, "hello")
+		_, _, err := selected.client.Embed(ctx, []string{"hello"})
 		return err
 	case modelRerank:
 		_, err := selected.client.Rerank(ctx, "weather", []string{"It is sunny today.", "The book is on the table."})

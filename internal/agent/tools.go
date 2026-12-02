@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/provider"
@@ -48,13 +49,19 @@ type toolCatalog struct {
 	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
 }
 
-func (a *component) listTools(c context.Context, logger *slog.Logger, actor taskActor, skills []skill) (toolCatalog, error) {
+func (a *component) listTools(c interface {
+	context.Context
+	Config() config.Values
+}, logger *slog.Logger, actor taskActor, skills []skill) (toolCatalog, error) {
 	core, err := toolapi.List(c)
 	if err != nil {
 		return toolCatalog{}, err
 	}
 	tools := make([]roundTool, 0, len(core))
 	for _, tool := range core {
+		if tool.Name == memoryTool && !c.Config().Bool("memory_enabled") {
+			continue
+		}
 		tools = append(tools, roundTool{original: tool.Name, blocked: actor.Creator.User == "" && tool.Policy == "confirm", definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
 	if actor.Creator.User != "" && actor.Admin {
