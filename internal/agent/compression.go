@@ -262,6 +262,7 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 		*s = candidate
 		return current, nil
 	}
+
 	// 2. system 区、工具定义和本轮输入原样保留，只压缩历史和已完成的工具活动；固定部分已占满输入预算时报错。
 	fixed := request
 	fixed.Messages = append(slices.Clone(prefix), suffix...)
@@ -269,6 +270,7 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 	if fixedTokens >= budget {
 		return provider.Request{}, fmt.Errorf("%w: model %s input budget %d is exhausted by system instructions, tools and current input (estimated %d tokens)", errCompression, model.name, budget, fixedTokens)
 	}
+
 	// 3. 目标为预算的一半，固定部分已超过一半时取固定部分与预算的中点；循环调用 reduce 直到估算不超过目标。
 	target := percentOf(budget, compressionTargetPercent)
 	if fixedTokens >= target {
@@ -295,6 +297,7 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 		}
 		compressed = true
 	}
+
 	// 4. 覆盖范围或摘要有变化时追加检查点条目（不改动已有条目的位置），再替换 s 并记录压缩结果。
 	if candidate.covered != s.covered || candidate.summary != s.summary {
 		if err := candidate.publish(); err != nil {
@@ -365,6 +368,7 @@ func (s *compressionContext) reduce(model *configuredModel, target, needed int, 
 		s.covered = history[end-1].seq
 		return true, nil
 	}
+
 	// 2. 历史用尽后处理工具活动。工具循环一次追加 assistant 调用和 user 结果，按整组处理，保留最新一组。
 	if len(s.working) > 2 {
 		if s.policy.mode == compressionSummary {
@@ -377,6 +381,7 @@ func (s *compressionContext) reduce(model *configuredModel, target, needed int, 
 		s.working = s.working[2:]
 		return true, nil
 	}
+
 	// 3. 只剩最新一组工具活动时（仅 summary 模式）：优先摘要第一条超过 target/summaryBudgetParts 的工具结果；
 	// 没有这样的结果时才重新压缩历史摘要。每次调用只处理其中一处。
 	if s.policy.mode == compressionSummary {

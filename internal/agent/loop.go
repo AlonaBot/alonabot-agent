@@ -40,6 +40,7 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+
 		// 1. 收集模型响应并记录用量，正文增量先交给外层投递。
 		request.Tools = catalog.definitions
 		var text strings.Builder
@@ -68,6 +69,7 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 		if len(calls) == 0 {
 			return nil
 		}
+
 		// 2. 按调用顺序执行工具，将完整调用与结果交给模型继续生成。
 		// 保留完整 ToolCall，由目标协议决定是否回传私有 Replay。
 		request.Messages = append(request.Messages, provider.Message{Role: roleAssistant, Content: text.String(), ToolCalls: calls})

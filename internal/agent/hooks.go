@@ -80,6 +80,7 @@ func (a *component) newHookRun(ctx context.Context, meta hook.Meta, inputs []hoo
 		h.meta.RunID = hex.EncodeToString(id[:])
 		h.result.RunID = h.meta.RunID
 	}
+
 	// 2. 按重入状态和名单决定是否发现服务，整轮只持有这一份快照。
 	if call, ok := ctx.(interface{ Reentrant() bool }); ok && call.Reentrant() {
 		return h, nil
@@ -113,6 +114,7 @@ func hookCall[In, Out any](ctx context.Context, h *hookRun, stage string, in fun
 		if err == nil {
 			continue
 		}
+
 		// 2. 仅由本层记录允许跳过的错误，其余原因交给入口处理。
 		code := errcode.Of(err)
 		if skipHookFailure(r.Optional, observer, code) {
@@ -136,6 +138,7 @@ func (h *hookRun) changes(r service.Descriptor, changes []hook.InjectionChange) 
 			return errcode.InvalidArgument.New("invalid hook injection")
 		}
 	}
+
 	// 2. 所有者取自服务描述符 r 的 PluginID 与 RouteID，不信任插件自报；先删除同一 PluginID、Scope、Key 的旧注入，Upsert 再追加新注入。
 	for _, c := range changes {
 		h.injections = slices.DeleteFunc(h.injections, func(v hook.Injection) bool { return v.PluginID == r.PluginID && v.Scope == c.Scope && v.Key == c.Key })
@@ -174,6 +177,7 @@ func (h *hookRun) effective(base []hook.Injection) []hook.Injection {
 		}
 		return plugins[i].Key < plugins[j].Key
 	})
+
 	// 2. Agent 固定段落在前，插件注入居中，易变时间段落在最后。
 	var datetime []hook.Injection
 	result = slices.DeleteFunc(result, func(v hook.Injection) bool {
@@ -202,6 +206,7 @@ func agentInjections(values config.Values, skills string, memory *string, profil
 	if profile != "" {
 		add(profileInjectionKey, profile)
 	}
+
 	// 2. 当前时间按请求计算，并放在其余 Agent 段落之后。
 	location, err := promptTimezone(values.String("timezone"))
 	if err != nil {
@@ -256,6 +261,7 @@ func (h *hookRun) beforeRequest(ctx context.Context, view *hook.RequestView, bas
 		}
 		h.meta.RequestID = hex.EncodeToString(id[:])
 	}
+
 	// 2. 输出上限重置为 Run 级取值，再依次调用 BeforeRequest 钩子；后一个钩子读到的 view 已含前一个钩子的 Patch。
 	h.requestMaxTokens = h.runMaxTokens
 	replaced := false
@@ -264,6 +270,7 @@ func (h *hookRun) beforeRequest(ctx context.Context, view *hook.RequestView, bas
 	}, func(r service.Descriptor, p hook.RequestPatch) error {
 		return h.applyRequestPatch(r, p, view, &replaced)
 	}, false)
+
 	// 3. 以最终人格及有效段落拼装 Provider 的系统提示。
 	system := (hook.RequestInput{Request: *view, Injections: h.effective(base)}).SystemText()
 	return replaced, system, err
@@ -379,6 +386,7 @@ func (h *hookRun) afterRun(ctx context.Context, err error) {
 		h.result.InputTokens = &input
 		h.result.OutputTokens = &output
 	}
+
 	// 2. 去除原调用取消信号，继续按快照通知观察者。
 	_ = hookCall[hook.RunOutcome, hook.Observed](context.WithoutCancel(ctx), h, "AfterRun", func() hook.RunOutcome {
 		return hook.RunOutcome{Meta: h.meta, Result: h.result, Inputs: h.inputs, Deliveries: h.deliveries, HistoryWritten: h.historyWritten, Failure: hookFailure(err)}
@@ -452,6 +460,7 @@ func (h *hookRun) hookStream(ctx context.Context, logger *slog.Logger, selected 
 		}
 		h.requestTools = &names
 		var text strings.Builder
+
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
 		stream := h.agent.config.retryStream(ctx, logger, h.agent.config.model(view.Model), func(model *configuredModel, current provider.Request) (provider.Request, error) {
 			current.MaxTokens = model.maxTokens
@@ -503,6 +512,7 @@ func (h *hookRun) hookStream(ctx context.Context, logger *slog.Logger, selected 
 
 			return current, nil
 		})
+
 		// 3. 仅对最终尝试结果运行观察者，已交付增量按原序汇总。
 		model, result, err := stream(request, func(event provider.Event) error {
 			if err := emit(event); err != nil {
@@ -553,6 +563,7 @@ func (a *component) generateHooks(c context.Context, selected *configuredModel, 
 	if err != nil {
 		return h, selected, request, err
 	}
+
 	// 2. 将最终文本视图及注入交给 Provider，输出零值仍沿用模型配置。
 	request.Messages = providerMessages(view.Messages)
 	request.Messages = append([]provider.Message{{Role: roleSystem, Content: system}}, request.Messages...)
@@ -600,6 +611,7 @@ func (h *hookRun) applyRequestPatch(r service.Descriptor, p hook.RequestPatch, v
 		view.Messages = *p.Messages
 		*replaced = true
 	}
+
 	// 2. 工具只保留当前视图的子集，描述仍取可信目录。
 	if p.Tools != nil {
 		if h.meta.RunID == "" && len(*p.Tools) > 0 {
@@ -615,6 +627,7 @@ func (h *hookRun) applyRequestPatch(r service.Descriptor, p hook.RequestPatch, v
 		}
 		view.Tools = selected
 	}
+
 	// 3. 注入继续按服务身份绑定所有者及作用域。
 	return h.changes(r, p.Injections)
 }
@@ -659,6 +672,7 @@ func (h *hookRun) applyRunPatch(r service.Descriptor, p hook.RunPatch, req *agen
 		h.runRequestPatched = true
 		h.runMaxTokens = new(req.Input.MaxOutputTokens)
 	}
+
 	// 2. 请求注入留至第一次模型请求，Run 注入留至整轮结束。
 	return h.changes(r, p.Injections)
 }

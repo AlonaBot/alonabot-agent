@@ -93,6 +93,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if err != nil {
 		return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
 	}
+
 	// 3. 持会话锁读取设置、历史、用户档案和图片后立即解锁，建立压缩上下文；再读取本轮输入，
 	// 准备人格、技能、记忆和档案段落及发言人。
 	db, err := gormdb.Open(c)
@@ -155,6 +156,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if c.Event().Actor != nil {
 		speaker = c.Event().Actor.ExternalUserID
 	}
+
 	// 4. 记录本轮原始输入供钩子读取，执行 BeforeRun 并取 Patch 后的模型、人格与消息；Patch 只改变发给模型的内容，
 	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
 	h.inputs = []hook.TurnInput{{Text: plainText, Speaker: speaker, Message: triggerMessage(c.Event())}}
@@ -284,6 +286,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			return errors.Join(providerError, err)
 		}
 	}
+
 	// 8. 按失败类型回复用户：工具上限、钩子失败、压缩失败和用量记录失败各自处理，其余记录日志并回复 Provider 错误。
 	if toolLimitReached {
 		return c.Reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolStepLimit)))

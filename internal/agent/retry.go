@@ -91,6 +91,7 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					delivered = delivered || event.Text != "" || event.ToolCall != nil
 					return emit(event)
 				})
+
 				// 3. 保留最终尝试的模型与部分用量，外层观察者只接收这一次结果。失败时，已交付内容或不可重试的错误
 				// 立即返回；否则在达到 maxAttempts 前重试，用尽后换下一个模型。
 				lastModel, lastResult = model.name, result

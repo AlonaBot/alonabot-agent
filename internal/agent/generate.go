@@ -24,12 +24,14 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 	if err != nil {
 		return llm.Response{}, err
 	}
+
 	// 2. 请求钩子只应用一次；defer 观察后续生成或用量记录的最终结果。
 	h, selected, request, err := a.generateHooks(c, selected, request)
 	if err != nil {
 		return llm.Response{}, err
 	}
 	defer func() { h.onResponse(c, response, generationError) }()
+
 	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
 	caller := c.Caller()
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)

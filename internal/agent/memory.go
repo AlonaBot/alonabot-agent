@@ -187,6 +187,7 @@ func updateMemory(db *gorm.DB, scopes map[string]memoryRecord, operations []memo
 			}
 			records[operation.Target] = record
 		}
+
 		// 2. 检查最终保存和注入的完整文本，全部通过后才开始写库。
 		for target, record := range records {
 			limit := memoryLimit

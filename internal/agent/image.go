@@ -146,6 +146,7 @@ func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, genera
 		if err != nil {
 			return fmt.Errorf("encode user conversation entry: %w", err)
 		}
+
 		// 2. 先取得 Core 序号；后续本地失败保留已追加的文字历史。
 		entries := []json.RawMessage{encoded}
 		for _, assistant := range assistants {
@@ -160,6 +161,7 @@ func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, genera
 			return err
 		}
 		appended = true
+
 		// 3. 写入本轮图片、保存 ImageCount，并删除编号不超过 imageBoundary(ImageCount) 的旧图片；
 		// 三者在同一事务中，任一失败整体回滚。本轮没有图片时不写入。
 		for i, image := range images {

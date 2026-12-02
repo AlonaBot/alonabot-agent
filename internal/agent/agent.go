@@ -92,6 +92,7 @@ func Register(p *sdk.Plugin) {
 	}}, {ID: 3, Up: func(ctx context.Context, tx *gorm.DB) error {
 		return tx.WithContext(ctx).AutoMigrate(&managedMCPServer{})
 	}}})
+
 	// 2. OnStart 时读取配置、校验默认人格、加载技能并重建 MCP 连接。
 	p.OnStart(func(ctx context.Context) error {
 		var err error
@@ -117,6 +118,7 @@ func Register(p *sdk.Plugin) {
 		}
 		return err
 	})
+
 	// 3. 登记命令、对话、HTTP 路由、任务、记忆工具和模型服务。
 	p.OnStop(a.closeMCP)
 	a.registerCommands(p)
@@ -162,6 +164,7 @@ func readConfiguration(values config.Values) (configuration, error) {
 		}
 		result.providers = append(result.providers, configuredProvider{name: name, connection: connection})
 	}
+
 	// 2. 逐个读取模型，要求名称唯一且引用已有提供商；按类型校验字段，复制提供商连接并填入远端模型 ID 后创建客户端。
 	clear(names)
 	for i, item := range values.Objects("models") {
@@ -197,6 +200,7 @@ func readConfiguration(values config.Values) (configuration, error) {
 		selected.client = client
 		result.models = append(result.models, selected)
 	}
+
 	// 3. 校验 chat_model、max_attempts、fallback_chat_models、image_caption_model 和压缩配置。
 	if name := values.String("chat_model"); name != "" {
 		selected := result.model(name)
@@ -224,6 +228,7 @@ func readConfiguration(values config.Values) (configuration, error) {
 	if _, err := result.compression(values); err != nil {
 		return configuration{}, err
 	}
+
 	// 4. MCP 仅校验当前传输使用的字段；凭证已经过 SDK secret 解析。
 	servers, err := readMCPServers(values)
 	if err != nil {

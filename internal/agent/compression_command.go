@@ -56,6 +56,7 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 			}
 			state.policy.prompt += "\nFor this manual compaction, preserve: " + focus
 		}
+
 		// 2. 按正常请求的方式组装 system 区和工具定义，使它们计入预算；命令本身不写入聊天历史。
 		prompt, err := a.personaPrompt(c, c.Config().String("default_persona"))
 		if err != nil {
@@ -94,6 +95,7 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 			return compressionFailure(c, err)
 		}
 		round.addTools(&catalog)
+
 		// 3. 以 force 调用 prepare 至少压缩一次，回复压缩前后的估算值；估算不变时回复无变化。
 		request := provider.Request{MaxTokens: model.maxTokens, Tools: catalog.definitions}
 		before := a.estimate(model, state.build(model, prefix, suffix, request, false))

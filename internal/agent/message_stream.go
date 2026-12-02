@@ -24,6 +24,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 		})
 	})
 	defer stop() // 提前返回时让暂停的 yield 返回 false，结束迭代。
+
 	// 2. 每段非空正文独占一次 Stream，富消息后的正文另起消息。
 	for {
 		first, ok := next()
@@ -60,6 +61,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 				}
 			}
 		})
+
 		// 3. 无论投递是否完整，都先将本段回执交给 AfterRun；没有结果的失败也记录一条回执。
 		var receipts []messageReceipt
 		for _, result := range results {
@@ -69,6 +71,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 			receipts = append(receipts, sendReceipt(nil, err))
 		}
 		h.delivery(text.String(), receipts)
+
 		// 4. 追加正文历史；投递不完整时附上回执和错误。
 		complete := err == nil
 		for _, result := range results {

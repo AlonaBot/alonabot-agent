@@ -45,6 +45,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err != nil {
 		return err
 	}
+
 	// 2. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
 	db, err := gormdb.Open(c)
 	if err != nil {
@@ -106,6 +107,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 			return err
 		}
 	}
+
 	// 4. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
 	// 按目标会话的文本限额分块发送并记录回执；其他错误时不发送未发出的正文。
 	var assistant strings.Builder
@@ -171,6 +173,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if len(round.history) == 0 {
 		return runError
 	}
+
 	// 5. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
 	userJSON, err := json.Marshal(conversationEntry{Role: roleUser, Content: task.Prompt})
 	if err != nil {
