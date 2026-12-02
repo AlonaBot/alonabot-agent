@@ -29,7 +29,8 @@ type conversationDelta struct {
 	flush bool // 为 true 时 text 为空；emit 须完成当前正文投递后返回，才可执行发送工具。
 }
 
-// runToolLoop 按模型与工具的实际顺序推进一轮，并保留取消前已执行的步骤。
+// runToolLoop 按模型与工具的实际顺序推进一轮，并保留取消前已执行的步骤。模型不再调用工具时返回 nil；
+// 工具步数超过 toolStepLimit 时返回 errToolLimit；流请求失败时原样返回其错误。
 func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request provider.Request, catalog toolCatalog, searchTools bool, stream conversationStream, emit func(conversationDelta) error, h *hookRun) error {
 	if searchTools {
 		catalog.enableSearch()
@@ -80,7 +81,7 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 			}
 			var content string
 			tool, exists := catalog.byName[call.Name]
-			// 当前目录仍供工具搜索使用，执行时同时遵守本次请求的 Patch 子集。
+			// 工具搜索可能启用目录中的其他工具，但只有本次请求 Patch 后仍可见的工具允许执行，否则按未知工具处理。
 			if h.requestTools != nil {
 				exists = exists && slices.Contains(*h.requestTools, call.Name)
 			}
@@ -93,7 +94,7 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 				}
 				content = tool.invoke(ctx, logger, call.Arguments)
 			}
-			// 先确认已执行步骤，再响应取消，避免 AfterRun 丢失执行事实。
+			// 无论工具是否执行（未知工具记为 NotFound 结果），都先记录步骤再检查取消，使 AfterRun 看到完整步骤。
 			h.result.Steps = append(h.result.Steps, agentapi.RunStep{Kind: agentapi.ToolStep, RequestID: h.meta.RequestID, Tool: runToolResult(call, content)})
 			if err := ctx.Err(); err != nil {
 				return err

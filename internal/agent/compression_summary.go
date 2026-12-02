@@ -44,6 +44,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 	if model.contextWindow == 0 {
 		return "", fmt.Errorf("configure context_window for compression model %s", model.name)
 	}
+	// 1. 拼出摘要指令，计算单批输出上限。
 	instruction := summaryInstructions
 	if s.policy.prompt != "" {
 		instruction += "\nAdditional preservation priorities:\n" + s.policy.prompt
@@ -53,6 +54,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 	if limit < 1 {
 		return "", fmt.Errorf("compression model %s has no input space after summary instructions", model.name)
 	}
+	// 2. 把上一份摘要和来源消息展开为按来源编号标记的记录，图片逐张单独成条。
 	if previous != "" {
 		sources = append([]provider.Message{{Role: roleUser, Content: "[Previous summary]\n" + previous}}, sources...)
 	}
@@ -66,7 +68,8 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 		}
 	}
 	var summary string
-	// 每批只读原始片段，完整响应成为下一批的摘要；中间产物留在本轮候选中。
+	// 3. 逐条记录分批请求。每批包含摘要指令、上一批输出的摘要（首批没有）和当前片段；
+	// 模型的完整输出整体替换 summary，任何一批失败都直接返回错误，中间摘要随之丢弃。
 	for _, source := range records {
 		remaining, images := source.Content, source.Images
 		for remaining != "" {
@@ -77,7 +80,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 			messages = append(messages, provider.Message{Role: roleUser, Images: images})
 			request := provider.Request{MaxTokens: limit, Messages: messages}
 			budget := model.contextWindow - limit
-			// 用同一估算器寻找能装下的 UTF-8 片段，不截断传给下一批的原文。
+			// 用同一估算器二分查找本批能装下的最长前缀，再回退到 UTF-8 字符边界；剩余文本留给后续批次。
 			low, high := 0, len(remaining)
 			for low < high {
 				middle := low + (high-low+1)/2

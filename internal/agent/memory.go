@@ -28,18 +28,23 @@ const (
 	memorySnapshot  = "memory_snapshot"
 )
 
+// memoryOperation 是 memory 工具的一项操作。
 type memoryOperation struct {
-	Op      string `json:"op"`     // add、patch、remove。
-	Target  string `json:"target"` // memory、user。
-	Text    string `json:"text,omitempty"`
-	OldText string `json:"old_text,omitempty"`
+	Op      string `json:"op"`                 // add、patch、remove。
+	Target  string `json:"target"`             // memory、user。
+	Text    string `json:"text,omitempty"`     // add 与 patch 写入的新条目文本。
+	OldText string `json:"old_text,omitempty"` // patch 与 remove 用于定位条目的子串，须恰好包含在一个已有条目中。
 }
+
+// memoryRequest 是 memory 工具的输入，Operations 按顺序在同一事务中执行。
 type memoryRequest struct {
 	Operations []memoryOperation `json:"operations"`
 }
+
+// memoryResponse 是 memory 工具的空输出。
 type memoryResponse struct{}
 
-// memoryRecord 在同一行保存完整有序条目，使换行文本与码点校验使用相同的数据。
+// memoryRecord 把一个作用域下的全部记忆条目按顺序存成一行。码点上限按条目以换行连接后的完整文本计算，因此整行读写。
 type memoryRecord struct {
 	Target   string   `gorm:"primaryKey;autoIncrement:false" json:"target"`
 	Scope    string   `gorm:"primaryKey;autoIncrement:false" json:"scope"` // 会话键或 Actor 的外部用户 ID。
@@ -57,6 +62,7 @@ type chatIdentity interface {
 	User() string
 }
 
+// sessionKey 返回聊天键：会话 SID@实例。会话笔记按它归属。
 func sessionKey(c interface {
 	Session() string
 	Instance() string
@@ -77,6 +83,7 @@ func conversationKey(c interface {
 	return key
 }
 
+// memoryScope 返回 target 对应的记录主键：memory 归属聊天键，user 归属触发者的外部用户 ID；缺少所需身份时返回 FailedPrecondition。
 func memoryScope(c chatIdentity, target string) (memoryRecord, error) {
 	record := memoryRecord{Target: target, Instance: c.Instance()}
 	switch target {
@@ -97,11 +104,13 @@ func memoryScope(c chatIdentity, target string) (memoryRecord, error) {
 	return record, nil
 }
 
+// readMemory 读取 scope 主键对应的记录；不存在时返回 Entries 为空的 scope。
 func readMemory(db *gorm.DB, scope memoryRecord) (memoryRecord, error) {
 	err := db.Where(&scope).Limit(1).Find(&scope).Error
 	return scope, err
 }
 
+// registerMemory 注册私有 memory 工具；memory_enabled 关闭时调用返回 FailedPrecondition。
 func registerMemory(p *sdk.Plugin) {
 	service.Serve(p, service.JSON[memoryRequest, memoryResponse](memoryTool)).
 		Access(service.AccessPrivate).
@@ -129,6 +138,7 @@ func registerMemory(p *sdk.Plugin) {
 		})
 }
 
+// updateMemory 在一个事务内按顺序执行 operations，任一操作失败或超出码点上限时整体回滚。
 func updateMemory(db *gorm.DB, scopes map[string]memoryRecord, operations []memoryOperation) error {
 	// 1. 所有操作只改事务内的副本，混合笔记和档案也共用同一次提交。
 	return db.Transaction(func(tx *gorm.DB) error {
@@ -208,6 +218,7 @@ func updateMemory(db *gorm.DB, scopes map[string]memoryRecord, operations []memo
 	})
 }
 
+// memoryText 返回 target 的记忆条目以换行连接后的文本；memory_enabled 关闭时返回空串。
 func memoryText(ctx context.Context, db *gorm.DB, c interface {
 	chatIdentity
 	Config() config.Values
@@ -226,7 +237,8 @@ func memoryText(ctx context.Context, db *gorm.DB, c interface {
 	return strings.Join(record.Entries, "\n"), nil
 }
 
-// conversationMemory 须持有会话锁，实际空会话才允许写入第一份冻结快照。
+// conversationMemory 返回会话历史和用户档案文本，调用方须持有会话锁。memory_enabled 开启且 Core 会话还没有任何条目时，
+// 先把当前会话笔记写成 memory_snapshot 条目并登记会话目录；之后笔记变化不影响该会话的快照。memory_enabled 关闭时档案为空串。
 func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, key string) ([]conversationEntry, string, error) {
 	if !c.Config().Bool("memory_enabled") {
 		history, err := readConversation(c, key)
@@ -260,6 +272,7 @@ func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, 
 	return history, profile, err
 }
 
+// memoryError 记录记忆读取失败并回复用户；请求已取消时只返回取消原因。
 func memoryError(c *sdk.ContinuationContext, err error) error {
 	if c.Err() != nil {
 		return c.Err()

@@ -94,6 +94,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 	}
 }
 
+// textLimit 返回目标会话 text 格式声明的文本限额；未声明时返回 nil。
 func (r *messageRound) textLimit() *message.TextLimit {
 	for _, format := range r.description.Formats {
 		if format.Name == "text" {

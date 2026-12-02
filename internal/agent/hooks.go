@@ -30,7 +30,7 @@ const (
 	agentPluginID = "alonabot-agent-official"
 	// skillsInjectionKey 标识本轮可用技能说明。
 	skillsInjectionKey = "skills"
-	// memoryInjectionKey 标识历史键冻结的内置记忆快照。
+	// memoryInjectionKey 标识内置记忆段落，内容取自会话首条 memory_snapshot 条目冻结的笔记。
 	memoryInjectionKey = "memory"
 	// profileInjectionKey 标识本轮读取的用户档案。
 	profileInjectionKey = "profile"
@@ -136,7 +136,7 @@ func (h *hookRun) changes(r service.Descriptor, changes []hook.InjectionChange) 
 			return errcode.InvalidArgument.New("invalid hook injection")
 		}
 	}
-	// 2. 使用发现结果绑定可信所有者，删除和更新共用同一存储键。
+	// 2. 所有者取自服务描述符 r 的 PluginID 与 RouteID，不信任插件自报；先删除同一 PluginID、Scope、Key 的旧注入，Upsert 再追加新注入。
 	for _, c := range changes {
 		h.injections = slices.DeleteFunc(h.injections, func(v hook.Injection) bool { return v.PluginID == r.PluginID && v.Scope == c.Scope && v.Key == c.Key })
 		if c.Op == hook.Upsert {
@@ -146,9 +146,9 @@ func (h *hookRun) changes(r service.Descriptor, changes []hook.InjectionChange) 
 	return nil
 }
 
-// effective 合并 Agent 段落与当前有效插件注入，应用 Request 覆盖并将时间段落置于末尾。
+// effective 返回本次请求生效的注入：base 中的 Agent 段落、插件注入，最后是时间段落。
 func (h *hookRun) effective(base []hook.Injection) []hook.Injection {
-	// 1. 选择 Request 覆盖后的插件内容，按路由快照及 Key 排序。
+	// 1. 同一插件、同一 Key 同时有 Run 与 Request 注入时丢弃 Run 注入；其余按路由在发现快照中的位置、再按 Key 排序。
 	result := slices.Clone(base)
 	var plugins []hook.Injection
 	for _, v := range h.injections {
@@ -186,7 +186,7 @@ func (h *hookRun) effective(base []hook.Injection) []hook.Injection {
 	return append(append(result, plugins...), datetime...)
 }
 
-// agentInjections 按固定顺序构建 Agent 请求段落；nil memory 表示当前入口没有历史快照。
+// agentInjections 按技能、记忆、档案、时间的顺序构建 Agent 段落；memory 为 nil（定时任务）或 memory_enabled 关闭时不生成记忆段落。
 func agentInjections(values config.Values, skills string, memory *string, profile string) ([]hook.Injection, error) {
 	// 1. 按配置省略不可用段落，保持技能、记忆和档案的稳定顺序。
 	var result []hook.Injection
@@ -225,7 +225,7 @@ func promptTimezone(name string) (*time.Location, error) {
 	return location, nil
 }
 
-// beforeRun 依次应用初始请求 Patch，并记录请求替换事实与运行态注入。
+// beforeRun 依次调用 BeforeRun 钩子并应用各自的 RunPatch：可整体替换 req，也可增删 Run 与 Request 注入。
 func (h *hookRun) beforeRun(ctx context.Context, req *agentapi.RunRequest) error {
 	return hookCall[hook.RunInput, hook.RunPatch](ctx, h, "BeforeRun", func() hook.RunInput {
 		return hook.RunInput{Meta: h.meta, Request: *req, Inputs: h.inputs, Injections: h.effective(nil)}
@@ -245,7 +245,7 @@ func (h *hookRun) validateModel(name string) error {
 
 // beforeRequest 生成请求标识、应用请求 Patch 并拼装 system；返回值标明消息是否被替换。
 func (h *hookRun) beforeRequest(ctx context.Context, view *hook.RequestView, base []hook.Injection) (bool, string, error) {
-	// 1. 只在请求边界递增序号，重试及模型回退沿用该标识。
+	// 1. 生成本次请求标识：Run 内为 RunID-序号，独立生成为随机值；重试和模型回退沿用该标识。
 	if h.meta.RunID != "" {
 		h.meta.Iteration++
 		h.meta.RequestID = fmt.Sprintf("%s-%d", h.meta.RunID, h.meta.Iteration)
@@ -256,7 +256,7 @@ func (h *hookRun) beforeRequest(ctx context.Context, view *hook.RequestView, bas
 		}
 		h.meta.RequestID = hex.EncodeToString(id[:])
 	}
-	// 2. 从 Run 配置建立当前请求视图，后续钩子读取前序钩子已应用的结果。
+	// 2. 输出上限重置为 Run 级取值，再依次调用 BeforeRequest 钩子；后一个钩子读到的 view 已含前一个钩子的 Patch。
 	h.requestMaxTokens = h.runMaxTokens
 	replaced := false
 	err := hookCall[hook.RequestInput, hook.RequestPatch](ctx, h, "BeforeRequest", func() hook.RequestInput {
@@ -287,7 +287,8 @@ func providerTools(tools []hook.Tool) []provider.Tool {
 	return result
 }
 
-// hookMessages 将压缩前消息转换为钩子视图，并分离工具结果及只读 Replay。
+// hookMessages 把压缩前的消息转成钩子视图：跳过 system 消息，每条工具结果拆成独立的 tool 消息，
+// ToolCall 的 Replay 只读地带到所在消息上。
 func hookMessages(messages []provider.Message) []hook.Message {
 	var result []hook.Message
 	for _, m := range messages {
@@ -309,7 +310,8 @@ func hookMessages(messages []provider.Message) []hook.Message {
 	return result
 }
 
-// providerMessages 将文本 Patch 转为 Provider 消息；原始 Replay 由请求准备阶段恢复。
+// providerMessages 把钩子消息转回 Provider 消息，tool 消息还原为 user 角色的 ToolResult。
+// 这里带回的 Replay 不被采用：hookStream 清空它，再按 CallID 从原请求恢复。
 func providerMessages(messages []hook.Message) []provider.Message {
 	var result []provider.Message
 	for _, m := range messages {
@@ -326,7 +328,8 @@ func providerMessages(messages []hook.Message) []provider.Message {
 	return result
 }
 
-// hookFailure 将错误转为观察结果；nil 保持成功，会话代次取消保留固定说明。
+// hookFailure 把错误转成钩子观察到的 Failure：nil 返回 nil；context 取消与超时分别映射为 Cancelled、DeadlineExceeded；
+// 会话在本轮期间被重置、轮次作废时 Message 只用固定说明。
 func hookFailure(err error) *agentapi.Failure {
 	if err == nil {
 		return nil
@@ -455,6 +458,8 @@ func (h *hookRun) hookStream(ctx context.Context, logger *slog.Logger, selected 
 			if h.requestMaxTokens != nil && *h.requestMaxTokens > 0 {
 				current.MaxTokens = *h.requestMaxTokens
 			}
+			// 消息被钩子替换时，以 Patch 后的消息为全部输入，用清空历史的压缩副本只做容量裁剪，不附原图或转述；
+			// 未替换时走调用方的 prepare。
 			if replaced {
 				current.Messages = providerMessages(view.Messages)
 				originals := make(map[string]provider.ToolCall)
@@ -532,7 +537,7 @@ func filterRunTools(catalog *toolCatalog, names []string) error {
 
 // generateHooks 为独立生成建立请求级调度，返回 Patch 后的模型和文本请求。
 func (a *component) generateHooks(c context.Context, selected *configuredModel, request provider.Request) (*hookRun, *configuredModel, provider.Request, error) {
-	// 1. 独立生成只建立请求级钩子视图。
+	// 1. 新建只调度请求级钩子的 hookRun，取 system 消息作人格构造请求视图，再调用 BeforeRequest 钩子。
 	h, err := a.newHookRun(c, hook.Meta{}, nil, true)
 	if err != nil {
 		return h, selected, request, err
@@ -640,9 +645,9 @@ func skipHookFailure(optional, observer bool, code errcode.Code) bool {
 	return observer || optional && (code == errcode.Unavailable || code == errcode.DeadlineExceeded || code == errcode.NotFound)
 }
 
-// applyRunPatch 校验并应用初始请求，记录完整请求 Patch 的应用事实，再更新注入。
+// applyRunPatch 应用一个 BeforeRun 钩子的 RunPatch：先替换请求，再更新注入。
 func (h *hookRun) applyRunPatch(r service.Descriptor, p hook.RunPatch, req *agentapi.RunRequest) error {
-	// 1. 完整请求通过校验后，记录其已替换原始输入的事实。
+	// 1. Patch 带完整请求时，校验模型与请求后整体替换 req，标记 runRequestPatched，并以新请求的 MaxOutputTokens 作为 Run 级输出上限。
 	if p.Request != nil {
 		if err := h.validateModel(p.Request.Input.Model); err != nil {
 			return err

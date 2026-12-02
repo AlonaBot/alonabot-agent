@@ -11,7 +11,8 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
-// formatProviderError 按失败类别与触发者身份组装面向用户的回复，管理员在私聊中额外附带无标题脱敏诊断行。
+// formatProviderError 按失败类别组装面向用户的回复；有模型尝试记录时，类别取最后一次尝试的结果。
+// 管理员在私聊中另附诊断行：原因、尝试记录、脱敏摘要和处理建议，后三项有内容时才出现。
 func formatProviderError(c *sdk.ContinuationContext, err error) string {
 	var failure *attemptFailure
 	interrupted := false
@@ -93,6 +94,7 @@ func formatAttempts(c *sdk.ContinuationContext, attempts []modelAttempt) string 
 	return strings.Join(parts, " → ")
 }
 
+// categoryLabel 返回失败类别的本地化名称，未列出的类别使用 unknown。
 func categoryLabel(c *sdk.ContinuationContext, category provider.ErrorCategory) string {
 	switch category {
 	case provider.ErrorAuth:

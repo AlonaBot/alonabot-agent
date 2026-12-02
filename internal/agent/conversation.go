@@ -26,6 +26,8 @@ const (
 	roleSystem    = "system"
 )
 
+// conversationEntry 是保存在 Core 会话中的一条历史。Kind 为空表示普通正文，其余取值为压缩检查点
+// （compressionEntry）、记忆快照（memorySnapshot）和富消息（rich）；Images 是该条目引用的会话图片编号。
 type conversationEntry struct {
 	Role        string                 `json:"role"`
 	Kind        string                 `json:"kind,omitempty"`
@@ -37,6 +39,7 @@ type conversationEntry struct {
 	seq         uint64                 // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
 }
 
+// registerConversation 登记三个对话入口：选项按钮、/ask 命令和触发词或唤醒词消息，都转入 converse。
 func (a *component) registerConversation(p *sdk.Plugin) {
 	button.On(p, agentChoice).Permission(sdk.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
 		return a.converse(c, message.Chain{message.Text(label)}, true)
@@ -90,7 +93,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if err != nil {
 		return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
 	}
-	// 3. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
+	// 3. 持会话锁读取设置、历史、用户档案和图片后立即解锁，建立压缩上下文；再读取本轮输入，
+	// 准备人格、技能、记忆和档案段落及发言人。
 	db, err := gormdb.Open(c)
 	if err != nil {
 		reported = err
@@ -151,7 +155,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if c.Event().Actor != nil {
 		speaker = c.Event().Actor.ExternalUserID
 	}
-	// 4. 原始输入供观察者复用；请求 Patch 只改变发给模型的视图。
+	// 4. 记录本轮原始输入供钩子读取，执行 BeforeRun 并取 Patch 后的模型、人格与消息；Patch 只改变发给模型的内容，
+	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
 	h.inputs = []hook.TurnInput{{Text: plainText, Speaker: speaker, Message: triggerMessage(c.Event())}}
 	// 后登记的 defer 先核对代次，再让外层 AfterRun 读取最终取消与写入结果。
 	defer func() {
@@ -192,7 +197,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			current.Images = imagesToSave
 			current.Content = imageLegend(plainText, input.imagePaths, attached)
 		case attemptUsedCaption:
-			// 转述每轮只发一次；带图片的回退模型仍读取原图。
+			// 图片转述每轮只请求一次并缓存；支持图片输入的模型（包括回退模型）仍直接读取原图。
 			if captioned == nil {
 				captioned = new(a.captionImages(c, db, captionModel, plainText, incoming, input.imagePaths))
 			}
@@ -209,6 +214,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return compression.prepare(model, prefix, suffix, request, false)
 	}
 
+	// 5. 建立本轮工具目录与消息轮次，绑定发送工具，并按 RunPatch 收窄工具。
 	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
 	if err != nil {
 		if c.Err() != nil {
@@ -230,14 +236,14 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		}
 	}
 
-	// 5. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
+	// 6. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
 	var usedCaption bool
 	retry := h.hookStream(c, c.Logger(), selected, prompt, base, func(request provider.Request) []provider.Message {
 		var messages []provider.Message
 		for _, entry := range compression.history {
 			messages = append(messages, replayImages(entry, images, false))
 		}
-		// 钩子读取图片占位文本，实际图片在每个模型尝试中附带。
+		// 钩子看到的是图片占位文本；消息未被钩子替换时，各模型尝试再经 prepare 附原图或转述。
 		viewTurn := cloneMessages(turnMessages)
 		if !h.runRequestPatched {
 			viewTurn[0].Content = imageLegend(prependImages(plainText, len(incoming)), input.imagePaths, make([]bool, len(incoming)))
@@ -260,7 +266,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}, h)
 	toolLimitReached := errors.Is(providerError, errToolLimit)
 
-	// 6. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
+	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
 	user := conversationEntry{Role: roleUser, Content: plainText, ImagePaths: input.imagePaths}
 	if usedCaption {
 		user.Content = *captioned
@@ -278,6 +284,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			return errors.Join(providerError, err)
 		}
 	}
+	// 8. 按失败类型回复用户：工具上限、钩子失败、压缩失败和用量记录失败各自处理，其余记录日志并回复 Provider 错误。
 	if toolLimitReached {
 		return c.Reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolStepLimit)))
 	}
@@ -301,7 +308,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	return nil
 }
 
-// readConversation 保留原始顺序和检查点，模型可见的历史由压缩上下文选择。
+// readConversation 分页读取会话的全部条目并按原序返回，每条记下 Core 序号；不做截取，哪些条目对模型可见由压缩上下文决定。
 func readConversation(ctx context.Context, key string) ([]conversationEntry, error) {
 	var recent []conversationEntry
 	var from uint64

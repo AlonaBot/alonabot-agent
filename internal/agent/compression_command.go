@@ -15,11 +15,13 @@ func compressionFailure(c *sdk.ContinuationContext, err error) error {
 	return errors.Join(err, c.Reply(formatErrorSummary(c, "agent.compression_error", err)))
 }
 
-// compact 处理 /compact：按正常请求的 system 区组装方式手动压缩当前会话，生成期间释放会话锁。
+// compact 处理 /compact：按正常请求的 system 区组装方式强制压缩当前会话。会话锁只在读取设置、历史和图片时持有，
+// 读完即释放，调用摘要模型期间不持锁。
 func (a *component) compact(c *sdk.CommandContext, focus string) error {
 	c.StopPropagation()
 	return c.Continue(func(c *sdk.ContinuationContext) error {
-		// 1. 捕获与正常聊天相同的会话身份、代次和图片，生成期间释放会话锁。
+		// 1. 校验聊天模型；持会话锁读取设置、历史和图片后立即解锁，再建立压缩上下文。
+		// focus 在 truncate 模式下被拒绝，summary 模式下追加到摘要提示。
 		model := a.config.model(c.Config().String("chat_model"))
 		if model == nil || model.modelType != modelChat {
 			return c.Reply(c.T("agent.no_model"))
@@ -54,7 +56,7 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 			}
 			state.policy.prompt += "\nFor this manual compaction, preserve: " + focus
 		}
-		// 2. 工具目录和提示词也计入预算，命令本身不写进聊天历史。
+		// 2. 按正常请求的方式组装 system 区和工具定义，使它们计入预算；命令本身不写入聊天历史。
 		prompt, err := a.personaPrompt(c, c.Config().String("default_persona"))
 		if err != nil {
 			return err
@@ -92,6 +94,7 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 			return compressionFailure(c, err)
 		}
 		round.addTools(&catalog)
+		// 3. 以 force 调用 prepare 至少压缩一次，回复压缩前后的估算值；估算不变时回复无变化。
 		request := provider.Request{MaxTokens: model.maxTokens, Tools: catalog.definitions}
 		before := a.estimate(model, state.build(model, prefix, suffix, request, false))
 		prepared, err := state.prepare(model, prefix, suffix, request, true)

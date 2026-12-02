@@ -51,7 +51,7 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 	}
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent model %s completed in %s", selected.name, time.Since(started).Round(time.Millisecond)), fields...)
 
-	// 4. nil 用量保持缺失，有用量时通过指针保留零值。
+	// 4. 有用量时先写入用量表（失败返回 errModelUsage，响应仍带已生成文本），再填入 Input/OutputTokens（0 也保留）；无用量时保持 nil。
 	response = llm.Response{Text: text.String(), Model: selected.name, StopReason: string(result.StopReason)}
 	if result.Usage != nil {
 		db, err := gormdb.Open(c)
@@ -81,7 +81,7 @@ func (a *component) allowModelService(c *sdk.ServiceContext) error {
 // prepareGenerate 校验独立生成请求并选定模型，返回可直接发送的 Provider 请求。未指定模型时使用 Profile 的
 // chat_model，MaxOutputTokens 为 0 时使用模型的 maxTokens；错误都带 errcode，可直接返回给调用方。
 func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*configuredModel, provider.Request, error) {
-	// 1. 许可只取 Core 认证的直接调用方，在请求 Provider 前完成准入。
+	// 1. 按 Core 认证的直接调用方做准入，校验消息、角色与输出上限，并解析模型。
 	if err := a.allowModelService(c); err != nil {
 		return nil, provider.Request{}, err
 	}
@@ -108,7 +108,7 @@ func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*co
 		return nil, provider.Request{}, errcode.InvalidArgument.New("unknown chat model")
 	}
 
-	// 2. 独立组装文本请求，Provider 复用已有协议转换和流终止判断。
+	// 2. 组装 Provider 请求：输出上限为 0 时取模型上限，System 非空时作为首条 system 消息，其后依次为各条消息。
 	request := provider.Request{MaxTokens: req.MaxOutputTokens}
 	if request.MaxTokens == 0 {
 		request.MaxTokens = selected.maxTokens

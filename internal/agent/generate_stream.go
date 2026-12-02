@@ -18,7 +18,7 @@ import (
 // generateStream 处理 @agent/llm.generate.stream：调度规则同 generate，每个文本事件经 emit 交付一个增量。
 // emit 失败时取消上游请求，并返回已交付部分与错误。
 func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
-	// 1. 与完整模式共用准入与模型解析，每次调用使用独立请求标识。
+	// 1. 与 generate 共用 prepareGenerate，完成准入、模型选择和请求组装。
 	selected, request, err := a.prepareGenerate(c, req)
 	if err != nil {
 		return llm.Response{}, err
@@ -33,7 +33,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 	defer cancel()
 	var delivered strings.Builder
 	var sequence uint64
-	var deliveryError error // 上游取消错误与交付错误一起保留。
+	var deliveryError error // emit 的失败；Stream 随之返回的取消错误在步骤 4 与它合并。
 	started := time.Now()
 	slog.InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", c.Caller(), "request_id", requestID)
 	// 3. 仅累积已交付增量；回调失败取消上游并保留交付错误。
@@ -51,7 +51,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 		return nil
 	})
 
-	// 4. 仅汇总已确认交付的文本，错误与已有结果一起返回。
+	// 4. 以已交付文本构造响应，合并 Provider 与交付错误；有用量时填入并写入用量表，再记录完成或失败日志。
 	response := llm.Response{Text: delivered.String(), Model: selected.name, StopReason: string(result.StopReason)}
 	if err != nil && deliveryError == nil {
 		err = fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)

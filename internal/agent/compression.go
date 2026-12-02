@@ -45,7 +45,8 @@ type compressionCheckpoint struct {
 }
 
 // compressionContext 持有一轮内的原始历史与模型视图。历史检查点只覆盖 Core 序号，
-// 工具视图只在本轮复用；摘要成功且 reset 代次仍有效时才发布持久检查点。
+// 工具视图只在本轮复用。压缩改变了覆盖范围或历史摘要时（truncate 模式只改覆盖范围），由 publish 在 reset 代次未变、
+// 且没有更晚的同模式检查点时追加持久检查点。
 //
 // build 按以下顺序组装模型请求：固定前缀（system 区）、历史摘要、未被检查点覆盖的历史、
 // 本轮输入（suffix）、工具活动摘要、仍原样保留的工具循环消息。prepare 在副本上估算并压缩，
@@ -136,6 +137,7 @@ func estimateText(text string) int {
 	return (len(text) + estimatedTokenBytes - 1) / estimatedTokenBytes
 }
 
+// estimateMessage 估算单条消息的 token 数：固定开销加正文、图片、工具调用与工具结果的估算。
 func estimateMessage(entry provider.Message) int {
 	total := estimatedMessageTokens + estimateText(entry.Content) + len(entry.Images)*estimatedImageTokens
 	for _, call := range entry.ToolCalls {
@@ -185,7 +187,8 @@ func cloneMessages(messages []provider.Message) []provider.Message {
 	return cloned
 }
 
-// visibleHistory 返回本次请求要重放的历史。非 legacy 时跳过已被检查点覆盖的条目；truncate 模式或 legacy 时
+// visibleHistory 返回本次请求要重放的历史；legacy 表示模型未配置 context_window，此时不看检查点。
+// 非 legacy 时跳过已被检查点覆盖的条目；truncate 模式或 legacy 时
 // 再只保留最后 history_entries 条，非 legacy 下起点后移到 user 条目，保证从完整轮次开始。
 func (s *compressionContext) visibleHistory(legacy bool) []conversationEntry {
 	history := s.history
@@ -211,7 +214,7 @@ func (s *compressionContext) visibleHistory(legacy bool) []conversationEntry {
 	return history
 }
 
-// build 按类型注释中的顺序组装消息并替换 request.Messages，其他字段原样保留；legacy 时不放历史摘要。
+// build 按类型注释中的顺序组装消息并替换 request.Messages，其他字段原样保留；legacy（模型未配置 context_window）时不放历史摘要。
 func (s *compressionContext) build(model *configuredModel, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
 	messages := slices.Clone(prefix)
 	if !legacy && s.summary != "" {
@@ -232,7 +235,8 @@ func (s *compressionContext) build(model *configuredModel, prefix, suffix []prov
 // 调用方累积的工具循环消息；force（/compact）时即使未达阈值也至少压缩一次。成功时更新 s 和 lastRequest，
 // 失败时 s 保持不变；错误都包装 errCompression。
 func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []provider.Message, request provider.Request, force bool) (provider.Request, error) {
-	// 1. 候选视图独立持有工具结果；失败时原始结果和上一份有效视图保持不变。
+	// 1. 在候选副本上并入本轮新的工具循环消息，失败时 s 不变。模型未配置 context_window 时按条数截取历史（force 报错）；
+	// 估算未达阈值且非 force 时直接返回，都不压缩。
 	candidate := *s
 	candidate.working = append(cloneMessages(s.working), cloneMessages(request.Messages[s.workingCount:])...)
 	candidate.workingCount = len(request.Messages)
@@ -258,14 +262,14 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 		*s = candidate
 		return current, nil
 	}
-	// 2. 固定提示和本轮用户输入原样保留，容量压力只处理历史和已完成的工具活动。
+	// 2. system 区、工具定义和本轮输入原样保留，只压缩历史和已完成的工具活动；固定部分已占满输入预算时报错。
 	fixed := request
 	fixed.Messages = append(slices.Clone(prefix), suffix...)
 	fixedTokens := s.agent.estimate(model, fixed)
 	if fixedTokens >= budget {
 		return provider.Request{}, fmt.Errorf("%w: model %s input budget %d is exhausted by system instructions, tools and current input (estimated %d tokens)", errCompression, model.name, budget, fixedTokens)
 	}
-	// 目标为预算的一半；固定部分已超过一半时取固定部分与预算的中点。
+	// 3. 目标为预算的一半，固定部分已超过一半时取固定部分与预算的中点；循环调用 reduce 直到估算不超过目标。
 	target := percentOf(budget, compressionTargetPercent)
 	if fixedTokens >= target {
 		target = fixedTokens + (budget-fixedTokens)/2
@@ -291,7 +295,7 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 		}
 		compressed = true
 	}
-	// 3. 检查点独立追加，不改变正文与图片保存时的条目位置。
+	// 4. 覆盖范围或摘要有变化时追加检查点条目（不改动已有条目的位置），再替换 s 并记录压缩结果。
 	if candidate.covered != s.covered || candidate.summary != s.summary {
 		if err := candidate.publish(); err != nil {
 			return provider.Request{}, fmt.Errorf("%w: %w", errCompression, err)
@@ -315,6 +319,7 @@ func historyTurnEnd(history []conversationEntry, start int) int {
 	return end
 }
 
+// summaryModel 返回生成摘要的模型：配置了 compression_model 时用它，否则用本次实际发出请求的 model。
 func (s *compressionContext) summaryModel(model *configuredModel) *configuredModel {
 	if s.policy.model != nil {
 		return s.policy.model
@@ -332,7 +337,7 @@ func (s *compressionContext) reduce(model *configuredModel, target, needed int, 
 		for end < len(history) && (removed < max(1, needed)+target/summaryBudgetParts || end == 0) {
 			next := historyTurnEnd(history, end)
 			if force && needed <= 0 && next == len(history) {
-				break // 手动处理小上下文时保留最新完整轮次。
+				break // /compact 且估算本未超出 target 时，不移除最后一个完整轮次。
 			}
 			for _, entry := range history[end:next] {
 				removed += estimateMessage(replayImages(entry, s.images, model.imageInput))
@@ -372,7 +377,8 @@ func (s *compressionContext) reduce(model *configuredModel, target, needed int, 
 		s.working = s.working[2:]
 		return true, nil
 	}
-	// 3. 只剩最新一组时，summary 模式摘要单条过大的工具结果，再重新压缩历史摘要。
+	// 3. 只剩最新一组工具活动时（仅 summary 模式）：优先摘要第一条超过 target/summaryBudgetParts 的工具结果；
+	// 没有这样的结果时才重新压缩历史摘要。每次调用只处理其中一处。
 	if s.policy.mode == compressionSummary {
 		for i := range s.working {
 			for j, result := range s.working[i].ToolResults {

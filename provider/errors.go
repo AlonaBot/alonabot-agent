@@ -40,11 +40,13 @@ var (
 // ErrorReport 保存归类后的 Provider 失败结果与脱敏摘要。
 type ErrorReport struct {
 	Category   ErrorCategory
-	StatusCode int
+	StatusCode int // 上游 HTTP 状态码；没有 HTTP 响应（如连接失败）时为 0。
 	Summary    string
 }
 
-// ClassifyError 将 Provider 错误归类为稳定类别，并生成脱敏后的诊断摘要。
+// ClassifyError 将 Provider 错误归类为稳定类别，并生成脱敏后的诊断摘要。先按 HTTP 状态码判断
+// （429 带额度措辞算 quota，400 带上下文超长措辞算 context_length），再看超时、5xx 和连接层错误，
+// 最后按说明文字判断上下文超长和额度。
 func ClassifyError(err error) ErrorReport {
 	if err == nil {
 		return ErrorReport{Category: ErrorUnknown}
@@ -90,7 +92,7 @@ func ClassifyError(err error) ErrorReport {
 	}
 }
 
-// SanitizeErrorSummary 清除常见密钥、鉴权头与完整 URL，并合并空白。
+// SanitizeErrorSummary 把 Bearer 令牌、key=value 形式的密钥和完整 URL 替换为占位符，并把连续空白合并为一个空格。
 func SanitizeErrorSummary(raw string) string {
 	cleaned := strings.TrimSpace(raw)
 	if cleaned == "" {
@@ -129,6 +131,7 @@ func extractSummary(err error, failure *requestFailure) string {
 	return text
 }
 
+// isTimeoutError 报告错误链中是否有 context.DeadlineExceeded 或超时的 net.Error。
 func isTimeoutError(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
@@ -137,7 +140,7 @@ func isTimeoutError(err error) bool {
 	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
-// isNetworkError 判断连接层失败：请求标记为连接错误，或错误链中有 net.OpError、DNS 错误或意外 EOF。
+// isNetworkError 判断连接层失败：请求标记为连接错误，或错误链中有 net.OpError、net.DNSError、io.EOF 或 io.ErrUnexpectedEOF。
 // net.OpError 也可能是超时，调用方须先用 isTimeoutError 排除。
 func isNetworkError(err error, failure *requestFailure) bool {
 	if failure != nil && failure.connection {

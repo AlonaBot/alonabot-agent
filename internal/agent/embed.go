@@ -39,7 +39,8 @@ func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.Embe
 		return llm.EmbedResponse{}, code.New("unknown embedding model")
 	}
 
-	// 2. 单次批量调用；有用量才写入记录并保留实际零值。
+	// 2. 一次调用为全部输入生成向量。Provider 返回用量时，InputTokens 如实填入响应（0 也保留）并写入用量记录；
+	// 没有用量时 InputTokens 为 nil，不写记录。
 	vectors, usage, err := selected.client.Embed(c, req.Inputs)
 	if err != nil {
 		return llm.EmbedResponse{}, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider embedding failed"), err)
