@@ -107,6 +107,9 @@ func registerMemory(p *sdk.Plugin) {
 		Access(service.AccessPrivate).
 		Tool("Update chat notes or the current user's profile with ordered add, patch, or remove operations. patch and remove require old_text matching exactly one entry. The whole group is atomic.", tool.DefaultAllow).
 		Handle(func(c *sdk.ServiceContext, in memoryRequest) (memoryResponse, error) {
+			if !c.Config().Bool("memory_enabled") {
+				return memoryResponse{}, errcode.FailedPrecondition.New("built-in memory is disabled")
+			}
 			if len(in.Operations) == 0 {
 				return memoryResponse{}, errcode.InvalidArgument.New("memory operations must not be empty")
 			}
@@ -205,7 +208,13 @@ func updateMemory(db *gorm.DB, scopes map[string]memoryRecord, operations []memo
 	})
 }
 
-func memoryText(ctx context.Context, db *gorm.DB, c chatIdentity, target string) (string, error) {
+func memoryText(ctx context.Context, db *gorm.DB, c interface {
+	chatIdentity
+	Config() config.Values
+}, target string) (string, error) {
+	if !c.Config().Bool("memory_enabled") {
+		return "", nil
+	}
 	scope, err := memoryScope(c, target)
 	if err != nil {
 		return "", err
@@ -219,6 +228,10 @@ func memoryText(ctx context.Context, db *gorm.DB, c chatIdentity, target string)
 
 // conversationMemory 须持有会话锁，实际空会话才允许写入第一份冻结快照。
 func (a *component) conversationMemory(c *sdk.ContinuationContext, db *gorm.DB, key string) ([]conversationEntry, string, error) {
+	if !c.Config().Bool("memory_enabled") {
+		history, err := readConversation(c, key)
+		return history, "", err
+	}
 	profile, err := memoryText(c, db, c, userTarget)
 	if err != nil {
 		return nil, "", err

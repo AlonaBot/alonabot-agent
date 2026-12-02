@@ -17,46 +17,12 @@ import (
 )
 
 func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
-	// 1. 许可只取 Core 认证的直接调用方，在请求 Provider 前完成准入。
+	// 1. 校验独立生成请求，再向模型发送一次请求。
+	selected, request, err := a.prepareGenerate(c, req)
+	if err != nil {
+		return llm.Response{}, err
+	}
 	caller := c.Caller()
-	allowed := a.config.llmServiceAllowedPlugins
-	if caller == "" || !slices.Contains(allowed, "*") && !slices.Contains(allowed, caller) {
-		return llm.Response{}, errcode.PermissionDenied.New("text generation access denied")
-	}
-	if len(req.Messages) == 0 {
-		return llm.Response{}, errcode.InvalidArgument.New("messages must not be empty")
-	}
-	for _, message := range req.Messages {
-		if message.Role != roleUser && message.Role != roleAssistant {
-			return llm.Response{}, errcode.InvalidArgument.New("message role must be user or assistant")
-		}
-	}
-	if req.MaxOutputTokens < 0 {
-		return llm.Response{}, errcode.InvalidArgument.New("max_output_tokens must be non-negative")
-	}
-	name := req.Model
-	if name == "" {
-		name = c.Config().String("chat_model")
-		if name == "" {
-			return llm.Response{}, errcode.FailedPrecondition.New("no chat model is configured")
-		}
-	}
-	selected := a.config.model(name)
-	if selected == nil || selected.modelType != modelChat {
-		return llm.Response{}, errcode.InvalidArgument.New("unknown chat model")
-	}
-
-	// 2. 独立组装文本请求，Provider 复用已有协议转换和流终止判断。
-	request := provider.Request{MaxTokens: req.MaxOutputTokens}
-	if request.MaxTokens == 0 {
-		request.MaxTokens = selected.maxTokens
-	}
-	if req.System != "" {
-		request.Messages = append(request.Messages, provider.Message{Role: roleSystem, Content: req.System})
-	}
-	for _, message := range req.Messages {
-		request.Messages = append(request.Messages, provider.Message{Role: message.Role, Content: message.Text})
-	}
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
 	var text strings.Builder
 	started := time.Now()
@@ -75,7 +41,7 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Respon
 	}
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent model %s completed in %s", selected.name, time.Since(started).Round(time.Millisecond)), fields...)
 
-	// 3. nil 用量保持缺失，有用量时通过指针保留零值。
+	// 2. nil 用量保持缺失，有用量时通过指针保留零值。
 	response := llm.Response{Text: text.String(), Model: selected.name}
 	if result.Usage != nil {
 		db, err := gormdb.Open(c)
@@ -89,6 +55,57 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (llm.Respon
 		response.OutputTokens = &result.Usage.OutputTokens
 	}
 	return response, nil
+}
+
+func (a *component) allowModelService(c *sdk.ServiceContext) error {
+	caller := c.Caller()
+	allowed := a.config.llmServiceAllowedPlugins
+	if caller == "" || !slices.Contains(allowed, "*") && !slices.Contains(allowed, caller) {
+		return errcode.PermissionDenied.New("text generation access denied")
+	}
+	return nil
+}
+
+func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*configuredModel, provider.Request, error) {
+	// 1. 许可只取 Core 认证的直接调用方，在请求 Provider 前完成准入。
+	if err := a.allowModelService(c); err != nil {
+		return nil, provider.Request{}, err
+	}
+	if len(req.Messages) == 0 {
+		return nil, provider.Request{}, errcode.InvalidArgument.New("messages must not be empty")
+	}
+	for _, message := range req.Messages {
+		if message.Role != roleUser && message.Role != roleAssistant {
+			return nil, provider.Request{}, errcode.InvalidArgument.New("message role must be user or assistant")
+		}
+	}
+	if req.MaxOutputTokens < 0 {
+		return nil, provider.Request{}, errcode.InvalidArgument.New("max_output_tokens must be non-negative")
+	}
+	name := req.Model
+	if name == "" {
+		name = c.Config().String("chat_model")
+		if name == "" {
+			return nil, provider.Request{}, errcode.FailedPrecondition.New("no chat model is configured")
+		}
+	}
+	selected := a.config.model(name)
+	if selected == nil || selected.modelType != modelChat {
+		return nil, provider.Request{}, errcode.InvalidArgument.New("unknown chat model")
+	}
+
+	// 2. 独立组装文本请求，Provider 复用已有协议转换和流终止判断。
+	request := provider.Request{MaxTokens: req.MaxOutputTokens}
+	if request.MaxTokens == 0 {
+		request.MaxTokens = selected.maxTokens
+	}
+	if req.System != "" {
+		request.Messages = append(request.Messages, provider.Message{Role: roleSystem, Content: req.System})
+	}
+	for _, message := range req.Messages {
+		request.Messages = append(request.Messages, provider.Message{Role: message.Role, Content: message.Text})
+	}
+	return selected, request, nil
 }
 
 // providerErrorKind 只按错误类型分类，Provider 的任意说明可能包含请求正文。

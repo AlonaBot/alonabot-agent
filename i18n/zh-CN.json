@@ -331,6 +331,12 @@
     "llm_service_allowed_plugins": {
       "description": "允许生成文本的插件"
     },
+    "embedding_model": {
+      "description": "嵌入模型"
+    },
+    "memory_enabled": {
+      "description": "启用内置记忆"
+    },
     "chat_model": {
       "description": "对话模型"
     },

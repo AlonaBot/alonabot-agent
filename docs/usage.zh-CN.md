@@ -52,9 +52,19 @@ Agent 用固定的 `send_message` 发送富消息，用 `get_message_format` 查
 
 `agent/shell` 向交互会话中的管理员开放，在 Core 主机的 Agent 数据目录中执行 shell 命令：Unix 使用 `sh -c`，Windows 使用 `cmd /C`，以 JSON 返回完整 stdout、stderr 和退出码，并随调用上下文取消或到期。在 WebUI 工具设置中可选择 allow、confirm 或 deny 策略。
 
-`mcp_servers` 支持 `stdio` 和 `streamable-http`。前者配置 command、args 和 secret env；后者配置 URL 和 secret headers。只配置可信服务并按实际权限开放工具。`skills_dir` 留空关闭 skills，相对路径基于插件工作目录，编辑文件后使用 Reload skills。`llm_service_allowed_plugins` 指定可调用文本生成服务的插件，默认 `["*"]`。
+`mcp_servers` 支持 `stdio` 和 `streamable-http`。前者配置 command、args 和 secret env；后者配置 URL 和 secret headers。只配置可信服务并按实际权限开放工具。`skills_dir` 留空关闭 skills，相对路径基于插件工作目录，编辑文件后使用 Reload skills。`llm_service_allowed_plugins` 指定可调用模型服务的插件，默认 `["*"]`。
 
 管理页面提供人设、记忆、会话及用量等入口。Provider 公共包位于 `provider/`，业务实现位于 `internal/agent/`；开发入口见[开发指南](development.zh-CN.md)。
+
+## 插件模型服务与内置记忆
+
+插件可通过 SDK 调用 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。三个服务均支持可重入调用，准入共用 `llm_service_allowed_plugins`，支持 `*`。每次调用只发送一次 Provider 请求。
+
+生成请求的 `Model` 留空使用 `chat_model`。流式回调收到同一 `RequestID` 和从 0 递增的 `Sequence`；成功结果的 `Text` 为已交付增量的拼接。回调返回错误时取消请求，并返回已交付文本与错误。
+
+在全局配置中选择类型为 `embedding` 的 `embedding_model`，然后用 `llm.Embed(ctx, llm.EmbedRequest{Inputs: []string{"第一条", "第二条"}})` 批量生成向量。响应的 `Vectors` 与输入同序，`Model` 为实际模型配置名，`InputTokens` 在 Provider 提供用量时返回。请求可显式指定 `Model`；留空且未配置时返回 `FailedPrecondition`。`embedding_model` 仅支持全局配置，换模型后由调用插件重建向量索引。
+
+`memory_enabled` 默认为 true，可按 Profile 覆盖。设为 false 时，本轮工具目录隐藏 memory，直接调用其服务返回 `FailedPrecondition`（`built-in memory is disabled`）；对话和 `/compact` 跳过用户档案及已有记忆快照，也停止新快照写入。已有数据保留，重新开启后继续使用。
 
 ## 运行日志
 
