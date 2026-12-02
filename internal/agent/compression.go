@@ -51,7 +51,7 @@ type compressionContext struct {
 	generation     uint64
 	policy         compressionPolicy
 	history        []conversationEntry
-	snapshot       *conversationEntry
+	snapshot       *conversationEntry // 历史首条冻结的记忆快照；由调用方作为 memory 段放入 system 区，不随历史发送。nil 表示没有快照。
 	images         map[uint64]conversationImage
 	covered        uint64
 	summary        string

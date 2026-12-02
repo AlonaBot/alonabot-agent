@@ -32,6 +32,8 @@ func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 	return err
 }
 
+// runScheduled 以任务会话执行一次定时 Agent 任务并调度 AI 钩子；钩子快照建立后恰好触发一次 AfterRun。
+// 定时任务没有历史键，system 区只含人格、skills 段与插件注入，不读取记忆与档案。
 func (a *component) runScheduled(c *sdk.TaskContext, session string, task scheduledPrompt) (turnError error) {
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
 	h, err := a.newHookRun(c, hook.Meta{Session: task.Target.session(), Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)

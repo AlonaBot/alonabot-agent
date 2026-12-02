@@ -54,8 +54,8 @@ type configuration struct {
 	mcpServers               []mcpServer
 	skillsDir                string
 	llmServiceAllowedPlugins []string
-	hookAllowedPlugins       []string
-	embeddingModel           string // 全局模型配置名，保持各 Profile 使用同一向量空间。
+	hookAllowedPlugins       []string // 可调度 AI 钩子的插件 ID，"*" 表示全部；为空时不发现、不调度。
+	embeddingModel           string   // 全局模型配置名，保持各 Profile 使用同一向量空间。
 	maxAttempts              int64
 	fallbackChatModels       []string
 	imageCaptionPrompt       string
@@ -128,6 +128,7 @@ func Register(p *sdk.Plugin) {
 	a.registerPages(p)
 }
 
+// readConfiguration 解析全局配置；提供商、模型引用或 timezone 非法时返回错误。
 func readConfiguration(values config.Values) (configuration, error) {
 	// 1. 提供商只保存连接与密钥，模型引用同一份配置。
 	result := configuration{historyEntries: int(values.Int("history_entries"))}

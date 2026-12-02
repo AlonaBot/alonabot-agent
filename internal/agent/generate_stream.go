@@ -15,6 +15,8 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
+// generateStream 处理 @agent/llm.generate.stream：调度规则同 generate，每个文本事件经 emit 交付一个增量。
+// emit 失败时取消上游请求，并返回已交付部分与错误。
 func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
 	// 1. 与完整模式共用准入与模型解析，每次调用使用独立请求标识。
 	selected, request, err := a.prepareGenerate(c, req)
@@ -74,7 +76,7 @@ func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit 
 	} else {
 		slog.InfoContext(c, fmt.Sprintf("Agent model %s completed", selected.name), fields...)
 	}
-	// 观察者在最终错误及用量确定后执行，覆盖成功与部分交付失败。
+	// 5. 观察者在最终错误及用量确定后执行，覆盖成功与部分交付失败。
 	h.onResponse(c, response, err)
 	return response, err
 }

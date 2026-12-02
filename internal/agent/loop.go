@@ -106,7 +106,6 @@ func runToolLoop(ctx context.Context, logger *slog.Logger, db *gorm.DB, request 
 
 // runToolResult 将工具返回的完整文本编码为观察步骤，保留调用参数和原始文本。
 func runToolResult(call provider.ToolCall, content string) *agentapi.ToolResult {
-	raw, _ := json.Marshal(content)
-	result := &agentapi.ToolResult{Call: agentapi.ToolCall{Name: call.Name, CallID: call.ID, Arguments: call.Arguments}, Raw: raw, Text: content}
-	return result
+	raw, _ := json.Marshal(content) // 字符串编码不会失败。
+	return &agentapi.ToolResult{Call: agentapi.ToolCall{Name: call.Name, CallID: call.ID, Arguments: call.Arguments}, Raw: raw, Text: content}
 }

@@ -64,6 +64,8 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 	})
 }
 
+// converse 在延续调用内完成一个对话轮次：读取历史、调度 AI 钩子、流式投递并按代次追加历史。
+// 钩子快照建立后，任何退出路径都恰好触发一次 AfterRun；本轮失败时先回复用户，再返回原始错误。
 func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool) (turnError error) {
 	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
 	selected := a.config.model(c.Config().String("chat_model"))
@@ -179,7 +181,6 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	var attemptUsedCaption bool
 	prepare := func(model *configuredModel, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
-
 		current := provider.Message{Role: roleUser, Content: plainText}
 		attemptUsedCaption = !model.imageInput && captionModel != nil && len(imagesToSave) > 0
 		switch {
@@ -257,6 +258,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	// 6. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
 	user := conversationEntry{Role: roleUser, Content: plainText, ImagePaths: input.imagePaths}
 	if usedCaption {
+		user.Content = *captioned
 		imagesToSave = nil
 		user.ImagePaths = nil
 	}

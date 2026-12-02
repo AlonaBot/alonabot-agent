@@ -14,6 +14,7 @@ func compressionFailure(c *sdk.ContinuationContext, err error) error {
 	return errors.Join(err, c.Reply(formatErrorSummary(c, "agent.compression_error", err)))
 }
 
+// compact 处理 /compact：按正常请求的 system 区组装方式手动压缩当前会话，生成期间释放会话锁。
 func (a *component) compact(c *sdk.CommandContext, focus string) error {
 	c.StopPropagation()
 	return c.Continue(func(c *sdk.ContinuationContext) error {

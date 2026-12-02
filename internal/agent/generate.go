@@ -16,6 +16,8 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
+// generate 处理 @agent/llm.generate：准入校验后只调度 BeforeRequest 与 OnResponse，向所选模型发送一次请求。
+// 失败时与错误一起返回已生成的部分文本和实际模型，供 OnResponse 观察。
 func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response llm.Response, generationError error) {
 	// 1. 校验独立生成的准入、模型与消息。
 	selected, request, err := a.prepareGenerate(c, req)
