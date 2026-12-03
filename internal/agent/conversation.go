@@ -128,13 +128,15 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 
 	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, images)
 	if err != nil {
+		reported = err
 		return compressionFailure(c, err)
 	}
 
 	input, err := readConversationInput(c, chain)
 	if err != nil {
 		c.Logger().ErrorContext(c, "message content read failed", "error", err)
-		return errors.Join(err, c.Reply(formatErrorSummary(c, "agent.input_error", err)))
+		reported = err
+		return c.Reply(formatErrorSummary(c, "agent.input_error", err))
 	}
 	incoming := input.images
 	imagesToSave := incoming
@@ -321,6 +323,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			return errors.Join(providerError, c.Reply(formatServiceError(c, "agent.hook_error", providerError)))
 		}
 		if errors.Is(providerError, errCompression) {
+			reported = providerError
 			return compressionFailure(c, providerError)
 		}
 		if errors.Is(providerError, errModelUsage) {
@@ -328,7 +331,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		}
 
 		c.Logger().ErrorContext(c, "provider conversation failed", "error", providerError)
-		return errors.Join(providerError, c.Reply(formatProviderError(c, providerError)))
+		reported = providerError
+		return c.Reply(formatProviderError(c, providerError))
 	}
 	return nil
 }

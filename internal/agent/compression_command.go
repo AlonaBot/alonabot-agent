@@ -1,18 +1,17 @@
 package agent
 
 import (
-	"errors"
-
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
-// compressionFailure 记录压缩失败并回复友好提示，返回原错误与回复错误的合并。
+// compressionFailure 记录压缩失败并回复友好提示，只返回回复结果。
+// 失败在这里记录一次，原错误不交给 Core，避免同一失败被记录两次。
 func compressionFailure(c *sdk.ContinuationContext, err error) error {
 	c.Logger().ErrorContext(c, "Agent could not process conversation context", "error", err)
-	return errors.Join(err, c.Reply(formatErrorSummary(c, "agent.compression_error", err)))
+	return c.Reply(formatErrorSummary(c, "agent.compression_error", err))
 }
 
 // compact 处理 /compact：按正常请求的 system 区组装方式强制压缩当前会话。会话锁只在读取设置、历史和图片时持有，
