@@ -55,6 +55,7 @@ func TestAgentHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	// 2. 测试入口登记钩子，夹具普通源码携带所需 Schema。
 	var outcomes []hook.RunOutcome
 	var personas []string
@@ -96,6 +97,7 @@ func TestAgentHooks(t *testing.T) {
 			}
 		}
 	}
+
 	// 3. 注入只进入当前 system；长期历史和投递回执保留原始事实。
 	mu.Lock()
 	defer mu.Unlock()

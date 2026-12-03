@@ -21,6 +21,8 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 ## 验证改动
 
+仓库根的 [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) 在提交时对暂存的 Go 文件运行 `gofmt -w` 与 Core 的[注释检查](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go)（`-fix` 自动补正 step 注释的空行，并报告编号与文档注释写法的问题），再运行 `golangci-lint run`。安装 [pre-commit](https://pre-commit.com/) 与 golangci-lint 后在仓库根执行一次 `pre-commit install`；钩子修改了文件时提交会中止，检查改动后重新暂存并提交。CI 运行同样的检查。
+
 按影响选择检查。Go、依赖和 CI 门禁变更触发以下 Go 检查；组件资源和检查工作流变更也触发 `alonabot check .`。
 
 ```fish
@@ -48,4 +50,4 @@ WebUI 读取管理页面 HTML 后注入自己选择的公共脚本与样式，�
 - `plugin.yaml`: 组件身份与打包声明
 - `provider/`、`mcptest/`：Provider 协议与 MCP 模拟端
 
-[Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/development.zh-CN.md) · [组件开发文档](https://alonabot.github.io/docs/tutorial/project)
+[Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/zh-CN/development/README.md) · [组件开发文档](https://alonabot.github.io/docs/tutorial/project)

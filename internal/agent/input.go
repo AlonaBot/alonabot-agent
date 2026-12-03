@@ -179,6 +179,7 @@ func (input *conversationInput) readReference(c *sdk.ContinuationContext, refere
 	defer delete(input.references, key)
 	fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", path, reference.Ref)
 	defer fmt.Fprintf(&input.text, "\n[/reference %s]\n", path)
+
 	// 2. 优先使用当前事件的快照；查询同时返回节点与错误时，先读取有效节点。
 	var items []message.ForwardItem
 	if reference.Snapshot != nil {
