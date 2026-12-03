@@ -24,25 +24,31 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 	if err != nil {
 		return llm.Response{}, err
 	}
+
 	// 2. 请求钩子只应用一次；defer 观察后续生成或用量记录的最终结果。
 	h, selected, request, err := a.generateHooks(c, selected, request)
 	if err != nil {
 		return llm.Response{}, err
 	}
 	defer func() { h.onResponse(c, response, generationError) }()
+
 	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
 	caller := c.Caller()
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
+
 	var text strings.Builder
 	started := time.Now()
+
 	result, err := selected.client.Stream(c, request, func(event provider.Event) error {
 		text.WriteString(event.Text)
 		return nil
 	})
+
 	fields := []any{"caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model, "duration_ms", time.Since(started).Milliseconds()}
 	if result.Usage != nil {
 		fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
 	}
+
 	response = responseFrom(selected.name, text.String(), result)
 	if err != nil {
 		kind := providerErrorKind(err)
@@ -51,8 +57,9 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 	}
 	c.Logger().InfoContext(c, fmt.Sprintf("Agent model %s completed in %s", selected.name, time.Since(started).Round(time.Millisecond)), fields...)
 
-	// 4. nil 用量保持缺失，有用量时通过指针保留零值。
+	// 4. 有用量时先写入用量表（失败返回 errModelUsage，响应仍带已生成文本），再填入 Input/OutputTokens（0 也保留）；无用量时保持 nil。
 	response = llm.Response{Text: text.String(), Model: selected.name, StopReason: string(result.StopReason)}
+
 	if result.Usage != nil {
 		db, err := gormdb.Open(c)
 		if err != nil {
@@ -64,9 +71,12 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 		response.InputTokens = &result.Usage.InputTokens
 		response.OutputTokens = &result.Usage.OutputTokens
 	}
+
 	return response, nil
 }
 
+// allowModelService 只放行列在 llm_service_allowed_plugins 中的直接调用方，"*" 放行所有插件；
+// 调用方为空时总是拒绝，错误为 PermissionDenied。
 func (a *component) allowModelService(c *sdk.ServiceContext) error {
 	caller := c.Caller()
 	allowed := a.config.llmServiceAllowedPlugins
@@ -76,8 +86,10 @@ func (a *component) allowModelService(c *sdk.ServiceContext) error {
 	return nil
 }
 
+// prepareGenerate 校验独立生成请求并选定模型，返回可直接发送的 Provider 请求。未指定模型时使用 Profile 的
+// chat_model，MaxOutputTokens 为 0 时使用模型的 maxTokens；错误都带 errcode，可直接返回给调用方。
 func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*configuredModel, provider.Request, error) {
-	// 1. 许可只取 Core 认证的直接调用方，在请求 Provider 前完成准入。
+	// 1. 按 Core 认证的直接调用方做准入，校验消息、角色与输出上限，并解析模型。
 	if err := a.allowModelService(c); err != nil {
 		return nil, provider.Request{}, err
 	}
@@ -92,6 +104,7 @@ func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*co
 	if req.MaxOutputTokens < 0 {
 		return nil, provider.Request{}, errcode.InvalidArgument.New("max_output_tokens must be non-negative")
 	}
+
 	name := req.Model
 	if name == "" {
 		name = c.Config().String("chat_model")
@@ -104,7 +117,7 @@ func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*co
 		return nil, provider.Request{}, errcode.InvalidArgument.New("unknown chat model")
 	}
 
-	// 2. 独立组装文本请求，Provider 复用已有协议转换和流终止判断。
+	// 2. 组装 Provider 请求：输出上限为 0 时取模型上限，System 非空时作为首条 system 消息，其后依次为各条消息。
 	request := provider.Request{MaxTokens: req.MaxOutputTokens}
 	if request.MaxTokens == 0 {
 		request.MaxTokens = selected.maxTokens
@@ -115,6 +128,7 @@ func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*co
 	for _, message := range req.Messages {
 		request.Messages = append(request.Messages, provider.Message{Role: string(message.Role), Content: message.Text})
 	}
+
 	return selected, request, nil
 }
 

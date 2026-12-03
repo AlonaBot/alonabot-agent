@@ -26,6 +26,8 @@ const (
 	roleSystem    = "system"
 )
 
+// conversationEntry 记录 Core 会话中保存的一条历史。Kind 为空表示普通正文，其余取值为压缩检查点
+// （compressionEntry）、记忆快照（memorySnapshot）和富消息（rich）；Images 是该条目引用的会话图片编号。
 type conversationEntry struct {
 	Role        string                 `json:"role"`
 	Kind        string                 `json:"kind,omitempty"`
@@ -37,6 +39,7 @@ type conversationEntry struct {
 	seq         uint64                 // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
 }
 
+// registerConversation 登记三个对话入口：选项按钮、/ask 命令和触发词或唤醒词消息，都转入 converse。
 func (a *component) registerConversation(p *sdk.Plugin) {
 	button.On(p, agentChoice).Permission(sdk.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
 		return a.converse(c, message.Chain{message.Text(label)}, true)
@@ -82,7 +85,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 
 	// 2. 固定整轮钩子快照，所有退出路径都由同一 defer 通知 AfterRun。
-	var reported error // 已在本层记录日志并回复用户的失败；只交给 AfterRun，不再返回给 Core。
+	var reported error // 已在本层记录日志并回复用户的失败；只交给 AfterRun，不返回给 Core。
 	h, err := a.newHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: conversationKey(c), Persona: c.Config().String("default_persona")}, nil, false)
 	if h != nil {
 		defer func() { h.afterRun(c, errors.Join(reported, turnError)) }()
@@ -90,12 +93,15 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if err != nil {
 		return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
 	}
-	// 3. 在延续调用内读取当前选择与最近的历史，按原序组装请求。
+
+	// 3. 持会话锁读取设置、历史、用户档案和图片后立即解锁，建立压缩上下文；再读取本轮输入，
+	// 准备人格、技能、记忆和档案段落及发言人。
 	db, err := gormdb.Open(c)
 	if err != nil {
 		reported = err
 		return memoryError(c, err)
 	}
+
 	session := conversationKey(c)
 	lock := a.sessionLock(session)
 	// 等 reset 的代次递增和历史清空一起完成，再取得新轮次的代次。
@@ -105,6 +111,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		lock.Unlock()
 		return err
 	}
+
 	// 快照初始化与 reset 共用会话锁；生成期间释放，由代次保护最终追加。
 	history, profile, err := a.conversationMemory(c, db, session)
 	if err != nil {
@@ -112,15 +119,18 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		reported = err
 		return memoryError(c, err)
 	}
+
 	images, err := storedImages(c, db, session, settings.ImageCount)
 	lock.Unlock()
 	if err != nil {
 		return err
 	}
+
 	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, images)
 	if err != nil {
 		return compressionFailure(c, err)
 	}
+
 	input, err := readConversationInput(c, chain)
 	if err != nil {
 		c.Logger().ErrorContext(c, "message content read failed", "error", err)
@@ -133,26 +143,34 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	for index := range attached {
 		attached[index] = true
 	}
+
 	prompt, err := a.personaPrompt(c, c.Config().String("default_persona"))
 	if err != nil {
 		return err
 	}
+
 	skills, _ := a.skillSnapshotFor(c)
 	skillText := ""
 	if len(skills) > 0 {
 		skillText = skillPrompt(skills, c.T("agent.skills.header"))
 	}
+
 	memory := ""
 	if compression.snapshot != nil {
 		memory = compression.snapshot.Content
 	}
+
 	base := func() ([]hook.Injection, error) { return agentInjections(c.Config(), skillText, &memory, profile) }
+
 	speaker := ""
 	if c.Event().Actor != nil {
 		speaker = c.Event().Actor.ExternalUserID
 	}
-	// 4. 原始输入供观察者复用；请求 Patch 只改变发给模型的视图。
+
+	// 4. 记录本轮原始输入供钩子读取，执行 BeforeRun 并取 Patch 后的模型、人格与消息；Patch 只改变发给模型的内容，
+	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
 	h.inputs = []hook.TurnInput{{Text: plainText, Speaker: speaker, Message: triggerMessage(c.Event())}}
+
 	// 后登记的 defer 先核对代次，再让外层 AfterRun 读取最终取消与写入结果。
 	defer func() {
 		lock.Lock()
@@ -165,22 +183,26 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			turnError = errors.Join(errConversationReset, turnError)
 		}
 	}()
+
 	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.name, MaxOutputTokens: selected.maxTokens}}
 	if err := h.beforeRun(c, &runRequest); err != nil {
 		return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
 	}
+
 	selected = a.config.model(runRequest.Input.Model)
 	prompt = runRequest.Input.System
 	var turnMessages []provider.Message
 	for _, m := range runRequest.Input.Messages {
 		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
+
 	var prefix []provider.Message
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.config.model(captionName)
 	if captionName != "" && (captionModel == nil || captionModel.modelType != modelChat || !captionModel.imageInput) {
 		return fmt.Errorf("$.image_caption_model: must name a configured chat model with image_input enabled")
 	}
+
 	var captioned *string
 	var attemptUsedCaption bool
 	prepare := func(model *configuredModel, request provider.Request, system string) (provider.Request, error) {
@@ -192,7 +214,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			current.Images = imagesToSave
 			current.Content = imageLegend(plainText, input.imagePaths, attached)
 		case attemptUsedCaption:
-			// 转述每轮只发一次；带图片的回退模型仍读取原图。
+			// 图片转述每轮只请求一次并缓存；支持图片输入的模型（包括回退模型）仍直接读取原图。
 			if captioned == nil {
 				captioned = new(a.captionImages(c, db, captionModel, plainText, incoming, input.imagePaths))
 			}
@@ -209,6 +231,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return compression.prepare(model, prefix, suffix, request, false)
 	}
 
+	// 5. 建立本轮工具目录与消息轮次，绑定发送工具，并按 RunPatch 收窄工具。
 	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
 	if err != nil {
 		if c.Err() != nil {
@@ -218,26 +241,29 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		reported = err
 		return c.Reply(formatServiceError(c, "agent.tools_error", err))
 	}
+
 	round, err := newMessageRound(c, currentTaskTarget(c.Session(), c.Instance()), c, input.attachments)
 	if err != nil {
 		return err
 	}
+
 	round.addTools(&catalog)
 	h.bindSend(&catalog, round)
+
 	if runRequest.Tools != nil {
 		if err := filterRunTools(&catalog, runRequest.Tools.Names); err != nil {
 			return errors.Join(err, c.Reply(formatServiceError(c, "agent.hook_error", err)))
 		}
 	}
 
-	// 5. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
+	// 6. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
 	var usedCaption bool
 	retry := h.hookStream(c, c.Logger(), selected, prompt, base, func(request provider.Request) []provider.Message {
 		var messages []provider.Message
 		for _, entry := range compression.history {
 			messages = append(messages, replayImages(entry, images, false))
 		}
-		// 钩子读取图片占位文本，实际图片在每个模型尝试中附带。
+		// 钩子看到的是图片占位文本；消息未被钩子替换时，各模型尝试再经 prepare 附原图或转述。
 		viewTurn := cloneMessages(turnMessages)
 		if !h.runRequestPatched {
 			viewTurn[0].Content = imageLegend(prependImages(plainText, len(incoming)), input.imagePaths, make([]bool, len(incoming)))
@@ -245,6 +271,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		messages = append(messages, viewTurn...)
 		return append(messages, request.Messages...)
 	}, prepare, compression)
+
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
@@ -255,12 +282,13 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		}
 		return model, result, err
 	}
+
 	providerError := round.streamConversation(func(emit func(conversationDelta) error) error {
 		return runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit, h)
 	}, h)
 	toolLimitReached := errors.Is(providerError, errToolLimit)
 
-	// 6. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
+	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
 	user := conversationEntry{Role: roleUser, Content: plainText, ImagePaths: input.imagePaths}
 	if usedCaption {
 		user.Content = *captioned
@@ -270,6 +298,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	if c.ChatType() == message.ChatGroup && c.Event().Actor != nil {
 		user.Speaker = c.Event().Actor.ExternalUserID
 	}
+
 	if len(round.history) > 0 {
 		lock.Lock()
 		h.historyWritten, err = a.appendImages(c, db, settings.ResetGeneration, user, round.history, imagesToSave)
@@ -278,6 +307,8 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			return errors.Join(providerError, err)
 		}
 	}
+
+	// 8. 按失败类型回复用户：工具上限、钩子失败、压缩失败和用量记录失败各自处理，其余记录日志并回复 Provider 错误。
 	if toolLimitReached {
 		return c.Reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolStepLimit)))
 	}
@@ -295,13 +326,14 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		if errors.Is(providerError, errModelUsage) {
 			return providerError
 		}
+
 		c.Logger().ErrorContext(c, "provider conversation failed", "error", providerError)
 		return errors.Join(providerError, c.Reply(formatProviderError(c, providerError)))
 	}
 	return nil
 }
 
-// readConversation 保留原始顺序和检查点，模型可见的历史由压缩上下文选择。
+// readConversation 分页读取会话的全部条目并按原序返回，每条记下 Core 序号；不做截取，哪些条目对模型可见由压缩上下文决定。
 func readConversation(ctx context.Context, key string) ([]conversationEntry, error) {
 	var recent []conversationEntry
 	var from uint64

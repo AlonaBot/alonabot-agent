@@ -24,6 +24,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 		})
 	})
 	defer stop() // 提前返回时让暂停的 yield 返回 false，结束迭代。
+
 	// 2. 每段非空正文独占一次 Stream，富消息后的正文另起消息。
 	for {
 		first, ok := next()
@@ -33,6 +34,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 		if first.text == "" {
 			continue
 		}
+
 		var text strings.Builder
 		pending := first.text
 		results, err := r.conversation.Stream(func(context.Context) (string, error) {
@@ -60,6 +62,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 				}
 			}
 		})
+
 		// 3. 无论投递是否完整，都先将本段回执交给 AfterRun；没有结果的失败也记录一条回执。
 		var receipts []messageReceipt
 		for _, result := range results {
@@ -69,6 +72,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 			receipts = append(receipts, sendReceipt(nil, err))
 		}
 		h.delivery(text.String(), receipts)
+
 		// 4. 追加正文历史；投递不完整时附上回执和错误。
 		complete := err == nil
 		for _, result := range results {
@@ -94,6 +98,7 @@ func (r *messageRound) streamConversation(run func(func(conversationDelta) error
 	}
 }
 
+// textLimit 返回目标会话 text 格式声明的文本限额；未声明时返回 nil。
 func (r *messageRound) textLimit() *message.TextLimit {
 	for _, format := range r.description.Formats {
 		if format.Name == "text" {

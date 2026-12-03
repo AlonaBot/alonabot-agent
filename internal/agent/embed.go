@@ -10,6 +10,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 )
 
+// embed 处理 @agent/llm.embed：准入校验后用指定或全局默认的 embedding 模型批量生成向量。显式指定的模型无效时返回
+// InvalidArgument，默认模型未配置或无效时返回 FailedPrecondition；用量记录失败时与已生成的响应一起返回错误。
 func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.EmbedResponse, error) {
 	// 1. 在 Provider 请求前完成调用方、输入与模型来源校验。
 	if err := a.allowModelService(c); err != nil {
@@ -23,6 +25,7 @@ func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.Embe
 			return llm.EmbedResponse{}, errcode.InvalidArgument.New("input text must not be empty")
 		}
 	}
+
 	name := req.Model
 	code := errcode.InvalidArgument
 	if name == "" {
@@ -37,12 +40,15 @@ func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.Embe
 		return llm.EmbedResponse{}, code.New("unknown embedding model")
 	}
 
-	// 2. 单次批量调用；有用量才写入记录并保留实际零值。
+	// 2. 一次调用为全部输入生成向量。Provider 返回用量时，InputTokens 如实填入响应（0 也保留）并写入用量记录；
+	// 没有用量时 InputTokens 为 nil，不写记录。
 	vectors, usage, err := selected.client.Embed(c, req.Inputs)
 	if err != nil {
 		return llm.EmbedResponse{}, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider embedding failed"), err)
 	}
+
 	response := llm.EmbedResponse{Vectors: vectors, Model: selected.name}
+
 	if usage != nil {
 		response.InputTokens = &usage.InputTokens
 		db, err := gormdb.Open(c)
@@ -53,5 +59,6 @@ func (a *component) embed(c *sdk.ServiceContext, req llm.EmbedRequest) (llm.Embe
 			return response, fmt.Errorf("%w: %w", errModelUsage, err)
 		}
 	}
+
 	return response, nil
 }

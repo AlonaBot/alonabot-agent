@@ -21,17 +21,21 @@ type modelAttempt struct {
 	report   provider.ErrorReport
 }
 
-// attemptFailure 保留回退链中每个模型的失败记录与是否已中途交付正文。
+// attemptFailure 保留回退链中每个模型的失败记录。
 type attemptFailure struct {
 	attempts    []modelAttempt
-	interrupted bool
-	cause       error
+	interrupted bool  // 失败前已向外层交付过文本或工具调用，不能再重试或回退。
+	cause       error // 最后一次失败的原始错误。
 }
 
+// Error 只返回最后一次失败的原因；回退链记录由 formatProviderError 展示。
 func (e *attemptFailure) Error() string { return e.cause.Error() }
+
+// Unwrap 返回最后一次失败的原始错误。
 func (e *attemptFailure) Unwrap() error { return e.cause }
 
-// retryStream 为工具循环的每次请求重新尝试模型链；工具结果由循环持有。
+// retryStream 返回的 stream 在每次调用时依次尝试 selected 与去重后的回退模型。可重试错误在同一模型内最多尝试
+// maxAttempts 次，每次重试或换模型前等待 providerRetryInterval；已向外层交付内容或错误不可重试时立即返回，不再回退。
 func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, selected *configuredModel, prepare func(*configuredModel, provider.Request) (provider.Request, error)) conversationStream {
 	// 1. 固定去重后的回退链，沿用调用方携带 trace 的 logger。
 	models := []*configuredModel{selected}
@@ -42,15 +46,18 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 			seen[name] = true
 		}
 	}
+
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		// 2. 每次尝试只按实际模型准备容量与图片，钩子 Patch 已在外层完成。
 		var lastError error
 		var lastModel string
 		var lastResult provider.Result
 		var tried []modelAttempt
+
 		for _, model := range models {
 			var modelError error
 			var attempts int64
+
 			for attempt := int64(1); ; attempt++ {
 				if lastError != nil {
 					timer := time.NewTimer(providerRetryInterval)
@@ -61,6 +68,7 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					case <-timer.C:
 					}
 				}
+
 				if err := ctx.Err(); err != nil {
 					return "", provider.Result{}, err
 				}
@@ -76,6 +84,7 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 				if err := ctx.Err(); err != nil {
 					return "", provider.Result{}, err
 				}
+
 				started := time.Now()
 				attempts = attempt
 				logger.InfoContext(ctx, fmt.Sprintf("Agent is requesting model %s (attempt %d)", model.name, attempt), "model", model.name, "attempt", attempt)
@@ -87,7 +96,9 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					delivered = delivered || event.Text != "" || event.ToolCall != nil
 					return emit(event)
 				})
-				// 3. 保留最终尝试的模型与部分用量，外层观察者只接收这一次结果。
+
+				// 3. 保留最终尝试的模型与部分用量，外层观察者只接收这一次结果。失败时，已交付内容或不可重试的错误
+				// 立即返回；否则在达到 maxAttempts 前重试，用尽后换下一个模型。
 				lastModel, lastResult = model.name, result
 				if err == nil {
 					fields := []any{"model", model.name, "duration_ms", time.Since(started).Milliseconds()}
@@ -111,10 +122,12 @@ func (s *configuration) retryStream(ctx context.Context, logger *slog.Logger, se
 					break
 				}
 			}
+
 			if modelError != nil {
 				tried = append(tried, modelAttempt{model: model.name, attempts: attempts, report: provider.ClassifyError(modelError)})
 			}
 		}
+
 		return lastModel, lastResult, &attemptFailure{attempts: tried, cause: lastError}
 	}
 }

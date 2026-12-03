@@ -19,6 +19,8 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
+// scheduled 处理定时 Agent 任务：以 task/<TaskKey> 为会话键执行 runScheduled，PermissionDenied 记 Warn，
+// 其他失败记 Error，错误原样返回。
 func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 	key := c.Event().Payload.(*message.ScheduledPayload).TaskKey
 	err := a.runScheduled(c, "task/"+key, task)
@@ -33,7 +35,7 @@ func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 }
 
 // runScheduled 以任务会话执行一次定时 Agent 任务并调度 AI 钩子；钩子快照建立后恰好触发一次 AfterRun。
-// 定时任务没有历史键，system 区只含人格、skills 段与插件注入，不读取记忆与档案。
+// 定时任务没有历史键，system 区只含人格、skills 段、时间段（datetime_prompt 开启时）与插件注入，不读取记忆与档案。
 func (a *component) runScheduled(c *sdk.TaskContext, session string, task scheduledPrompt) (turnError error) {
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
 	h, err := a.newHookRun(c, hook.Meta{Session: task.Target.session(), Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
@@ -43,15 +45,18 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err != nil {
 		return err
 	}
-	// 2. 使用调度调用的配置视图，历史仅使用独立的任务会话；不读取记忆服务。
+
+	// 2. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return err
 	}
+
 	selected := a.config.model(c.Config().String("chat_model"))
 	if selected == nil || selected.modelType != modelChat {
 		return fmt.Errorf("scheduled task has no configured chat model")
 	}
+
 	lock := a.sessionLock(session)
 	lock.Lock()
 	settings, err := a.settings(c, session, db)
@@ -63,53 +68,65 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if err != nil {
 		return err
 	}
+
 	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, nil)
 	if err != nil {
 		return err
 	}
+
 	prompt, err := a.personaPrompt(c, c.Config().String("default_persona"))
 	if err != nil {
 		return err
 	}
+
 	skills, _ := a.skillSnapshotFor(c)
 	skillText := ""
 	if len(skills) > 0 {
 		skillText = skillPrompt(skills, c.T("agent.skills.header"))
 	}
 
-	// 3. 应用初始请求 Patch，并在查询发送能力后收窄本轮工具目录。
+	// 3. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
 	req := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.name, MaxOutputTokens: selected.maxTokens}}
 	if err := h.beforeRun(c, &req); err != nil {
 		return err
 	}
+
 	selected = a.config.model(req.Input.Model)
 	prompt = req.Input.System
+
 	var prefix []provider.Message
 	var suffix []provider.Message
 	for _, m := range req.Input.Messages {
 		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
+
 	catalog, err := a.listTools(c, c.Logger(), taskActor{Target: currentTaskTarget("", "")}, skills)
 	if err != nil {
 		return err
 	}
+
 	round, err := newMessageRound(c, task.Target, nil, nil)
 	if err != nil {
 		return err
 	}
+
 	round.addTools(&catalog)
 	h.bindSend(&catalog, round)
+
 	if req.Tools != nil {
 		if err := filterRunTools(&catalog, req.Tools.Names); err != nil {
 			return err
 		}
 	}
-	// 4. 在富消息前和本轮结束时刷新正文，按本轮查询的限额分块并保留回执。
+
+	// 4. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
+	// 按目标会话的文本限额分块发送并记录回执；其他错误时不发送未发出的正文。
 	var assistant strings.Builder
 	flush := func() error {
 		if assistant.Len() == 0 {
 			return nil
 		}
+
 		var limit uint64
 		var unit message.TextUnit
 		if declared := round.textLimit(); declared != nil {
@@ -119,8 +136,10 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		if err != nil {
 			return err
 		}
+
 		for _, chunk := range chunks {
 			result, err := c.SendTo(task.Target.session(), message.Text(chunk), sdk.Via(task.Target.Instance))
+
 			// 在处理发送错误前保存该段已确认的投递事实。
 			h.delivery(chunk, []messageReceipt{sendReceipt(result, err)})
 			if result != nil {
@@ -134,9 +153,11 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 				return err
 			}
 		}
+
 		assistant.Reset()
 		return nil
 	}
+
 	retry := h.hookStream(c, c.Logger(), selected, prompt, func() ([]hook.Injection, error) { return agentInjections(c.Config(), skillText, nil, "") }, func(request provider.Request) []provider.Message {
 		var messages []provider.Message
 		for _, entry := range compression.history {
@@ -148,6 +169,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		prefix = []provider.Message{{Role: roleSystem, Content: system}}
 		return compression.prepare(model, prefix, suffix, request, false)
 	}, compression)
+
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
@@ -155,6 +177,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 		return model, result, err
 	}
+
 	runError := runToolLoop(c, c.Logger(), db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, func(delta conversationDelta) error {
 		if delta.flush {
 			return flush()
@@ -165,14 +188,17 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if runError == nil || errors.Is(runError, errToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
+
 	if len(round.history) == 0 {
 		return runError
 	}
+
 	// 5. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
 	userJSON, err := json.Marshal(conversationEntry{Role: roleUser, Content: task.Prompt})
 	if err != nil {
 		return err
 	}
+
 	entries := []json.RawMessage{userJSON}
 	for _, entry := range round.history {
 		encoded, err := json.Marshal(entry)
@@ -181,6 +207,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 		entries = append(entries, encoded)
 	}
+
 	// 正文与目录登记共用会话锁，避免页面把尚未完成的登记当作空会话清走。
 	lock.Lock()
 	defer lock.Unlock()
@@ -188,6 +215,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 	if _, err := conversation.Append(ctx, session, entries...); err != nil {
 		return errors.Join(runError, err)
 	}
+
 	h.historyWritten = true
 	return errors.Join(runError, db.WithContext(ctx).Save(&conversationRecord{Key: session}).Error)
 }
