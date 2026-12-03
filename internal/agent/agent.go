@@ -22,7 +22,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// configuredProvider 是一条已校验的提供商配置。
+// configuredProvider 保存一条已通过校验的提供商配置。
 type configuredProvider struct {
 	name       string
 	connection provider.Config
@@ -37,7 +37,7 @@ const (
 	modelDecision     = "decision"
 )
 
-// configuredModel 是一条已校验的模型配置及其 Provider 客户端。
+// configuredModel 保存一条已通过校验的模型配置及其 Provider 客户端。
 type configuredModel struct {
 	name          string // 配置中的模型名，请求与配置引用都用它。
 	provider      *configuredProvider
@@ -49,7 +49,7 @@ type configuredModel struct {
 	contextWindow int    // 0 表示尚未配置容量，聊天沿用历史条数。
 }
 
-// configuration 是 OnStart 读取并校验的全局配置。
+// configuration 保存 OnStart 读取并校验后的全局配置。
 type configuration struct {
 	providers                []configuredProvider
 	models                   []configuredModel

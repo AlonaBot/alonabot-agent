@@ -52,7 +52,7 @@ type compressionCheckpoint struct {
 // 本轮输入（suffix）、工具活动摘要、仍原样保留的工具循环消息。prepare 在副本上估算并压缩，
 // 成功后整体替换自身，失败时保留上一份有效视图。压缩按 reduce 的顺序逐步进行：先移除或摘要最早的
 // 完整历史轮次，历史用尽后再移除或摘要最早的工具调用组，最后摘要单条过大的工具结果和历史摘要。
-// 模型未配置 context_window 时退回旧行为：只按 history_entries 截取历史，不使用检查点和摘要。
+// 模型未配置 context_window 时只按 history_entries 截取历史，不使用检查点和摘要。
 type compressionContext struct {
 	agent          *component
 	ctx            context.Context

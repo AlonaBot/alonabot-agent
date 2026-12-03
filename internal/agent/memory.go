@@ -28,7 +28,7 @@ const (
 	memorySnapshot  = "memory_snapshot"
 )
 
-// memoryOperation 是 memory 工具的一项操作。
+// memoryOperation 描述 memory 工具的一项操作。
 type memoryOperation struct {
 	Op      string `json:"op"`                 // add、patch、remove。
 	Target  string `json:"target"`             // memory、user。
@@ -36,12 +36,12 @@ type memoryOperation struct {
 	OldText string `json:"old_text,omitempty"` // patch 与 remove 用于定位条目的子串，须恰好包含在一个已有条目中。
 }
 
-// memoryRequest 是 memory 工具的输入，Operations 按顺序在同一事务中执行。
+// memoryRequest 携带 memory 工具的操作列表，Operations 按顺序在同一事务中执行。
 type memoryRequest struct {
 	Operations []memoryOperation `json:"operations"`
 }
 
-// memoryResponse 是 memory 工具的空输出。
+// memoryResponse 不含字段：memory 工具成功时不返回内容。
 type memoryResponse struct{}
 
 // memoryRecord 把一个作用域下的全部记忆条目按顺序存成一行。码点上限按条目以换行连接后的完整文本计算，因此整行读写。

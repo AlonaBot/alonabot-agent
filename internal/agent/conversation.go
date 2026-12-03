@@ -26,7 +26,7 @@ const (
 	roleSystem    = "system"
 )
 
-// conversationEntry 是保存在 Core 会话中的一条历史。Kind 为空表示普通正文，其余取值为压缩检查点
+// conversationEntry 记录 Core 会话中保存的一条历史。Kind 为空表示普通正文，其余取值为压缩检查点
 // （compressionEntry）、记忆快照（memorySnapshot）和富消息（rich）；Images 是该条目引用的会话图片编号。
 type conversationEntry struct {
 	Role        string                 `json:"role"`

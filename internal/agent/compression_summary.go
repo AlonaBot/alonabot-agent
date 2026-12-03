@@ -17,7 +17,7 @@ const (
 )
 
 // summarySource 把一条消息展开为带角色、工具调用和工具结果标记的文本。vision 为 false 时不返回图片，
-// 每张图片改为一行占位说明。
+// 文本中每张图片以一行占位说明代替。
 func summarySource(entry provider.Message, vision bool) (string, []provider.Image) {
 	var text strings.Builder
 	fmt.Fprintf(&text, "[Source role: %s]\n%s", entry.Role, entry.Content)
