@@ -142,6 +142,7 @@ func (c *Client) streamOpenAI(ctx context.Context, req Request, emit func(Event)
 	if !done {
 		return Result{}, errors.New("OpenAI-compatible stream ended without finish_reason")
 	}
+
 	// 2. 流无错误且收到 finish_reason 后，按索引交出完整工具调用。
 	for _, index := range slices.Sorted(maps.Keys(calls)) {
 		call := calls[index]

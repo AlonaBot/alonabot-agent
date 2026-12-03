@@ -77,6 +77,7 @@ func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage)
 	if !actor.Admin {
 		return "", errcode.PermissionDenied.New("task scheduling requires Core Admin")
 	}
+
 	// 1. 在调用 Core 前验证输入组合与 Agent 的间隔下限。
 	var input struct {
 		Prompt   string `json:"prompt"`
@@ -112,6 +113,7 @@ func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage)
 	if err != nil {
 		return "", errcode.InvalidArgument.New(err.Error())
 	}
+
 	// 2. 摘要优先展示触发规则，完整提示词仍作为任务参数保存。
 	var trigger string
 	switch {

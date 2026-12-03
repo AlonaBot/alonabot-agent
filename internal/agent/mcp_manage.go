@@ -143,6 +143,7 @@ func buildServerFromInput(input mcpServerInput, previous *mcpServer) (mcpServer,
 	for _, arg := range input.Args {
 		server.Args = append(server.Args, arg)
 	}
+
 	// 1. 编辑时若未提交某秘密键的新值但保留在 keep 列表中，则沿用旧值。
 	previousEnv := map[string]string{}
 	previousHeaders := map[string]string{}
@@ -211,6 +212,7 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		if name == "" {
 			return nil, 0, errcode.InvalidArgument.New("name is required")
 		}
+
 		// 1. 串行化查询、删库与内存摘除，避免与并发编辑/删除交错导致状态分离。
 		a.mcpManageMu.Lock()
 		peer := a.findMCPPeer(name)
@@ -310,6 +312,7 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		if err := decodePageRequest(r, &input); err != nil {
 			return nil, 0, err
 		}
+
 		// 1. 串行化读取旧配置、校验、落盘与内存替换，保证持久化与运行配置一致。
 		a.mcpManageMu.Lock()
 		existing := a.findMCPPeer(strings.TrimSpace(input.Name))

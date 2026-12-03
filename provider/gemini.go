@@ -169,6 +169,7 @@ func (c *Client) streamGemini(r io.Reader, emit func(Event) error) (Result, erro
 	if finishReason == "" {
 		return Result{}, errors.New("Gemini stream ended without finishReason")
 	}
+
 	// 3. 正常 EOF 后统一结束原因，只有完整读完流才算成功。
 	switch finishReason {
 	case "STOP":

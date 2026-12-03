@@ -55,6 +55,7 @@ func TestRichMessages(t *testing.T) {
 	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p), plugintest.Capabilities("message.send", "message.buttons"))
 	chat := plugintest.Group("rich")
 	owner := plugintest.User{ID: "owner"}
+
 	// 2. 验证分段投递顺序，以及下一轮带回的历史、工具规则与回执。
 	first := h.Text(chat, owner, "/ask send chart")
 	for _, outcome := range first.Outcomes {
@@ -92,6 +93,7 @@ func TestRichMessages(t *testing.T) {
 	if !strings.Contains(string(resultJSON), "message_refs") || !strings.Contains(string(resultJSON), "accepted") {
 		t.Fatalf("receipt missing: %s", resultJSON)
 	}
+
 	// 3. 清空会话后点击旧按钮，核对新输入及点击者权限。
 	h.Text(chat, owner, "/new")
 	clicked := h.Click(plugintest.User{ID: "reader"}, first.Sends[1], "agent.choice")
@@ -107,6 +109,7 @@ func TestRichMessages(t *testing.T) {
 	if strings.Contains(string(lastTools), "Run a shell command") {
 		t.Fatal("choice inherited the original administrator's tools")
 	}
+
 	// 4. 引用图片读取失败时，本轮问题和其余引用正文仍进入模型。
 	reference := message.ReferenceSegment{
 		Ref: message.Ref(message.SID(plugintest.AdapterID, "group:rich", ""), "quoted", plugintest.InstanceID),

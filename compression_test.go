@@ -70,6 +70,7 @@ func TestContextCompression(t *testing.T) {
 	for i := 3; i < 10; i++ {
 		h.Text(chat, owner, fmt.Sprintf("/ask marker-%d %s", i, strings.Repeat("important detail ", 1500))).RequireReply(t, "answer")
 	}
+
 	// 2. 下一轮从 Core 重建压缩视图；原始正文与检查点都能通过 Agent 的真实页面接口读取。
 	h.Text(chat, owner, "/ask continue").RequireReply(t, "answer")
 	mu.Lock()
@@ -161,6 +162,7 @@ func TestContextCompression(t *testing.T) {
 	if !usedSmall {
 		t.Fatalf("compression usage missing: %+v", usage)
 	}
+
 	// 3. 清空删除原文与摘要；后续请求只携带新会话输入。
 	h.Text(chat, owner, "/new")
 	h.Text(chat, owner, "/ask fresh").RequireReply(t, "answer")
