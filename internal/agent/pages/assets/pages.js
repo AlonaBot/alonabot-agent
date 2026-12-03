@@ -12,7 +12,7 @@
     'add_entry', 'confirm_delete', 'task', 'creator', 'target', 'trigger', 'next_at',
     'created_at', 'close', 'disconnected', 'connected', 'error', 'count', 'images', 'role',
     'kind', 'speaker', 'compaction', 'covered_through', 'compression_truncate', 'compression_summary',
-    'add_mcp', 'import_clipboard', 'manual_config', 'clipboard_import', 'transport', 'transport_stdio_desc', 'transport_http_desc', 'command',
+    'add_mcp', 'import_clipboard', 'manual_config', 'clipboard_import', 'transport', 'transport_stdio_desc', 'transport_http_desc', 'transport_sse_desc', 'command',
     'args', 'args_hint', 'url', 'env', 'headers', 'add_pair', 'key_placeholder',
     'value_placeholder', 'secret_keep_placeholder', 'read_clipboard', 'clipboard_placeholder',
     'clipboard_unsupported', 'clipboard_empty', 'parse_invalid', 'detected_servers',
@@ -179,11 +179,12 @@
     let transport = '';
     if (rawType === 'stdio' || (!rawUrl && rawCommand)) {
       transport = 'stdio';
+    } else if (rawType === 'sse') {
+      transport = 'sse';
     } else if (
       rawType === 'streamable-http' ||
       rawType === 'streamablehttp' ||
       rawType === 'http' ||
-      rawType === 'sse' ||
       rawUrl
     ) {
       transport = 'streamable-http';
@@ -266,6 +267,7 @@
     const transportOptions = [
       { value: 'stdio', title: 'stdio', descKey: 'transport_stdio_desc' },
       { value: 'streamable-http', title: 'streamable-http', descKey: 'transport_http_desc' },
+      { value: 'sse', title: 'sse', descKey: 'transport_sse_desc' },
     ];
 
     const stdioSection = node('div');

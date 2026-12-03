@@ -90,7 +90,7 @@ func validateMCPServer(server mcpServer) error {
 				return errcode.InvalidArgument.New("invalid MCP environment entry")
 			}
 		}
-	case mcpHTTP:
+	case mcpHTTP, mcpSSE:
 		endpoint, err := url.Parse(server.URL)
 		if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Host == "" || endpoint.Fragment != "" {
 			return errcode.InvalidArgument.New("MCP URL must be an HTTP(S) endpoint without a fragment")
@@ -176,7 +176,7 @@ func parseMCPFile(raw []byte) ([]mcpServer, []mcpProblem) {
 		switch {
 		case rawType == mcpStdio || (rawType == "" && endpoint == "" && command != ""):
 			transport = mcpStdio
-		case rawType == mcpHTTP || rawType == "streamablehttp" || rawType == "http" || rawType == "sse" || (rawType == "" && endpoint != ""):
+		case rawType == mcpHTTP || rawType == "streamablehttp" || rawType == "http" || (rawType == "" && endpoint != ""):
 			transport = mcpHTTP
 		default:
 			transport = rawType
@@ -288,18 +288,18 @@ func (a *component) mcpProblemsSnapshot() []mcpProblem {
 
 // mcpSnapshotFor 在首次访问时惰性绑定并加载 plugin_data/<agent>/mcp.json。
 func (a *component) mcpSnapshotFor(ctx context.Context) []*mcpPeer {
-	a.ensureMCPLoaded(ctx)
+	_, _ = a.ensureMCPLoaded(ctx) // 加载失败已记录日志并写入 mcpProblems，后续访问继续重试。
 	return a.mcpSnapshot()
 }
 
-func (a *component) readLegacySQLiteMCP(ctx context.Context) []mcpServer {
+func (a *component) readLegacySQLiteMCP(ctx context.Context) ([]mcpServer, error) {
 	db, err := gormdb.Open(ctx)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("read legacy MCP database: %w", err)
 	}
 	var rows []managedMCPServer
 	if err := db.WithContext(ctx).Order("name").Find(&rows).Error; err != nil {
-		return nil
+		return nil, fmt.Errorf("read legacy MCP database: %w", err)
 	}
 	var servers []mcpServer
 	for _, row := range rows {
@@ -315,7 +315,7 @@ func (a *component) readLegacySQLiteMCP(ctx context.Context) []mcpServer {
 		}
 		servers = append(servers, server)
 	}
-	return servers
+	return servers, nil
 }
 
 func mergeLegacyMCP(configServers, dbServers []mcpServer) []mcpServer {
@@ -342,13 +342,13 @@ func mergeLegacyMCP(configServers, dbServers []mcpServer) []mcpServer {
 	return merged
 }
 
-func (a *component) ensureMCPLoaded(ctx context.Context) string {
+func (a *component) ensureMCPLoaded(ctx context.Context) (string, error) {
 	a.mcpMu.RLock()
 	loaded := a.mcpLoaded
 	path := a.mcpFilePath
 	a.mcpMu.RUnlock()
 	if loaded {
-		return path
+		return path, nil
 	}
 	a.mcpManageMu.Lock()
 	defer a.mcpManageMu.Unlock()
@@ -356,7 +356,7 @@ func (a *component) ensureMCPLoaded(ctx context.Context) string {
 	if a.mcpLoaded {
 		path = a.mcpFilePath
 		a.mcpMu.RUnlock()
-		return path
+		return path, nil
 	}
 	a.mcpMu.RUnlock()
 
@@ -365,10 +365,16 @@ func (a *component) ensureMCPLoaded(ctx context.Context) string {
 	}
 	var servers []mcpServer
 	var problems []mcpProblem
+	var migrationErr error
 	if path != "" {
 		raw, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
-			migrated := mergeLegacyMCP(a.legacyConfigMCP, a.readLegacySQLiteMCP(ctx))
+			legacy, readErr := a.readLegacySQLiteMCP(ctx)
+			migrationErr = readErr
+			var migrated []mcpServer
+			if readErr == nil {
+				migrated = mergeLegacyMCP(a.legacyConfigMCP, legacy)
+			}
 			if len(migrated) > 0 {
 				if writeErr := writeMCPFile(path, migrated); writeErr != nil {
 					slog.WarnContext(ctx, "migrate legacy MCP servers to mcp.json failed", "path", path, "error", writeErr)
@@ -383,7 +389,20 @@ func (a *component) ensureMCPLoaded(ctx context.Context) string {
 			servers, problems = parseMCPFile(raw)
 		}
 	} else {
-		servers = mergeLegacyMCP(a.legacyConfigMCP, a.readLegacySQLiteMCP(ctx))
+		var legacy []mcpServer
+		legacy, migrationErr = a.readLegacySQLiteMCP(ctx)
+		if migrationErr == nil {
+			servers = mergeLegacyMCP(a.legacyConfigMCP, legacy)
+		}
+	}
+
+	if migrationErr != nil {
+		slog.WarnContext(ctx, "Agent could not read legacy MCP servers; migration will retry on the next load", "error", migrationErr)
+		a.mcpMu.Lock()
+		a.mcpFilePath = path
+		a.mcpProblems = []mcpProblem{{Name: mcpFileName, Message: "migration failed: " + migrationErr.Error()}}
+		a.mcpMu.Unlock()
+		return path, migrationErr
 	}
 
 	peers := make([]*mcpPeer, 0, len(servers))
@@ -398,12 +417,15 @@ func (a *component) ensureMCPLoaded(ctx context.Context) string {
 	a.mcp = peers
 	a.mcpProblems = problems
 	a.mcpMu.Unlock()
-	return path
+	return path, nil
 }
 
 // reloadMCP 重新读取 mcp.json，按服务器配置做差量同步并回收被替换或移除的旧连接。
 func (a *component) reloadMCP(ctx context.Context) error {
-	path := a.ensureMCPLoaded(ctx)
+	path, err := a.ensureMCPLoaded(ctx)
+	if err != nil {
+		return err
+	}
 	if path == "" {
 		return nil
 	}
@@ -505,6 +527,7 @@ func buildServerFromInput(input mcpServerInput, previous *mcpServer) (mcpServer,
 	for _, arg := range input.Args {
 		server.Args = append(server.Args, arg)
 	}
+
 	// 1. 编辑时若未提交某秘密键的新值但保留在 keep 列表中，则沿用旧值。
 	previousEnv := map[string]string{}
 	previousHeaders := map[string]string{}
@@ -559,7 +582,10 @@ func buildServerFromInput(input mcpServerInput, previous *mcpServer) (mcpServer,
 }
 
 func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
-	filePath := a.ensureMCPLoaded(r.Context())
+	filePath, err := a.ensureMCPLoaded(r.Context())
+	if err != nil {
+		return nil, 0, err
+	}
 	if r.Method == http.MethodGet {
 		res, err := a.pageMCP(r, "")
 		return res, http.StatusOK, err
@@ -571,6 +597,8 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		if name == "" {
 			return nil, 0, errcode.InvalidArgument.New("name is required")
 		}
+
+		// 1. 串行化查询、文件写入与内存摘除，避免与并发编辑/删除交错导致状态分离。
 		a.mcpManageMu.Lock()
 		peer := a.findMCPPeer(name)
 		if peer == nil {
@@ -672,6 +700,8 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		if originalName == "" {
 			originalName = targetName
 		}
+
+		// 1. 串行化读取旧配置、校验、落盘与内存替换，保证持久化与运行配置一致。
 		a.mcpManageMu.Lock()
 		existing := a.findMCPPeer(originalName)
 		if existing == nil {

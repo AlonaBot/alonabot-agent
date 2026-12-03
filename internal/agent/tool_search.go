@@ -47,6 +47,7 @@ func (c *toolCatalog) search(arguments json.RawMessage) (string, error) {
 	if len(keywords) == 0 {
 		return "", errcode.InvalidArgument.New("query must contain a keyword")
 	}
+
 	// 2. 内置工具已直接提供；外部工具按命中词数和原始名称稳定排序。
 	type toolMatch struct {
 		tool  roundTool
@@ -82,6 +83,7 @@ func (c *toolCatalog) search(arguments json.RawMessage) (string, error) {
 			return "", errcode.InvalidArgument.New("invalid tool search cursor")
 		}
 	}
+
 	// 3. 只加载本页命中项，重复搜索保留已有定义并返回相同的完整描述。
 	entries := make([]map[string]string, 0)
 	end := min(offset+toolSearchPageSize, len(matches))

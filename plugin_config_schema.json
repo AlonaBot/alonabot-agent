@@ -227,6 +227,86 @@
       "step": 1
     }
   },
+  "mcp_servers": {
+    "type": "list",
+    "description": "Legacy MCP servers (migrated to mcp.json)",
+    "items": {
+      "name": {
+        "type": "string",
+        "description": "Name",
+        "required": true
+      },
+      "transport": {
+        "type": "string",
+        "description": "Transport",
+        "options": [
+          "stdio",
+          "streamable-http"
+        ],
+        "default": "stdio"
+      },
+      "command": {
+        "type": "string",
+        "description": "Command",
+        "condition": {
+          "transport": "stdio"
+        }
+      },
+      "args": {
+        "type": "list",
+        "description": "Arguments",
+        "condition": {
+          "transport": "stdio"
+        }
+      },
+      "env": {
+        "type": "list",
+        "description": "Environment variables",
+        "items": {
+          "name": {
+            "type": "string",
+            "description": "Name",
+            "required": true
+          },
+          "value": {
+            "type": "string",
+            "description": "Secret value",
+            "secret": true
+          }
+        },
+        "condition": {
+          "transport": "stdio"
+        }
+      },
+      "url": {
+        "type": "string",
+        "description": "URL",
+        "condition": {
+          "transport": "streamable-http"
+        }
+      },
+      "headers": {
+        "type": "list",
+        "description": "HTTP headers",
+        "items": {
+          "name": {
+            "type": "string",
+            "description": "Name",
+            "required": true
+          },
+          "value": {
+            "type": "string",
+            "description": "Secret value",
+            "secret": true
+          }
+        },
+        "condition": {
+          "transport": "streamable-http"
+        }
+      }
+    },
+    "invisible": true
+  },
   "skills_dir": {
     "type": "string",
     "description": "Skills directory",
@@ -243,7 +323,12 @@
   "embedding_model": {
     "type": "string",
     "description": "Embedding model",
-    "options_from": {"source": "@agent/llm.models", "filter": {"type": "embedding"}}
+    "options_from": {
+      "source": "@agent/llm.models",
+      "filter": {
+        "type": "embedding"
+      }
+    }
   },
   "memory_enabled": {
     "type": "bool",
@@ -435,6 +520,23 @@
     "type": "text",
     "description": "Summary preservation priorities",
     "hint": "Additional facts and details to preserve.",
+    "profile": true
+  },
+  "hook_allowed_plugins": {
+    "type": "list",
+    "description": "Plugins whose AI hooks run",
+    "default": []
+  },
+  "datetime_prompt": {
+    "type": "bool",
+    "description": "Add current date and time to the system prompt",
+    "default": false,
+    "profile": true
+  },
+  "timezone": {
+    "type": "string",
+    "description": "IANA timezone for the date and time prompt",
+    "default": "",
     "profile": true
   }
 }

@@ -251,7 +251,7 @@ func (a *component) pagePersonas(r *http.Request) (any, int, error) {
 	}
 	if r.Method == http.MethodDelete {
 		// 先原子清空所有 Profile 覆盖、当前有效配置与 Pending 草稿中的引用，再删除人格记录，避免悬挂引用导致重启失败。
-		cleared, err := a.replacePersonaReferences(r.Context(), input.Name, "")
+		cleared, err := a.replacePersonaReferences(r, input.Name, "")
 		if err != nil {
 			return nil, 0, err
 		}
@@ -286,7 +286,7 @@ func (a *component) pagePersonas(r *http.Request) (any, int, error) {
 	}); err != nil {
 		return nil, 0, err
 	}
-	if _, err := a.replacePersonaReferences(r.Context(), lookupName, input.Name); err != nil {
+	if _, err := a.replacePersonaReferences(r, lookupName, input.Name); err != nil {
 		_ = db.Transaction(func(tx *gorm.DB) error {
 			_ = tx.Delete(&persona{Name: input.Name}).Error
 			return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&previous).Error
@@ -363,7 +363,10 @@ func (p *mcpPeer) pageStatus(r *http.Request) (pageMCPServer, error) {
 }
 
 func (a *component) pageMCP(r *http.Request, name string) (any, error) {
-	filePath := a.ensureMCPLoaded(r.Context())
+	filePath, err := a.ensureMCPLoaded(r.Context())
+	if err != nil {
+		return nil, err
+	}
 	servers := []pageMCPServer{}
 	for _, peer := range a.mcpSnapshot() {
 		if name != "" && peer.config.Name != name {

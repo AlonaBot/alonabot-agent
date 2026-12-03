@@ -109,6 +109,7 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	// 2. 管理员确认全部路径后统一上传；上传失败保留具体路径和错误链。
 	for _, path := range paths {
 		if err := r.context.Err(); err != nil {
@@ -126,6 +127,7 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 			return "", err
 		}
 	}
+
 	// 3. 预检明确拒绝时返回；其余状态提交一次，并将回执与错误一起写入历史。
 	var support message.SupportStatus
 	if r.scheduled {
@@ -210,6 +212,7 @@ func (r *messageRound) messageSegment(part messagePart, raw json.RawMessage, upl
 			return nil, "", errcode.InvalidArgument.Errorf("format %s is unsupported; consult get_message_format", part.Type)
 		}
 	}
+
 	// 2. 转换标准片段或声明的扩展；递归节点沿用同一附件和待确认路径集合。
 	switch part.Type {
 	case "text":

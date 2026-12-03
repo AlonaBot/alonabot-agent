@@ -10,6 +10,8 @@ Send `/ask Hello` to start a conversation, and `/new` (alias `/reset`) to clear 
 
 `member_sessions` defaults to false and can separate group conversations by member. `max_attempts` defaults to 3, including the first request; `fallback_chat_models` lists alternate chat models. `image_caption_model` selects a chat model that accepts images; leave it empty to retain image placeholders. `image_caption_prompt` supplies caption instructions. Fields marked `profile` in the schema support Profile overrides.
 
+Free conversations follow path commands, registered regex and text commands, the Agent, Raw handlers, and remaining message events. Once the Agent accepts a conversation, it stops further propagation to avoid duplicate replies from repeaters or other listeners. If triggers do not match or no default chat model is available, later plugins continue. Model failures after acceptance are reported by the Agent. Use a Core build containing this dispatch-order fix as well.
+
 ## Context compression
 
 Set each chat model's context capacity in **Models → Edit model** using the provider's published token capacity. It must exceed the maximum output tokens. Zero means unknown: the Agent keeps the existing `history_entries` limit (default 20), warns in logs and WebUI, and requires capacity before manual compression.
@@ -52,7 +54,9 @@ Link buttons open their URL. Choice buttons submit the visible label as a new tu
 
 `agent/shell` is available to administrators in interactive conversations. It runs shell commands on the Core host in the Agent's data directory using `sh -c` on Unix or `cmd /C` on Windows, returning complete stdout, stderr, and the exit code as JSON. It follows the call's cancellation and deadline. The WebUI tool settings let administrators choose allow, confirm, or deny.
 
-`mcp_servers` supports `stdio` and `streamable-http`. Configure command, args, and secret env for stdio; configure URL and secret headers for HTTP. Use trusted services and grant the permissions they need. An empty `skills_dir` disables skills; relative paths use the plugin working directory. Use Reload skills after editing files. `llm_service_allowed_plugins` selects plugins allowed to call model services and defaults to `["*"]`.
+MCP servers are stored in `mcp.json` in the Agent plugin data directory (`<plugin_data>/<agent>/mcp.json`). Add, edit, or delete servers on the MCP page, or edit the file and click Reload. Supported transports are `stdio`, `streamable-http`, and `sse`: configure command, args, and env for stdio, or URL and headers for HTTP/SSE. Secrets in env / headers are stored in plaintext. Agent writes the file with `0600` permissions (read/write for the file owner only). Do not commit this file to a repository or share it. Use trusted services and grant the permissions they need. On first MCP access, if the file is missing, legacy `mcp_servers` configuration and SQLite-managed records are migrated automatically; SQLite wins for duplicate names. Legacy data is retained, and subsequent starts use `mcp.json`.
+
+`skills_dir` selects an optional external skills directory; the managed skills directory is always available. Relative paths use the plugin working directory. The Skills page supports editing and deletion in both directories; use Reload skills after editing files manually. `llm_service_allowed_plugins` selects plugins allowed to call model services and defaults to `["*"]`.
 
 Management pages expose personas, memory, conversations, and usage. The public provider package is `provider/`, and the implementation is `internal/agent/`. See [development](development.md).
 
@@ -69,3 +73,15 @@ Select an `embedding` model as the global `embedding_model`, then call `llm.Embe
 ## Runtime logs
 
 INFO records summarize model requests, completion time and usage, and tool invocation starts and completions. Request bodies, model output, tool arguments and results are omitted. Failure records retain an error classification or specific error; MCP errors retain credential redaction. Expand **Details** in Core's log page to inspect structured fields and use Trace to connect events, model requests, tools and sends.
+
+## AI hooks and prompt sections
+
+Add trusted plugin IDs to `hook_allowed_plugins` to enable `BeforeRun`, `BeforeRequest`, `OnResponse`, and `AfterRun` for conversations and scheduled Agent tasks. The default list is empty; `*` admits all plugins. Services are discovered once per run and ordered by priority, plugin ID, and route ID. Independent `llm.generate` and `llm.generate.stream` calls run only BeforeRequest and OnResponse. Reentrant calls into Agent skip hooks.
+
+The system prompt contains the original persona, followed by sections owned by `alonabot-agent-official`: `skills` (skill instructions), `memory` (the built-in memory snapshot frozen on the first turn of this history key), and `profile` (the current user profile). Plugin injections follow, with `datetime` (current date, time, weekday, and timezone) last. Agent sections use Request scope and an empty RouteID. Disabling `memory_enabled` omits `memory`; empty skills and profiles are omitted. The snapshot remains stored in history and is presented to the model as a system section. Compression counts the persona and Agent sections as fixed content.
+
+`datetime_prompt` defaults to false and supports Profile overrides. `timezone` also supports Profile overrides and accepts an IANA timezone such as `Asia/Shanghai`; an empty value uses the host timezone. Invalid timezones return a configuration error.
+
+Hooks read the original persona through `RequestView.Persona` and named sections through `Injection(pluginID, key)`. `RequestPatch.Persona` replaces only the current request's persona. Plugins can update their own injections. Run injections last for the run; Request injections last for one request and override matching Run keys for that request. Injections and patches stay in runtime state; history retains the original user input. Retries and fallback models reuse the patched request, with one BeforeRequest and one OnResponse per model request.
+
+A required modifying hook failure ends the operation; conversation replies include its error code. Optional hooks log and skip Unavailable, DeadlineExceeded, and NotFound failures; other failures end the operation. Observer failures log warnings and allow subsequent observers to run. AfterRun receives inputs, ordered model and tool steps, delivery text and message references, and the history-write outcome. A conversation reset through `/new` reports cancellation while retaining delivery facts.

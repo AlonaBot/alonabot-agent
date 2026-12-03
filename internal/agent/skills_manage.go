@@ -251,8 +251,8 @@ func deleteSkillDir(rootDir, dirName string) error {
 		}
 		return err
 	}
+	defer func() { _ = root.Close() }()
 	info, statErr := root.Lstat(dirName)
-	_ = root.Close()
 	if statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) {
 			return errcode.NotFound.New("unknown skill")
@@ -262,7 +262,7 @@ func deleteSkillDir(rootDir, dirName string) error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errcode.InvalidArgument.New("target is not a regular skill directory")
 	}
-	return os.RemoveAll(filepath.Join(rootDir, dirName))
+	return root.RemoveAll(dirName)
 }
 
 type archiveEntry struct {

@@ -57,6 +57,7 @@ func readSkillsWithSource(directory, source string) ([]skill, []skillProblem) {
 	if directory == "" {
 		return skills, problems
 	}
+
 	// 1. 目录项按名字读取，只处理真实的一级子目录。
 	root, err := os.OpenRoot(directory)
 	if err != nil {
@@ -104,6 +105,7 @@ func readSkillsWithSource(directory, source string) ([]skill, []skillProblem) {
 		names[loaded.name] = true
 		skills = append(skills, loaded)
 	}
+
 	// 2. 提示顺序只取决于技能名称，重复名称的优先级已由目录顺序确定。
 	sort.Slice(skills, func(i, j int) bool { return skills[i].name < skills[j].name })
 	return skills, problems
@@ -200,6 +202,7 @@ func parseSkill(content []byte) (skill, error) {
 		}
 		return skill{}, fmt.Errorf("frontmatter must contain one YAML document")
 	}
+
 	// 2. 展开别名后保留 YAML 类型，避免数字和布尔值被自动转成字符串。
 	nameNode := resolveSkillAlias(&metadata.Name)
 	name := nameNode.Value

@@ -98,6 +98,7 @@
     "pages.clipboard_import": "Paste / Clipboard import",
     "pages.transport": "Transport",
     "pages.transport_stdio_desc": "Local command subprocess (e.g. npx / uvx)",
+    "pages.transport_sse_desc": "Legacy SSE endpoint",
     "pages.transport_http_desc": "Remote Streamable HTTP endpoint",
     "pages.command": "Command",
     "pages.args": "Arguments",
@@ -163,9 +164,52 @@
     "pages.trigger_interval": "Interval (seconds)",
     "pages.trigger_at": "Specific time (RFC 3339)",
     "pages.timezone": "Timezone (optional IANA)",
-    "pages.task_prompt": "Task prompt"
+    "pages.task_prompt": "Task prompt",
+    "agent.hook_error": "AI hook failed ({code})."
   },
   "config": {
+    "mcp_servers": {
+      "description": "Legacy MCP servers (migrated to mcp.json)",
+      "items": {
+        "name": {
+          "description": "Name"
+        },
+        "transport": {
+          "description": "Transport"
+        },
+        "command": {
+          "description": "Command"
+        },
+        "args": {
+          "description": "Arguments"
+        },
+        "env": {
+          "description": "Environment variables",
+          "items": {
+            "name": {
+              "description": "Name"
+            },
+            "value": {
+              "description": "Secret value"
+            }
+          }
+        },
+        "url": {
+          "description": "URL"
+        },
+        "headers": {
+          "description": "HTTP headers",
+          "items": {
+            "name": {
+              "description": "Name"
+            },
+            "value": {
+              "description": "Secret value"
+            }
+          }
+        }
+      }
+    },
     "skills_dir": {
       "description": "External skills directory",
       "hint": "Optional external skills directory in addition to the managed directory. Supports bidirectional editing and deletion on the Skills page; click Reload after manual edits."

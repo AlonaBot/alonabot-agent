@@ -73,6 +73,7 @@ func responsesParams(model string, req Request) (responses.ResponseNewParams, er
 			}})
 		}
 	}
+
 	// 2. 明确禁用服务端存储和工具严格模式，原样发送 Schema。
 	params := responses.ResponseNewParams{
 		Model: shared.ResponsesModel(model), Store: openai.Bool(false),

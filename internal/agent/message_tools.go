@@ -114,6 +114,7 @@ func (r *messageRound) sendSchema() json.RawMessage {
 		"nodes":   map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Get forward format for recursive node fields."},
 		"version": map[string]any{"type": "integer", "minimum": 1}, "payload": map[string]any{},
 	}
+
 	// 2. 实体沿用 SDK 定义；递归节点和扩展详情由 get_message_format 按需提供。
 	for _, format := range message.StandardFormats() {
 		if format.Name == "text" {
@@ -260,6 +261,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) (string, erro
 		}
 		return messageJSON(result), nil
 	}
+
 	// 3. 名称查询返回全部声明版本，并附上涉及所选格式的组合规则。
 	formats := []map[string]any{}
 	for _, format := range r.description.Formats {

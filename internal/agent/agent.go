@@ -22,6 +22,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// configuredProvider 保存一条已通过校验的提供商配置。
 type configuredProvider struct {
 	name       string
 	connection provider.Config
@@ -36,54 +37,58 @@ const (
 	modelDecision     = "decision"
 )
 
+// configuredModel 保存一条已通过校验的模型配置及其 Provider 客户端。
 type configuredModel struct {
-	name          string
+	name          string // 配置中的模型名，请求与配置引用都用它。
 	provider      *configuredProvider
-	modelType     string
+	modelType     string // model* 常量之一。
 	client        *provider.Client
-	maxTokens     int
-	model         string
-	imageInput    bool
-	contextWindow int // 0 表示尚未配置容量，聊天沿用历史条数。
+	maxTokens     int    // 单次请求的输出上限，只有 chat 模型配置。
+	model         string // 发给提供商的远端模型 ID。
+	imageInput    bool   // chat 模型是否接受图片输入。
+	contextWindow int    // 0 表示尚未配置容量，聊天沿用历史条数。
 }
 
+// configuration 保存 OnStart 读取并校验后的全局配置。
 type configuration struct {
 	providers                []configuredProvider
 	models                   []configuredModel
-	historyEntries           int
+	historyEntries           int // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
 	mcpServers               []mcpServer
 	skillsDir                string
-	llmServiceAllowedPlugins []string
-	embeddingModel           string // 全局模型配置名，保持各 Profile 使用同一向量空间。
-	maxAttempts              int64
+	llmServiceAllowedPlugins []string // 可调用 llm 服务的插件 ID，"*" 表示全部。
+	hookAllowedPlugins       []string // 可调度 AI 钩子的插件 ID，"*" 表示全部；为空时不发现、不调度。
+	embeddingModel           string   // 全局模型配置名，保持各 Profile 使用同一向量空间。
+	maxAttempts              int64    // 同一模型对可重试错误的最大尝试次数。
 	fallbackChatModels       []string
 	imageCaptionPrompt       string
 }
 
+// component 持有 Agent 的配置与运行期状态。
 type component struct {
 	config              configuration
-	sessionLocks        [sessionLockCount]sync.Mutex
-	mcpManageMu         sync.Mutex // 串行化 mcp.json 读写、重载与内存发布，保证持久化与运行态一致。
-	mcpMu               sync.RWMutex
-	mcp                 []*mcpPeer // 当前插件 Session 拥有，来源唯一收敛到 plugin_data/<agent>/mcp.json。
+	sessionLocks        [sessionLockCount]sync.Mutex // 按会话键哈希分片的会话锁，见 sessionLock。
+	mcpManageMu         sync.Mutex                   // 串行化 mcp.json 读写、重载与内存发布，保证持久化与运行态一致。
+	mcpMu               sync.RWMutex                 // 保护 mcp、mcpFilePath、mcpLoaded 与 mcpProblems。
+	mcp                 []*mcpPeer                   // 当前插件 Session 拥有，来源唯一收敛到 plugin_data/<agent>/mcp.json。
 	mcpFilePath         string
 	mcpLoaded           bool
 	mcpProblems         []mcpProblem
 	legacyConfigMCP     []mcpServer // 升级过渡：仅用于首次启动且 mcp.json 不存在时的自动迁移。
 	skillsManageMu      sync.Mutex  // 串行化技能目录编辑、重命名、上传覆盖、删除与重读。
 	managedSkillsDir    string      // 随插件数据目录持久化的托管技能目录（激活后首次访问时惰性绑定）。
-	managedSkillsLoaded bool
-	skills              []skill // skillsMu 保护；轮次捕获后保持不变。
+	managedSkillsLoaded bool        // 托管技能目录已绑定并读入 skills。
+	skills              []skill     // skillsMu 保护；轮次捕获后保持不变。
 	skillsMu            sync.RWMutex
-	skillProblems       []skillProblem
+	skillProblems       []skillProblem // 读取技能时发现的问题，与 skills 一起更新。
 	personaMu           sync.RWMutex
-	basePersona         string
+	basePersona         string   // OnStart 时的 default_persona，受 personaMu 保护。
 	tokenEstimates      sync.Map // 模型名到实际输入用量与基础估算的比值。
 }
 
 // Register 登记组件的业务路由、存储和生命周期。
 func Register(p *sdk.Plugin) {
-
+	// 1. 登记数据库迁移。
 	a := &component{}
 	gormdb.Migrations(p, []gormdb.Migration{{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
 		return tx.WithContext(ctx).AutoMigrate(&chatSettings{}, &conversationImage{}, &modelUsage{}, &persona{}, &conversationRecord{})
@@ -92,6 +97,8 @@ func Register(p *sdk.Plugin) {
 	}}, {ID: 3, Up: func(ctx context.Context, tx *gorm.DB) error {
 		return tx.WithContext(ctx).AutoMigrate(&managedMCPServer{})
 	}}})
+
+	// 2. OnStart 时读取配置、校验默认人格、加载技能并重建 MCP 连接。
 	p.OnStart(func(ctx context.Context) error {
 		var err error
 		a.config, err = readConfiguration(p.Config())
@@ -103,6 +110,7 @@ func Register(p *sdk.Plugin) {
 					return fmt.Errorf("default_persona: %w", err)
 				}
 			}
+
 			a.skills, a.skillProblems = readAllSkills(a.config.skillsDir, "")
 			a.mcpManageMu.Lock()
 			a.legacyConfigMCP = append([]mcpServer(nil), a.config.mcpServers...)
@@ -116,6 +124,8 @@ func Register(p *sdk.Plugin) {
 		}
 		return err
 	})
+
+	// 3. 登记命令、对话、HTTP 路由、任务、记忆工具和模型服务。
 	p.OnStop(a.closeMCP)
 	a.registerCommands(p)
 	a.registerConversation(p)
@@ -132,12 +142,18 @@ func Register(p *sdk.Plugin) {
 	a.registerPages(p)
 }
 
+// readConfiguration 解析并校验全局配置，任一字段非法时返回带 JSON 路径的错误。
 func readConfiguration(values config.Values) (configuration, error) {
-	// 1. 提供商只保存连接与密钥，模型引用同一份配置。
+	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，非 Ollama 协议必须有 API Key。
 	result := configuration{historyEntries: int(values.Int("history_entries"))}
 	result.llmServiceAllowedPlugins = values.Strings("llm_service_allowed_plugins")
+	result.hookAllowedPlugins = values.Strings("hook_allowed_plugins")
+	if _, err := promptTimezone(values.String("timezone")); err != nil {
+		return configuration{}, err
+	}
 	result.embeddingModel = values.String("embedding_model")
 	result.skillsDir = values.String("skills_dir")
+
 	names := make(map[string]bool)
 	for i, item := range values.TemplateList("providers") {
 		path := fmt.Sprintf("$.providers[%d].%s", i, item.Key())
@@ -155,7 +171,8 @@ func readConfiguration(values config.Values) (configuration, error) {
 		}
 		result.providers = append(result.providers, configuredProvider{name: name, connection: connection})
 	}
-	// 2. 模型名称独立去重；校验类型后复制连接，加入该条目的远端模型 ID。
+
+	// 2. 逐个读取模型，要求名称唯一且引用已有提供商；按类型校验字段，复制提供商连接并填入远端模型 ID 后创建客户端。
 	clear(names)
 	for i, item := range values.Objects("models") {
 		path := fmt.Sprintf("$.models[%d]", i)
@@ -190,6 +207,8 @@ func readConfiguration(values config.Values) (configuration, error) {
 		selected.client = client
 		result.models = append(result.models, selected)
 	}
+
+	// 3. 校验 chat_model、max_attempts、fallback_chat_models、image_caption_model 和压缩配置。
 	if name := values.String("chat_model"); name != "" {
 		selected := result.model(name)
 		if selected == nil || selected.modelType != modelChat {
@@ -216,15 +235,24 @@ func readConfiguration(values config.Values) (configuration, error) {
 	if _, err := result.compression(values); err != nil {
 		return configuration{}, err
 	}
+
+	// 4. MCP 仅校验当前传输使用的字段；凭证已经过 SDK secret 解析。
+	servers, err := readMCPServers(values)
+	if err != nil {
+		return configuration{}, err
+	}
+	result.mcpServers = servers
 	return result, nil
 }
 
+// validProviderBaseURL 判断 raw 是不含凭据、查询和片段的 HTTP(S) 地址。
 func validProviderBaseURL(raw string) bool {
 	address, err := url.Parse(raw)
 	return err == nil && address.Host != "" && (address.Scheme == "http" || address.Scheme == "https") &&
 		address.User == nil && address.RawQuery == "" && address.Fragment == ""
 }
 
+// provider 按配置名返回提供商，不存在时返回 nil。
 func (s *configuration) provider(name string) *configuredProvider {
 	for i := range s.providers {
 		if s.providers[i].name == name {
@@ -234,6 +262,7 @@ func (s *configuration) provider(name string) *configuredProvider {
 	return nil
 }
 
+// model 按配置名返回模型，不存在时返回 nil。
 func (s *configuration) model(name string) *configuredModel {
 	for i := range s.models {
 		if s.models[i].name == name {

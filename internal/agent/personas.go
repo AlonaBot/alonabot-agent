@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -98,7 +99,7 @@ func (a *component) setBasePersona(name string) {
 	a.personaMu.Unlock()
 }
 
-func (a *component) replacePersonaReferences(ctx context.Context, oldName, newName string) (*pb.ProfileReplaceFieldResponse, error) {
+func (a *component) replacePersonaReferences(r *http.Request, oldName, newName string) (*pb.ProfileReplaceFieldResponse, error) {
 	oldJSON, err := json.Marshal(oldName)
 	if err != nil {
 		return nil, err
@@ -111,8 +112,9 @@ func (a *component) replacePersonaReferences(ctx context.Context, oldName, newNa
 		}
 		newJSON = string(encoded)
 	}
-	resp, err := profileReplaceField.Call(ctx, &pb.ProfileReplaceFieldRequest{
+	resp, err := profileReplaceField.Call(r.Context(), &pb.ProfileReplaceFieldRequest{
 		Path:         "default_persona",
+		AdminGrant:   sdk.AdminGrant(r),
 		OldValueJson: string(oldJSON),
 		NewValueJson: newJSON,
 	})
@@ -120,6 +122,7 @@ func (a *component) replacePersonaReferences(ctx context.Context, oldName, newNa
 		return nil, fmt.Errorf("update persona references: %w", err)
 	}
 	if resp.UpdatedBase {
+		// 基础配置已发布；先更新本会话快照，请求结束后的重载再从配置恢复。
 		a.setBasePersona(newName)
 	}
 	return resp, nil

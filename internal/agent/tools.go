@@ -166,6 +166,7 @@ func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments js
 		}
 		logger.InfoContext(ctx, fmt.Sprintf("Agent finished tool %s in %s", name, time.Since(started).Round(time.Millisecond)), fields...)
 	}()
+
 	// 2. 本地与 Core 工具先交回错误，再统一编码，避免把失败结果记成完成。
 	if t.blocked {
 		failure = errcode.PermissionDenied.New("tool requires an interactive actor")
@@ -186,6 +187,7 @@ func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments js
 		failure = err
 		return toolResult(string(result), err)
 	}
+
 	// 3. 参数原文完整展示，确认成功后再发出唯一一次 tools/call。
 	if err := toolapi.Confirm(ctx, t.original, string(arguments), t.effect); err != nil {
 		failure = err
@@ -223,6 +225,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	if input.Command == nil {
 		return "", errcode.InvalidArgument.New("command is required")
 	}
+
 	// 1. 完整命令经 Core 策略确认后才启动进程。
 	if err := toolapi.Confirm(ctx, shellTool, *input.Command, toolapi.Destructive); err != nil {
 		return "", err
@@ -235,6 +238,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
+
 	// 2. 非零退出码作为执行结果保留，启动失败仍返回完整错误。
 	exitCode := 0
 	var exitError *exec.ExitError
