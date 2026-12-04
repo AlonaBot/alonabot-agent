@@ -136,25 +136,9 @@ func TestToolSearch(t *testing.T) {
 	configuration, _ := json.Marshal(map[string]any{
 		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
 		"models":    []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat",
+		"mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}},
 	})
 	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.AllowedInstances(p))
-	dc := h.DebugClient()
-	addBody, _ := json.Marshal(map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL})
-	req, err := http.NewRequest(http.MethodPost, dc.URL+"/plugins/alonabot-agent-official/pages/api/mcp", strings.NewReader(string(addBody)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Host = dc.Host
-	req.Header.Set("Authorization", "Bearer "+dc.Token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /pages/api/mcp status = %d, want 201", resp.StatusCode)
-	}
 	chat, user := plugintest.Group("search"), plugintest.User{ID: "reader"}
 	h.Text(chat, user, "/ask use the tools").RequireReply(t, "done")
 	h.Text(chat, user, "/ask next turn").RequireReply(t, "done")

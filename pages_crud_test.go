@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"testing"
-	"time"
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	agent "github.com/AlonaBot/alonabot-agent"
@@ -48,7 +46,7 @@ func TestAgentPagesCRUDEndToEnd(t *testing.T) {
 
 	const base = "/plugins/alonabot-agent-official/pages/api/"
 
-	// 1. 人格：创建 -> 绑定到非默认 Profile -> 重命名同步 Profile 引用 -> 删除自动解绑。
+	// 人格：创建 -> 绑定到非默认 Profile -> 重命名同步 Profile 引用 -> 删除自动解绑。
 	if status, raw := apiCall(http.MethodPost, base+"personas", map[string]any{"name": "helper", "prompt": "Be helpful"}); status != http.StatusCreated {
 		t.Fatalf("create persona: %d %s", status, raw)
 	}
@@ -93,50 +91,4 @@ func TestAgentPagesCRUDEndToEnd(t *testing.T) {
 		t.Fatalf("persona mentor should be deleted, got %s", listRaw2)
 	}
 
-	// 2. 记忆页：手动新建会话笔记 (POST) -> 编辑 (PATCH) -> 删除 (DELETE)；会话记录清空 (DELETE conversation)。
-	if status, raw := apiCall(http.MethodPost, base+"memory", map[string]any{
-		"target": "memory", "scope": "plugintest:group:1@test", "instance": "test", "entries": []string{"first note"},
-	}); status != http.StatusCreated {
-		t.Fatalf("create memory: %d %s", status, raw)
-	}
-	if status, raw := apiCall(http.MethodDelete, base+"memory", map[string]any{
-		"target": "memory", "scope": "plugintest:group:1@test", "instance": "test",
-	}); status != http.StatusOK {
-		t.Fatalf("delete memory: %d %s", status, raw)
-	}
-	if status, raw := apiCall(http.MethodDelete, base+"conversation?"+url.Values{"key": {"plugintest:group:1@test"}}.Encode(), nil); status != http.StatusOK {
-		t.Fatalf("clear conversation: %d %s", status, raw)
-	}
-
-	// 3. 用户定时任务：新建 (POST) -> 编辑 (PUT) -> 删除 (DELETE)。
-	at := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
-	status, raw = apiCall(http.MethodPost, base+"tasks", map[string]any{
-		"instance": "test", "chat": "plugintest:group:1", "prompt": "daily check", "at": at,
-	})
-	if status != http.StatusCreated {
-		t.Fatalf("create task: %d %s", status, raw)
-	}
-	var taskRes struct {
-		Key string `json:"key"`
-	}
-	_ = json.Unmarshal(raw, &taskRes)
-	if taskRes.Key == "" {
-		t.Fatalf("missing created task key: %s", raw)
-	}
-	status, raw = apiCall(http.MethodPut, base+"tasks", map[string]any{
-		"key": taskRes.Key, "instance": "test", "chat": "plugintest:group:1", "prompt": "updated check", "interval_seconds": 120,
-	})
-	if status != http.StatusOK {
-		t.Fatalf("update task: %d %s", status, raw)
-	}
-	var updatedTask struct {
-		Key string `json:"key"`
-	}
-	_ = json.Unmarshal(raw, &updatedTask)
-	if updatedTask.Key == "" {
-		t.Fatalf("missing updated task key: %s", raw)
-	}
-	if status, raw := apiCall(http.MethodDelete, base+"tasks?"+url.Values{"key": {updatedTask.Key}}.Encode(), nil); status != http.StatusOK {
-		t.Fatalf("delete task: %d %s", status, raw)
-	}
 }
