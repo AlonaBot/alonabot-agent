@@ -54,7 +54,9 @@ Agent 用固定的 `send_message` 发送富消息，用 `get_message_format` 查
 
 `agent/shell` 向交互会话中的管理员开放，在 Core 主机的 Agent 数据目录中执行 shell 命令：Unix 使用 `sh -c`，Windows 使用 `cmd /C`，以 JSON 返回完整 stdout、stderr 和退出码，并随调用上下文取消或到期。在 WebUI 工具设置中可选择 allow、confirm 或 deny 策略。
 
-`mcp_servers` 支持 `stdio` 和 `streamable-http`。前者配置 command、args 和 secret env；后者配置 URL 和 secret headers。只配置可信服务并按实际权限开放工具。`skills_dir` 留空关闭 skills，相对路径基于插件工作目录，编辑文件后使用 Reload skills。`llm_service_allowed_plugins` 指定可调用模型服务的插件，默认 `["*"]`。
+MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_data>/<agent>/mcp.json`）。可在 MCP 管理页增删改，或直接编辑文件后点击重新读取。支持 `stdio`、`streamable-http` 和 `sse`：stdio 配置 command、args 和 env，HTTP/SSE 配置 URL 和 headers。env / headers 中的密钥以明文保存；Agent 写入时将文件权限设为 `0600`（仅文件所有者可读写）。请勿将该文件提交到版本库或分享给他人。只配置可信服务并按实际权限开放工具。首次访问 MCP 且文件缺失时，自动迁移旧 `mcp_servers` 配置及 SQLite 托管记录，同名以 SQLite 为准；旧数据保留，之后以 `mcp.json` 为准。
+
+`skills_dir` 指定可选的外部技能目录，托管技能目录始终可用；相对路径基于插件工作目录。技能管理页支持编辑与删除两类目录中的技能，手动编辑文件后使用 Reload skills。`llm_service_allowed_plugins` 指定可调用模型服务的插件，默认 `["*"]`。
 
 管理页面提供人设、记忆、会话及用量等入口。Provider 公共包位于 `provider/`，业务实现位于 `internal/agent/`；开发入口见[开发指南](development.zh-CN.md)。
 

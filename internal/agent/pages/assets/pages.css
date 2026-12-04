@@ -17,6 +17,7 @@ main { width: 100%; }
 .muted { color: var(--ab-text-muted); }
 .mono { font-family: var(--ab-font-mono); }
 .error, .problem .secondary, .status.error { color: var(--ab-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
+.warning-box { margin-top: 12px; padding: 12px 14px; border-radius: var(--ab-radius); border: 1px solid color-mix(in srgb, var(--ab-warning) 45%, transparent); background: color-mix(in srgb, var(--ab-warning) 10%, var(--ab-surface-2)); color: var(--ab-text); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .status.connected { color: var(--ab-success); }
 .status { flex: 1; }
 .empty { text-align: center; padding: 48px 16px; color: var(--ab-text-muted); }

@@ -229,7 +229,7 @@
   },
   "mcp_servers": {
     "type": "list",
-    "description": "MCP servers",
+    "description": "Legacy MCP servers (migrated to mcp.json)",
     "items": {
       "name": {
         "type": "string",
@@ -304,12 +304,13 @@
           "transport": "streamable-http"
         }
       }
-    }
+    },
+    "invisible": true
   },
   "skills_dir": {
     "type": "string",
     "description": "Skills directory",
-    "hint": "Empty disables skills. Relative paths use the plugin working directory. Use Reload skills after editing files.",
+    "hint": "Optional external skills directory in addition to the managed directory. Relative paths use the plugin working directory. Supports bidirectional editing on the Skills page and Reload after manual file edits.",
     "default": ""
   },
   "llm_service_allowed_plugins": {

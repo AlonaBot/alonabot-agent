@@ -38,7 +38,7 @@ func readAllSkills(externalDir, managedDir string) ([]skill, []skillProblem) {
 	problems := []skillProblem{}
 	names := make(map[string]bool)
 
-	appendDir := func(dir string, managed bool, missingOK bool) {
+	appendDir := func(dir string, source string, missingOK bool) {
 		if dir == "" {
 			return
 		}
@@ -47,26 +47,37 @@ func readAllSkills(externalDir, managedDir string) ([]skill, []skillProblem) {
 				return
 			}
 		}
-		loaded, probs := readSkills(dir)
+		loaded, probs := readSkillsWithSource(dir, source)
 		problems = append(problems, probs...)
 		for _, item := range loaded {
 			if names[item.name] {
 				problems = append(problems, skillProblem{
-					Path:    filepath.Join(dir, item.name, skillFileName),
-					Message: fmt.Sprintf("duplicate skill name %q", item.name),
+					Path:      filepath.Join(dir, item.dirName, skillFileName),
+					Message:   fmt.Sprintf("duplicate skill name %q", item.name),
+					Source:    source,
+					DirName:   item.dirName,
+					Deletable: true,
 				})
 				continue
 			}
-			item.managed = managed
+			item.managed = source == skillSourceManaged
+			item.source = source
 			names[item.name] = true
 			skills = append(skills, item)
 		}
 	}
 
-	appendDir(externalDir, false, false)
-	appendDir(managedDir, true, true)
+	appendDir(externalDir, skillSourceExternal, false)
+	appendDir(managedDir, skillSourceManaged, true)
 	sort.Slice(skills, func(i, j int) bool { return skills[i].name < skills[j].name })
 	return skills, problems
+}
+
+func validSkillDirName(dirName string) bool {
+	if dirName == "" || dirName == "." || dirName == ".." {
+		return false
+	}
+	return !strings.ContainsAny(dirName, "/\\\x00")
 }
 
 func validSkillName(name string) bool {
@@ -116,21 +127,37 @@ func buildSkillMarkdown(name, description, body string) ([]byte, error) {
 	return content, nil
 }
 
-func writeManagedSkill(managedDir, name, description, body string, allowOverwrite bool) error {
-	if managedDir == "" {
-		return errcode.InvalidArgument.New("managed skills directory is unavailable")
+func writeSkillInDir(rootDir, dirName, name, description, body string, allowOverwrite bool) error {
+	if rootDir == "" {
+		return errcode.InvalidArgument.New("skills directory is unavailable")
+	}
+	if !validSkillDirName(dirName) {
+		return errcode.InvalidArgument.New("invalid skill directory name")
 	}
 	content, err := buildSkillMarkdown(name, description, body)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(managedDir, 0o755); err != nil {
+	if err := os.MkdirAll(rootDir, 0o755); err != nil {
 		return err
 	}
-	targetDir := filepath.Join(managedDir, name)
-	if _, err := os.Stat(targetDir); err == nil && !allowOverwrite {
-		return errcode.AlreadyExists.New("skill already exists: " + name)
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return err
 	}
+	info, statErr := root.Lstat(dirName)
+	_ = root.Close()
+	if statErr == nil {
+		if !allowOverwrite {
+			return errcode.AlreadyExists.New("skill already exists: " + name)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return errcode.InvalidArgument.New("target is not a regular skill directory")
+		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	targetDir := filepath.Join(rootDir, dirName)
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return err
 	}
@@ -159,22 +186,73 @@ func writeManagedSkill(managedDir, name, description, body string, allowOverwrit
 	return nil
 }
 
-func deleteManagedSkill(managedDir, name string) error {
-	if managedDir == "" {
-		return errcode.InvalidArgument.New("managed skills directory is unavailable")
+func renameAndWriteSkillInDir(rootDir, oldDirName, newDirName, name, description, body string) error {
+	if rootDir == "" {
+		return errcode.InvalidArgument.New("skills directory is unavailable")
 	}
-	if !validSkillName(name) {
-		return errcode.InvalidArgument.New("invalid skill name")
+	if !validSkillDirName(oldDirName) || !validSkillDirName(newDirName) {
+		return errcode.InvalidArgument.New("invalid skill directory name")
 	}
-	root, err := os.OpenRoot(managedDir)
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return err
+	}
+	oldInfo, err := root.Lstat(oldDirName)
+	if err != nil {
+		_ = root.Close()
+		if errors.Is(err, os.ErrNotExist) {
+			return errcode.NotFound.New("unknown skill")
+		}
+		return err
+	}
+	if !oldInfo.IsDir() || oldInfo.Mode()&os.ModeSymlink != 0 {
+		_ = root.Close()
+		return errcode.InvalidArgument.New("target is not a regular skill directory")
+	}
+	if oldDirName != newDirName {
+		if _, err := root.Lstat(newDirName); err == nil {
+			_ = root.Close()
+			return errcode.AlreadyExists.New("skill directory already exists: " + newDirName)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			_ = root.Close()
+			return err
+		}
+	}
+	_ = root.Close()
+
+	// 先读取原 SKILL.md 备份以便改名失败时恢复；再写入新内容并重命名目录。
+	oldFile := filepath.Join(rootDir, oldDirName, skillFileName)
+	prevBytes, readPrevErr := os.ReadFile(oldFile)
+	if err := writeSkillInDir(rootDir, oldDirName, name, description, body, true); err != nil {
+		return err
+	}
+	if oldDirName != newDirName {
+		if err := os.Rename(filepath.Join(rootDir, oldDirName), filepath.Join(rootDir, newDirName)); err != nil {
+			if readPrevErr == nil {
+				_ = os.WriteFile(oldFile, prevBytes, 0o644)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func deleteSkillDir(rootDir, dirName string) error {
+	if rootDir == "" {
+		return errcode.InvalidArgument.New("skills directory is unavailable")
+	}
+	if !validSkillDirName(dirName) {
+		return errcode.InvalidArgument.New("invalid skill directory name")
+	}
+	root, err := os.OpenRoot(rootDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return errcode.NotFound.New("unknown skill")
 		}
 		return err
 	}
-	info, statErr := root.Lstat(name)
-	root.Close()
+	defer func() { _ = root.Close() }()
+	info, statErr := root.Lstat(dirName)
 	if statErr != nil {
 		if errors.Is(statErr, os.ErrNotExist) {
 			return errcode.NotFound.New("unknown skill")
@@ -182,9 +260,9 @@ func deleteManagedSkill(managedDir, name string) error {
 		return statErr
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errcode.InvalidArgument.New("target is not a managed skill directory")
+		return errcode.InvalidArgument.New("target is not a regular skill directory")
 	}
-	return os.RemoveAll(filepath.Join(managedDir, name))
+	return root.RemoveAll(dirName)
 }
 
 type archiveEntry struct {
@@ -461,23 +539,57 @@ type pageSkill struct {
 	Description string `json:"description"`
 	Body        string `json:"body"`
 	Managed     bool   `json:"managed"`
+	Source      string `json:"source"`
+	DirName     string `json:"dir_name"`
 }
 
 func (a *component) skillsPageResponse() any {
 	skills, problems := a.skillSnapshot()
 	listed := make([]pageSkill, 0, len(skills))
 	for _, entry := range skills {
+		src := entry.source
+		if src == "" {
+			if entry.managed {
+				src = skillSourceManaged
+			} else {
+				src = skillSourceExternal
+			}
+		}
+		dirName := entry.dirName
+		if dirName == "" {
+			dirName = entry.name
+		}
 		listed = append(listed, pageSkill{
 			Name:        entry.name,
 			Description: entry.description,
 			Body:        entry.body,
 			Managed:     entry.managed,
+			Source:      src,
+			DirName:     dirName,
 		})
 	}
 	return struct {
-		Skills   []pageSkill    `json:"skills"`
-		Problems []skillProblem `json:"problems"`
-	}{listed, problems}
+		Skills      []pageSkill    `json:"skills"`
+		Problems    []skillProblem `json:"problems"`
+		ExternalDir string         `json:"external_dir,omitempty"`
+	}{listed, problems, a.config.skillsDir}
+}
+
+func (a *component) skillRootForSource(managedDir, source string) (string, error) {
+	switch source {
+	case "", skillSourceManaged:
+		if managedDir == "" {
+			return "", errcode.InvalidArgument.New("managed skills directory is unavailable")
+		}
+		return managedDir, nil
+	case skillSourceExternal:
+		if a.config.skillsDir == "" {
+			return "", errcode.InvalidArgument.New("external skills directory is not configured")
+		}
+		return a.config.skillsDir, nil
+	default:
+		return "", errcode.InvalidArgument.New("unknown skill source")
+	}
 }
 
 func (a *component) ensureManagedSkillsDir(ctx context.Context) string {
@@ -514,43 +626,79 @@ func (a *component) pageSkillsManage(r *http.Request) (any, int, error) {
 		a.ensureManagedSkillsDir(r.Context())
 		return a.skillsPageResponse(), http.StatusOK, nil
 	}
-	// 串行化托管技能的写入、覆盖、删除与内存重读，避免并发争用临时文件或快照倒退。
+	// 串行化技能目录的写入、重命名、覆盖、删除与内存重读，避免并发争用临时文件或快照倒退。
 	a.skillsManageMu.Lock()
 	defer a.skillsManageMu.Unlock()
 	managedDir := a.ensureManagedSkillsDir(r.Context())
 	switch r.Method {
 	case http.MethodPost, http.MethodPut:
 		var input struct {
-			Name        string `json:"name"`
-			Description string `json:"description"`
-			Body        string `json:"body"`
+			OriginalName string `json:"original_name,omitempty"`
+			Source       string `json:"source,omitempty"`
+			DirName      string `json:"dir_name,omitempty"`
+			Name         string `json:"name"`
+			Description  string `json:"description"`
+			Body         string `json:"body"`
 		}
 		if err := decodePageRequest(r, &input); err != nil {
 			return nil, 0, err
 		}
+		targetName := strings.TrimSpace(input.Name)
+		if !validSkillName(targetName) {
+			return nil, 0, errcode.InvalidArgument.New(fmt.Sprintf("name must match [a-z0-9_-]{1,%d}", skillNameLimit))
+		}
+		skills, _ := a.skillSnapshot()
 		if r.Method == http.MethodPut {
-			// 只允许覆盖已存在的托管技能，禁止覆盖外部只读技能。
-			skills, _ := a.skillSnapshot()
-			foundManaged := false
-			for _, item := range skills {
-				if item.name == strings.TrimSpace(input.Name) && item.managed {
-					foundManaged = true
+			origName := strings.TrimSpace(input.OriginalName)
+			if origName == "" {
+				origName = targetName
+			}
+			var existing *skill
+			for i := range skills {
+				item := &skills[i]
+				if item.name == origName && (input.Source == "" || item.source == input.Source) {
+					existing = item
 					break
 				}
 			}
-			if !foundManaged {
-				return nil, 0, errcode.NotFound.New("unknown managed skill")
+			if existing == nil {
+				return nil, 0, errcode.NotFound.New("unknown skill")
+			}
+			if targetName != origName {
+				for _, item := range skills {
+					if item.name == targetName {
+						return nil, 0, errcode.AlreadyExists.New("skill already exists: " + targetName)
+					}
+				}
+			}
+			rootDir, err := a.skillRootForSource(managedDir, existing.source)
+			if err != nil {
+				return nil, 0, err
+			}
+			oldDir := existing.dirName
+			if oldDir == "" {
+				oldDir = existing.name
+			}
+			newDir := oldDir
+			if targetName != origName {
+				newDir = targetName
+			}
+			if err := renameAndWriteSkillInDir(rootDir, oldDir, newDir, targetName, input.Description, input.Body); err != nil {
+				return nil, 0, err
 			}
 		} else {
-			skills, _ := a.skillSnapshot()
 			for _, item := range skills {
-				if item.name == strings.TrimSpace(input.Name) {
+				if item.name == targetName {
 					return nil, 0, errcode.AlreadyExists.New("skill already exists: " + item.name)
 				}
 			}
-		}
-		if err := writeManagedSkill(managedDir, strings.TrimSpace(input.Name), input.Description, input.Body, r.Method == http.MethodPut); err != nil {
-			return nil, 0, err
+			rootDir, err := a.skillRootForSource(managedDir, input.Source)
+			if err != nil {
+				return nil, 0, err
+			}
+			if err := writeSkillInDir(rootDir, targetName, targetName, input.Description, input.Body, false); err != nil {
+				return nil, 0, err
+			}
 		}
 		a.reloadSkills()
 		status := http.StatusOK
@@ -560,8 +708,32 @@ func (a *component) pageSkillsManage(r *http.Request) (any, int, error) {
 		return a.skillsPageResponse(), status, nil
 
 	case http.MethodDelete:
-		name := strings.TrimSpace(r.URL.Query().Get("name"))
-		if err := deleteManagedSkill(managedDir, name); err != nil {
+		query := r.URL.Query()
+		name := strings.TrimSpace(query.Get("name"))
+		source := strings.TrimSpace(query.Get("source"))
+		dirName := strings.TrimSpace(query.Get("dir"))
+
+		skills, _ := a.skillSnapshot()
+		if dirName == "" && name != "" {
+			for _, item := range skills {
+				if item.name == name && (source == "" || item.source == source) {
+					source = item.source
+					dirName = item.dirName
+					if dirName == "" {
+						dirName = item.name
+					}
+					break
+				}
+			}
+			if dirName == "" {
+				dirName = name
+			}
+		}
+		rootDir, err := a.skillRootForSource(managedDir, source)
+		if err != nil {
+			return nil, 0, err
+		}
+		if err := deleteSkillDir(rootDir, dirName); err != nil {
 			return nil, 0, err
 		}
 		a.reloadSkills()

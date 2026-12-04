@@ -70,7 +70,7 @@ func (a *component) listTools(c interface {
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 		}})
 	}
-	for _, peer := range a.mcpSnapshot() {
+	for _, peer := range a.mcpSnapshotFor(c) {
 		session, entries, err := peer.tools(c)
 		var additions []roundTool
 		if err == nil {

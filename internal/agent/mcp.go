@@ -24,6 +24,7 @@ import (
 const (
 	mcpStdio = "stdio"
 	mcpHTTP  = "streamable-http"
+	mcpSSE   = "sse"
 	redacted = "[REDACTED]"
 )
 
@@ -71,7 +72,7 @@ func readMCPServers(values config.Values) ([]mcpServer, error) {
 				}
 				server.Env = append(server.Env, secretPair{Name: name, Value: secret})
 			}
-		case mcpHTTP:
+		case mcpHTTP, mcpSSE:
 			server.URL = value.String("url")
 			endpoint, err := url.Parse(server.URL)
 			if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Host == "" || endpoint.Fragment != "" {
@@ -206,15 +207,19 @@ func (p *mcpPeer) connect(ctx context.Context) error {
 		p.stdin, p.stdout = stdin, stdout
 		go func() { p.waitError = command.Wait(); close(p.exited) }() // 通道关闭后才读 waitError。
 		transport = &mcp.IOTransport{Reader: stdout, Writer: stdin}
-	case mcpHTTP:
+	case mcpHTTP, mcpSSE:
 		lifetime, cancel := context.WithCancel(context.Background())
 		p.httpCancel = cancel
 		// 初始化失败时 SDK 同步 Close；它的 DELETE 也须随初始化调用取消。
 		stop := context.AfterFunc(ctx, cancel)
 		defer stop()
-		transport = &mcp.StreamableClientTransport{Endpoint: p.config.URL,
-			HTTPClient: &http.Client{Transport: &mcpHeaders{headers: p.config.Headers, lifetime: lifetime}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-			MaxRetries: -1, DisableStandaloneSSE: true}
+		httpClient := &http.Client{Transport: &mcpHeaders{headers: p.config.Headers, lifetime: lifetime}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		if p.config.Transport == mcpSSE {
+			transport = &mcp.SSEClientTransport{Endpoint: p.config.URL, HTTPClient: httpClient}
+		} else {
+			transport = &mcp.StreamableClientTransport{Endpoint: p.config.URL, HTTPClient: httpClient,
+				MaxRetries: -1, DisableStandaloneSSE: true}
+		}
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "alonabot-agent", Version: "0.1.0"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}})
 	session, err := client.Connect(ctx, transport, nil)

@@ -68,17 +68,22 @@ type configuration struct {
 type component struct {
 	config              configuration
 	sessionLocks        [sessionLockCount]sync.Mutex // 按会话键哈希分片的会话锁，见 sessionLock。
-	mcpManageMu         sync.Mutex                   // 串行化页面对 MCP 服务的增删改，使数据库写入与 mcp 的更新不被并发打断。
-	mcpMu               sync.RWMutex                 // 保护 mcp。
-	mcp                 []*mcpPeer                   // 静态配置与页面托管的 MCP 连接；OnStart 重建，页面增删时更新。
-	skillsManageMu      sync.Mutex                   // 串行化托管技能编辑、上传覆盖、删除与重读。
-	managedSkillsDir    string                       // 随插件数据目录持久化的托管技能目录（激活后首次访问时惰性绑定）。
-	managedSkillsLoaded bool                         // 托管技能目录已绑定并读入 skills。
-	skills              []skill                      // 当前已加载的技能，受 skillsMu 保护；每轮取一份快照后不再变化。
+	mcpManageMu         sync.Mutex                   // 串行化 mcp.json 读写、重载与内存发布，保证持久化与运行态一致。
+	mcpMu               sync.RWMutex                 // 保护 mcp、mcpFilePath、mcpLoaded 与 mcpProblems。
+	mcp                 []*mcpPeer                   // 当前插件 Session 拥有，来源唯一收敛到 plugin_data/<agent>/mcp.json。
+	mcpFilePath         string
+	mcpLoaded           bool
+	mcpProblems         []mcpProblem
+	legacyConfigMCP     []mcpServer // 升级过渡：仅用于首次启动且 mcp.json 不存在时的自动迁移。
+	skillsManageMu      sync.Mutex  // 串行化技能目录编辑、重命名、上传覆盖、删除与重读。
+	managedSkillsDir    string      // 随插件数据目录持久化的托管技能目录（激活后首次访问时惰性绑定）。
+	managedSkillsLoaded bool        // 托管技能目录已绑定并读入 skills。
+	skills              []skill     // skillsMu 保护；轮次捕获后保持不变。
 	skillsMu            sync.RWMutex
 	skillProblems       []skillProblem // 读取技能时发现的问题，与 skills 一起更新。
-	basePersona         string         // OnStart 时的 default_persona。
-	tokenEstimates      sync.Map       // 模型名到实际输入用量与基础估算的比值。
+	personaMu           sync.RWMutex
+	basePersona         string   // OnStart 时的 default_persona，受 personaMu 保护。
+	tokenEstimates      sync.Map // 模型名到实际输入用量与基础估算的比值。
 }
 
 // Register 登记组件的业务路由、存储和生命周期。
@@ -99,24 +104,23 @@ func Register(p *sdk.Plugin) {
 		a.config, err = readConfiguration(p.Config())
 		if err == nil {
 			a.tokenEstimates.Clear()
-			a.basePersona = p.Config().String("default_persona")
-			if a.basePersona != "" {
-				if _, err := a.readPersona(ctx, a.basePersona); err != nil {
+			a.setBasePersona(p.Config().String("default_persona"))
+			if base := a.getBasePersona(); base != "" {
+				if _, err := a.readPersona(ctx, base); err != nil {
 					return fmt.Errorf("default_persona: %w", err)
 				}
 			}
 
 			a.skills, a.skillProblems = readAllSkills(a.config.skillsDir, "")
-
+			a.mcpManageMu.Lock()
+			a.legacyConfigMCP = append([]mcpServer(nil), a.config.mcpServers...)
+			a.mcpLoaded = false
+			a.mcpFilePath = ""
 			a.mcpMu.Lock()
 			a.mcp = nil
-			for _, server := range a.config.mcpServers {
-				a.mcp = append(a.mcp, newMCPPeer(server))
-			}
+			a.mcpProblems = nil
 			a.mcpMu.Unlock()
-			if err := a.loadManagedMCP(ctx); err != nil {
-				return fmt.Errorf("load managed MCP servers: %w", err)
-			}
+			a.mcpManageMu.Unlock()
 		}
 		return err
 	})
