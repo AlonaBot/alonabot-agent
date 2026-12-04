@@ -14,9 +14,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -41,16 +44,16 @@ type conversationEntry struct {
 
 // registerConversation 登记三个对话入口：选项按钮、/ask 命令和触发词或唤醒词消息，都转入 converse。
 func (a *component) registerConversation(p *sdk.Plugin) {
-	button.On(p, agentChoice).Permission(sdk.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
+	button.On(p, agentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
 		return a.converse(c, message.Chain{message.Text(label)}, true)
 	})
-	p.Command("ask").Args("text").Permission(sdk.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, chain message.Chain) error {
+	p.Command("ask").Args("text").Permission(permissionapi.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, chain message.Chain) error {
 		c.StopPropagation()
 		chain = commandConversationChain(chain, c.Event().Payload.(*message.CreatedPayload).Chain)
 		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, true) })
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
-	p.On(sdk.MessageCreated).Filter(sdk.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(sdk.NotCommand()).Handle(func(c *sdk.EventContext) error {
+	p.On(eventapi.MessageCreated).Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.EventContext) error {
 		selected := a.config.model(c.Config().String("chat_model"))
 		if selected == nil || selected.modelType != modelChat {
 			missingChatModel.Do(func() {
@@ -78,7 +81,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			c.Logger().DebugContext(c, "Skipping free chat because no chat model is configured")
 			return nil
 		}
-		if c.Has(sdk.Admin) {
+		if c.Has(permissionapi.Admin) {
 			return c.Reply(c.T("agent.no_model.admin"))
 		}
 		return c.Reply(c.T("agent.no_model"))
@@ -234,7 +237,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 
 	// 5. 建立本轮工具目录与消息轮次，绑定发送工具，并按 RunPatch 收窄工具。
-	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
+	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
 	if err != nil {
 		if c.Err() != nil {
 			return c.Err()

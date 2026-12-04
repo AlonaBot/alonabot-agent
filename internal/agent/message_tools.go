@@ -14,6 +14,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -28,7 +30,7 @@ const (
 type messageCall interface {
 	context.Context
 	T(string, ...any) string
-	SendTo(string, message.Content, ...sdk.SendOption) (*message.SendResult, error)
+	SendTo(string, message.Content, ...sendapi.Option) (*message.SendResult, error)
 }
 
 // messageRound 持有一轮的目标声明、输入附件和发送历史；交互发送沿用延续调用的身份。
@@ -46,9 +48,9 @@ func newMessageRound(c messageCall, target taskTarget, conversation *sdk.Continu
 	r := &messageRound{context: c, conversation: conversation, target: target, scheduled: conversation == nil, attachments: attachments}
 	var err error
 	if r.scheduled {
-		r.description, err = sdk.DescribeMessage(c, target.session(), sdk.Via(target.Instance))
+		r.description, err = sendapi.DescribeMessage(c, target.session(), sendapi.Via(target.Instance))
 	} else {
-		r.description, err = conversation.DescribeMessage(target.session(), sdk.Via(target.Instance))
+		r.description, err = conversation.DescribeMessage(target.session(), sendapi.Via(target.Instance))
 	}
 	return r, err
 }
@@ -153,7 +155,7 @@ func (r *messageRound) messageSources(format message.MessageFormat) ([]string, b
 		}
 	}
 	available["attachment"] = available["attachment"] && !r.scheduled && len(r.attachments) > 0
-	available["local_path"] = isMediaFormat(format.Name) && available["media_ref"] && !r.scheduled && r.conversation.User() != "" && r.conversation.Has(sdk.Admin)
+	available["local_path"] = isMediaFormat(format.Name) && available["media_ref"] && !r.scheduled && r.conversation.User() != "" && r.conversation.Has(permissionapi.Admin)
 	sources := []string{}
 	if format.Status == message.SupportUnsupported {
 		return sources, false

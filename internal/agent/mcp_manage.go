@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 )
@@ -360,7 +360,7 @@ func (a *component) ensureMCPLoaded(ctx context.Context) (string, error) {
 	}
 	a.mcpMu.RUnlock()
 
-	if dataDir := sdk.PluginDataDir(ctx); dataDir != "" {
+	if dataDir := componentapi.DataDir(ctx); dataDir != "" {
 		path = filepath.Join(dataDir, mcpFileName)
 	}
 	var servers []mcpServer

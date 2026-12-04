@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	configapi "github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/options"
 	"gorm.io/gorm"
@@ -129,7 +130,7 @@ func (a *component) replacePersonaReferences(r *http.Request, oldName, newName s
 }
 
 func (a *component) personaReferences(ctx context.Context) (map[string][]personaReference, error) {
-	overrides, err := sdk.ProfileOverrides(ctx)
+	overrides, err := configapi.ProfileOverrides(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read profile overrides: %w", err)
 	}

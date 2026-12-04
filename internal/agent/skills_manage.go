@@ -20,7 +20,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"go.yaml.in/yaml/v3"
 )
@@ -600,7 +600,7 @@ func (a *component) ensureManagedSkillsDir(ctx context.Context) string {
 	if loaded {
 		return dir
 	}
-	if dataDir := sdk.PluginDataDir(ctx); dataDir != "" {
+	if dataDir := componentapi.DataDir(ctx); dataDir != "" {
 		dir = filepath.Join(dataDir, "skills")
 	}
 	skills, problems := readAllSkills(a.config.skillsDir, dir)

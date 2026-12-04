@@ -11,11 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 
@@ -131,9 +132,9 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	// 3. 预检明确拒绝时返回；其余状态提交一次，并将回执与错误一起写入历史。
 	var support message.SupportStatus
 	if r.scheduled {
-		support, err = sdk.CheckMessage(r.context, r.target.session(), chain, sdk.Via(r.target.Instance))
+		support, err = sendapi.CheckMessage(r.context, r.target.session(), chain, sendapi.Via(r.target.Instance))
 	} else {
-		support, err = r.conversation.CheckMessage(r.target.session(), chain, sdk.Via(r.target.Instance))
+		support, err = r.conversation.CheckMessage(r.target.session(), chain, sendapi.Via(r.target.Instance))
 	}
 	if err != nil {
 		return "", err
@@ -143,9 +144,9 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	}
 	var result *message.SendResult
 	if r.scheduled {
-		result, err = r.context.SendTo(r.target.session(), chain, sdk.Via(r.target.Instance), sdk.RequireOriginalSegmentIndexes())
+		result, err = r.context.SendTo(r.target.session(), chain, sendapi.Via(r.target.Instance), sendapi.RequireOriginalSegmentIndexes())
 	} else {
-		result, err = r.conversation.Send(chain, sdk.RequireOriginalSegmentIndexes())
+		result, err = r.conversation.Send(chain, sendapi.RequireOriginalSegmentIndexes())
 	}
 	receipt := sendReceipt(result, err)
 	r.history = append(r.history, conversationEntry{Role: roleAssistant, Kind: "rich", Content: summary + "\n" + messageJSON(receipt)})
@@ -365,7 +366,7 @@ func (r *messageRound) messageSource(source map[string]string, uploads map[strin
 			}
 			return attachment, nil
 		case "local_path":
-			if r.scheduled || r.conversation.User() == "" || !r.conversation.Has(sdk.Admin) {
+			if r.scheduled || r.conversation.User() == "" || !r.conversation.Has(permissionapi.Admin) {
 				return message.MediaSource{}, errcode.PermissionDenied.New("local_path requires an interactive Core Admin")
 			}
 			if !filepath.IsAbs(value) {

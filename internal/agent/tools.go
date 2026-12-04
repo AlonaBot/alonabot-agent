@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
@@ -234,7 +234,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	if runtime.GOOS == "windows" {
 		command = exec.CommandContext(ctx, "cmd", "/C", *input.Command)
 	}
-	command.Dir = sdk.PluginDataDir(ctx)
+	command.Dir = componentapi.DataDir(ctx)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
