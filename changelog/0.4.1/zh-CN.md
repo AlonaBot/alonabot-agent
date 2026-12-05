@@ -6,4 +6,4 @@
 
 ### 变更
 
-- 对话路由、权限、独立消息操作和翻译改用 SDK 分类包，源码依赖固定到 Core 提交 `eb43c618edc2` ([Core #384](https://github.com/AlonaBot/AlonaBot/pull/384))。
+- 对话路由、权限、独立消息操作和翻译改用 SDK 分类包 ([Core #384](https://github.com/AlonaBot/AlonaBot/pull/384))。
