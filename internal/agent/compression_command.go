@@ -4,6 +4,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -95,7 +96,7 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 		prefix := []provider.Message{{Role: roleSystem, Content: view.SystemText()}}
 		var suffix []provider.Message
 
-		catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(sdk.Admin), Capabilities: c.Event().Capabilities}, skills)
+		catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
 		if err != nil {
 			return compressionFailure(c, err)
 		}

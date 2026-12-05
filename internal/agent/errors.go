@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -174,5 +175,5 @@ func formatServiceError(c *sdk.ContinuationContext, baseKey string, err error) s
 
 // showDiagnostics 只在 Core 管理员的私聊中附带诊断；群聊成员都能看到回复，模型名与上游摘要不应外露。
 func showDiagnostics(c *sdk.ContinuationContext) bool {
-	return c.Has(sdk.Admin) && c.ChatType() == message.ChatPrivate
+	return c.Has(permissionapi.Admin) && c.ChatType() == message.ChatPrivate
 }

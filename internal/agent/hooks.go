@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/service"
@@ -586,7 +586,7 @@ func (a *component) generateHooks(c context.Context, selected *configuredModel, 
 
 // triggerMessage 取得创建事件的触发消息句柄，按钮等其他事件返回空串。
 func triggerMessage(event *message.Event) string {
-	if event.Type != sdk.MessageCreated.Name() {
+	if event.Type != eventapi.MessageCreated.Name() {
 		return ""
 	}
 	return event.Ref()
