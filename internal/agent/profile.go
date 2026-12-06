@@ -6,15 +6,15 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
 var (
-	profileList         = service.Proto[*pb.ProfileListRequest, *pb.ProfileListResponse]("core.profile.list")
-	profileCurrent      = service.Proto[*pb.ProfileCurrentRequest, *pb.ProfileCurrentResponse]("core.profile.current")
-	profileAssign       = service.Proto[*pb.ProfileAssignRequest, *pb.ProfileAssignResponse]("core.profile.assign")
-	profileSet          = service.Proto[*pb.ProfileSetRequest, *pb.ProfileSetResponse]("core.profile.set")
-	profileReplaceField = service.Proto[*pb.ProfileReplaceFieldRequest, *pb.ProfileReplaceFieldResponse]("core.profile.replace_field")
+	profileList         = rpc.Proto[*pb.ProfileListRequest, *pb.ProfileListResponse]("core.profile.list")
+	profileCurrent      = rpc.Proto[*pb.ProfileCurrentRequest, *pb.ProfileCurrentResponse]("core.profile.current")
+	profileAssign       = rpc.Proto[*pb.ProfileAssignRequest, *pb.ProfileAssignResponse]("core.profile.assign")
+	profileSet          = rpc.Proto[*pb.ProfileSetRequest, *pb.ProfileSetResponse]("core.profile.set")
+	profileReplaceField = rpc.Proto[*pb.ProfileReplaceFieldRequest, *pb.ProfileReplaceFieldResponse]("core.profile.replace_field")
 )
 
 func setProfile(c *sdk.CommandContext, path string, value any) error {

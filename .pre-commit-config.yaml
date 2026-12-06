@@ -10,7 +10,7 @@ repos:
         types: [go]
       - id: commentcheck
         name: comment format
-        entry: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.5.1-0.20261203071811-a5921fe1d57c -fix
+        entry: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.6.0-dev.0 -fix
         language: system
         types: [go]
       - id: golangci-lint

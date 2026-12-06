@@ -17,7 +17,7 @@ import (
 
 // generateStream 处理 @agent/llm.generate.stream：调度规则同 generate，每个文本事件经 emit 交付一个增量。
 // emit 失败时取消上游请求，并返回已交付部分与错误。
-func (a *component) generateStream(c *sdk.ServiceContext, req llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
+func (a *component) generateStream(c *sdk.RPCContext, req llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
 	// 1. 与 generate 共用 prepareGenerate，完成准入、模型选择和请求组装。
 	selected, request, err := a.prepareGenerate(c, req)
 	if err != nil {

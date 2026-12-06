@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -35,17 +36,21 @@ type conversationRecord struct {
 // TableName 固定会话目录的受管表名。
 func (conversationRecord) TableName() string { return "conversation_record" }
 
+// registerPages 登记需要管理会话的页面和接口，以及公开的静态资源。
 func (a *component) registerPages(p *sdk.Plugin) {
+	// 1. 登记管理页及其公开静态资源。
 	for _, declaration := range []struct{ path, title string }{
 		{"personas", "Personas"}, {"mcp", "MCP"}, {"skills", "Skills"}, {"memory", "Memory"}, {"tasks", "User tasks"},
 	} {
-		p.Route(http.MethodGet, "/pages/"+declaration.path).Page(declaration.title).HandleFunc(a.servePage)
+		web.Register(p, web.Route{Method: http.MethodGet, Path: "/pages/" + declaration.path, PageTitle: declaration.title, Handler: http.HandlerFunc(a.servePage)})
 	}
 	assets, err := fs.Sub(pageFiles, "pages/assets")
 	if err != nil {
 		panic(err)
 	} // embed 的目录在构建时确定。
-	p.Route(http.MethodGet, "/pages/assets/").Public(sdk.AuthStatic).Handle(http.StripPrefix("/pages/assets/", http.FileServerFS(assets)))
+	web.Register(p, web.Route{Method: http.MethodGet, Path: "/pages/assets/", Auth: web.AuthStatic, Handler: http.StripPrefix("/pages/assets/", http.FileServerFS(assets))})
+
+	// 2. 以管理会话认证登记页面的业务接口。
 	for _, route := range []struct{ method, path string }{
 		{"GET", "personas"}, {"POST", "personas"}, {"PUT", "personas"}, {"DELETE", "personas"},
 		{"GET", "mcp"}, {"POST", "mcp"}, {"PUT", "mcp"}, {"DELETE", "mcp"}, {"POST", "mcp/reconnect"}, {"POST", "mcp/reload"},
@@ -54,7 +59,7 @@ func (a *component) registerPages(p *sdk.Plugin) {
 		{"GET", "conversation"}, {"DELETE", "conversation"},
 		{"GET", "tasks"}, {"POST", "tasks"}, {"PUT", "tasks"}, {"DELETE", "tasks"},
 	} {
-		p.Route(route.method, "/pages/api/"+route.path).HandleFunc(a.pageData)
+		web.Register(p, web.Route{Method: route.method, Path: "/pages/api/" + route.path, Handler: http.HandlerFunc(a.pageData)})
 	}
 }
 

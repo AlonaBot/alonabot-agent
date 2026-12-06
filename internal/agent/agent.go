@@ -16,8 +16,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/options"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/AlonaBot/sdk/task"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/AlonaBot/alonabot-agent/provider"
 	"gorm.io/gorm"
 )
@@ -125,18 +126,18 @@ func Register(p *sdk.Plugin) {
 		return err
 	})
 
-	// 3. 登记命令、对话、HTTP 路由、任务、记忆工具和模型服务。
+	// 3. 登记命令、对话、HTTP 路由、任务、记忆工具和 RPC。
 	p.OnStop(a.closeMCP)
 	a.registerCommands(p)
 	a.registerConversation(p)
-	p.Route(http.MethodPost, "/models/discover").HandleFunc(a.discoverModels)
-	p.Route(http.MethodPost, "/models/test").HandleFunc(a.testModel)
-	p.Route(http.MethodGet, "/models/usage").HandleFunc(a.modelsUsage)
+	web.Register(p, web.Route{Method: http.MethodPost, Path: "/models/discover", Handler: http.HandlerFunc(a.discoverModels)})
+	web.Register(p, web.Route{Method: http.MethodPost, Path: "/models/test", Handler: http.HandlerFunc(a.testModel)})
+	web.Register(p, web.Route{Method: http.MethodGet, Path: "/models/usage", Handler: http.HandlerFunc(a.modelsUsage)})
 	task.On(p, agentTask).Handle(a.scheduled)
 	registerMemory(p)
-	service.Serve(p, llm.GenerateService).Access(service.AccessPublic).Reentrant().Handle(a.generate)
-	service.ServeStream(p, llm.GenerateStreamService).Access(service.AccessPublic).Reentrant().Handle(a.generateStream)
-	service.Serve(p, llm.EmbedService).Access(service.AccessPublic).Reentrant().Handle(a.embed)
+	rpc.Register(p, llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(a.generate)
+	rpc.RegisterStream(p, llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(a.generateStream)
+	rpc.Register(p, llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(a.embed)
 	options.Serve(p, modelsServiceName, a.models)
 	options.Serve(p, "personas", a.personaOptions)
 	a.registerPages(p)

@@ -12,9 +12,10 @@ import (
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/sdk"
+	configapi "github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/options"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -99,7 +100,9 @@ func (a *component) setBasePersona(name string) {
 	a.personaMu.Unlock()
 }
 
+// replacePersonaReferences 按当前管理请求的授权更新人格引用，同步已发布的基础人格。
 func (a *component) replacePersonaReferences(r *http.Request, oldName, newName string) (*pb.ProfileReplaceFieldResponse, error) {
+	// 1. 编码旧值与新值，新名称为空时请求清除覆盖。
 	oldJSON, err := json.Marshal(oldName)
 	if err != nil {
 		return nil, err
@@ -112,9 +115,11 @@ func (a *component) replacePersonaReferences(r *http.Request, oldName, newName s
 		}
 		newJSON = string(encoded)
 	}
+
+	// 2. 传入绑定当前请求的管理凭证，基础配置发布后同步本地快照。
 	resp, err := profileReplaceField.Call(r.Context(), &pb.ProfileReplaceFieldRequest{
 		Path:         "default_persona",
-		AdminGrant:   sdk.AdminGrant(r),
+		AdminGrant:   web.AdminGrant(r),
 		OldValueJson: string(oldJSON),
 		NewValueJson: newJSON,
 	})
@@ -128,8 +133,10 @@ func (a *component) replacePersonaReferences(r *http.Request, oldName, newName s
 	return resp, nil
 }
 
+// personaReferences 按人格名称汇总 Profile 引用；读取或解析覆盖失败时保留原错返回。
 func (a *component) personaReferences(ctx context.Context) (map[string][]personaReference, error) {
-	overrides, err := sdk.ProfileOverrides(ctx)
+	// 1. 读取本组件的覆盖快照和 Core 的 Profile 名称、会话数。
+	overrides, err := configapi.ProfileOverrides(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read profile overrides: %w", err)
 	}
@@ -137,6 +144,8 @@ func (a *component) personaReferences(ctx context.Context) (map[string][]persona
 	if err != nil {
 		return nil, fmt.Errorf("list profiles: %w", err)
 	}
+
+	// 2. 用各 Profile 的有效人格归组，并按 Profile ID 稳定排序。
 	base := a.getBasePersona()
 	result := make(map[string][]personaReference)
 	for _, profile := range profiles.Profiles {

@@ -18,7 +18,7 @@ import (
 
 // generate 处理 @agent/llm.generate：准入校验后只调度 BeforeRequest 与 OnResponse，向所选模型发送一次请求。
 // 失败时与错误一起返回已生成的部分文本和实际模型，供 OnResponse 观察。
-func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response llm.Response, generationError error) {
+func (a *component) generate(c *sdk.RPCContext, req llm.Request) (response llm.Response, generationError error) {
 	// 1. 校验独立生成的准入、模型与消息。
 	selected, request, err := a.prepareGenerate(c, req)
 	if err != nil {
@@ -77,7 +77,7 @@ func (a *component) generate(c *sdk.ServiceContext, req llm.Request) (response l
 
 // allowModelService 只放行列在 llm_service_allowed_plugins 中的直接调用方，"*" 放行所有插件；
 // 调用方为空时总是拒绝，错误为 PermissionDenied。
-func (a *component) allowModelService(c *sdk.ServiceContext) error {
+func (a *component) allowModelService(c *sdk.RPCContext) error {
 	caller := c.Caller()
 	allowed := a.config.llmServiceAllowedPlugins
 	if caller == "" || !slices.Contains(allowed, "*") && !slices.Contains(allowed, caller) {
@@ -88,7 +88,7 @@ func (a *component) allowModelService(c *sdk.ServiceContext) error {
 
 // prepareGenerate 校验独立生成请求并选定模型，返回可直接发送的 Provider 请求。未指定模型时使用 Profile 的
 // chat_model，MaxOutputTokens 为 0 时使用模型的 maxTokens；错误都带 errcode，可直接返回给调用方。
-func (a *component) prepareGenerate(c *sdk.ServiceContext, req llm.Request) (*configuredModel, provider.Request, error) {
+func (a *component) prepareGenerate(c *sdk.RPCContext, req llm.Request) (*configuredModel, provider.Request, error) {
 	// 1. 按 Core 认证的直接调用方做准入，校验消息、角色与输出上限，并解析模型。
 	if err := a.allowModelService(c); err != nil {
 		return nil, provider.Request{}, err

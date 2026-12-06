@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -57,20 +58,21 @@ func (a *component) updateSettingsFor(c context.Context, session string, update 
 	})
 }
 
+// registerCommands 登记对话管理与 Profile 命令，并按操作要求设置用户或管理员权限。
 func (a *component) registerCommands(p *sdk.Plugin) {
-	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(sdk.User).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
-	p.Command("agent", "on").Permission(sdk.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
+	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(permissionapi.User).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
+	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return setProfile(c, "triggers", []string{"mention", "wake_word", "private"})
 	})
-	p.Command("agent", "off").Permission(sdk.Admin).Description("Disable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
+	p.Command("agent", "off").Permission(permissionapi.Admin).Description("Disable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return setProfile(c, "triggers", []string{})
 	})
-	p.Command("persona").Args("name").Optional("name").Permission(sdk.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
-	p.Command("provider").Args("name").Optional("name").Permission(sdk.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
-	p.Command("profile").Args("name").Optional("name").Permission(sdk.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
-	p.Command("new").Alias("reset").Permission(sdk.User).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
+	p.Command("persona").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
+	p.Command("provider").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
+	p.Command("profile").Args("name").Optional("name").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
+	p.Command("new").Alias("reset").Permission(permissionapi.User).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		if err := a.resetConversation(c); err != nil {
 			return err

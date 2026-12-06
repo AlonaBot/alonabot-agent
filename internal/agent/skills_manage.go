@@ -20,7 +20,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"go.yaml.in/yaml/v3"
 )
@@ -592,7 +592,9 @@ func (a *component) skillRootForSource(managedDir, source string) (string, error
 	}
 }
 
+// ensureManagedSkillsDir 解析组件技能目录并缓存技能清单，加载问题保存在 skillProblems。
 func (a *component) ensureManagedSkillsDir(ctx context.Context) string {
+	// 1. 已加载时直接返回缓存路径。
 	a.skillsMu.RLock()
 	loaded := a.managedSkillsLoaded
 	dir := a.managedSkillsDir
@@ -600,10 +602,14 @@ func (a *component) ensureManagedSkillsDir(ctx context.Context) string {
 	if loaded {
 		return dir
 	}
-	if dataDir := sdk.PluginDataDir(ctx); dataDir != "" {
+
+	// 2. 按组件数据目录定位技能文件，并读取外部与托管技能。
+	if dataDir := componentapi.DataDir(ctx); dataDir != "" {
 		dir = filepath.Join(dataDir, "skills")
 	}
 	skills, problems := readAllSkills(a.config.skillsDir, dir)
+
+	// 3. 首次发布清单和加载问题；并发调用沿用已发布的路径。
 	a.skillsMu.Lock()
 	if !a.managedSkillsLoaded {
 		a.managedSkillsDir = dir

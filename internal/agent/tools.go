@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
@@ -49,10 +49,13 @@ type toolCatalog struct {
 	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
 }
 
+// listTools 汇总当前身份可见的 Core、MCP 与本地工具；Core 查询或调用取消时返回错误。
+// 单个 MCP 连接失败时记录原因，并保留其余来源的工具。
 func (a *component) listTools(c interface {
 	context.Context
 	Config() config.Values
 }, logger *slog.Logger, actor taskActor, skills []skill) (toolCatalog, error) {
+	// 1. 读取 Core 准许列出的工具，并按记忆配置与当前管理员身份收窄本地工具。
 	core, err := toolapi.List(c)
 	if err != nil {
 		return toolCatalog{}, err
@@ -62,7 +65,7 @@ func (a *component) listTools(c interface {
 		if tool.Name == memoryTool && !c.Config().Bool("memory_enabled") {
 			continue
 		}
-		tools = append(tools, roundTool{original: tool.Name, blocked: actor.Creator.User == "" && tool.Policy == "confirm", definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
+		tools = append(tools, roundTool{original: tool.Name, blocked: actor.Creator.User == "" && tool.Policy == toolapi.PolicyConfirm, definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
 	if actor.Creator.User != "" && actor.Admin {
 		tools = append(tools, roundTool{original: shellTool, shell: true, definition: provider.Tool{
@@ -70,6 +73,8 @@ func (a *component) listTools(c interface {
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 		}})
 	}
+
+	// 2. 汇总本轮 MCP 连接的工具，记录单个来源失败并响应调用取消。
 	for _, peer := range a.mcpSnapshotFor(c) {
 		session, entries, err := peer.tools(c)
 		var additions []roundTool
@@ -96,6 +101,8 @@ func (a *component) listTools(c interface {
 		}
 		tools = append(tools, additions...)
 	}
+
+	// 3. 为外部工具分配模型可用名称，并加入技能与任务工具。
 	catalog := mapTools(tools)
 	addSkillTool(&catalog, skills)
 	a.addTaskTools(c, actor, &catalog)
@@ -215,6 +222,8 @@ func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments js
 	return t.peer.config.sanitize(toolResult(content, err))
 }
 
+// runShell 经 Core 确认后在组件数据目录执行命令，将非零退出码连同完整输出返回。
+// 参数、确认、启动或结果编码失败时返回错误。
 func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	var input struct {
 		Command *string `json:"command"`
@@ -234,7 +243,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	if runtime.GOOS == "windows" {
 		command = exec.CommandContext(ctx, "cmd", "/C", *input.Command)
 	}
-	command.Dir = sdk.PluginDataDir(ctx)
+	command.Dir = componentapi.DataDir(ctx)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()

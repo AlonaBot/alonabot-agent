@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -43,18 +43,18 @@ var errConversationReset = errcode.Cancelled.New("conversation reset during turn
 
 // hookRun 持有一次 Run 或独立生成的钩子快照、注入及已确认结果。
 type hookRun struct {
-	agent             *component           // agent 指向本轮使用的组件及配置。
-	meta              hook.Meta            // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
-	routes            []service.Descriptor // routes 保存开始时准入并排序的服务快照，整轮保持不变。
-	injections        []hook.Injection     // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
-	inputs            []hook.TurnInput     // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
-	deliveries        []hook.Delivery      // deliveries 按实际投递顺序保存正文、消息句柄与失败。
-	result            agentapi.RunResult   // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
-	runRequestPatched bool                 // runRequestPatched 记录本轮是否已应用 RunPatch.Request，即使消息文本保持相同。
-	historyWritten    bool                 // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
-	runMaxTokens      *int                 // runMaxTokens 保存 BeforeRun 覆盖的输出上限；nil 表示沿用各模型配置。
-	requestMaxTokens  *int                 // requestMaxTokens 保存当前请求的输出上限；请求开始时继承 runMaxTokens，nil 表示沿用模型配置。
-	requestTools      *[]string            // requestTools 保存当前请求实际可见的工具名；首次请求 Patch 完成前为 nil。
+	agent             *component         // agent 指向本轮使用的组件及配置。
+	meta              hook.Meta          // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
+	routes            []rpc.Descriptor   // routes 保存开始时准入并排序的服务快照，整轮保持不变。
+	injections        []hook.Injection   // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
+	inputs            []hook.TurnInput   // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
+	deliveries        []hook.Delivery    // deliveries 按实际投递顺序保存正文、消息句柄与失败。
+	result            agentapi.RunResult // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
+	runRequestPatched bool               // runRequestPatched 记录本轮是否已应用 RunPatch.Request，即使消息文本保持相同。
+	historyWritten    bool               // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
+	runMaxTokens      *int               // runMaxTokens 保存 BeforeRun 覆盖的输出上限；nil 表示沿用各模型配置。
+	requestMaxTokens  *int               // requestMaxTokens 保存当前请求的输出上限；请求开始时继承 runMaxTokens，nil 表示沿用模型配置。
+	requestTools      *[]string          // requestTools 保存当前请求实际可见的工具名；首次请求 Patch 完成前为 nil。
 }
 
 // hookError 标记应交由调用入口处理的必需修改钩子错误，并保留原始错误链。
@@ -89,7 +89,7 @@ func (a *component) newHookRun(ctx context.Context, meta hook.Meta, inputs []hoo
 	if len(allowed) == 0 {
 		return h, nil
 	}
-	routes, err := service.Discover(ctx, service.Filter{})
+	routes, err := rpc.Discover(ctx, rpc.Filter{})
 	if err != nil {
 		return h, &hookError{err}
 	}
@@ -101,13 +101,13 @@ func (a *component) newHookRun(ctx context.Context, meta hook.Meta, inputs []hoo
 func schemaID[T any]() string { t := reflect.TypeFor[T](); return t.PkgPath() + "." + t.Name() }
 
 // hookCall 顺序调用匹配阶段的服务；可跳过的失败由本层记录，必需失败保留原因返回入口。
-func hookCall[In, Out any](ctx context.Context, h *hookRun, stage string, in func() In, apply func(service.Descriptor, Out) error, observer bool) error {
+func hookCall[In, Out any](ctx context.Context, h *hookRun, stage string, in func() In, apply func(rpc.Descriptor, Out) error, observer bool) error {
 	for _, r := range h.routes {
 		// 1. 用输入输出 Schema 匹配阶段，后序路由读取前序 Patch 的结果。
 		if r.InputSchemaID != schemaID[In]() || r.OutputSchemaID != schemaID[Out]() {
 			continue
 		}
-		out, err := service.JSON[In, Out](r.Target).Call(ctx, in())
+		out, err := rpc.JSON[In, Out](r.Target).Call(ctx, in())
 		if err == nil {
 			err = apply(r, out)
 		}
@@ -131,7 +131,7 @@ func hookCall[In, Out any](ctx context.Context, h *hookRun, stage string, in fun
 }
 
 // changes 先校验插件注入的所有权与作用域，再按插件、作用域和 Key 更新运行态存储。
-func (h *hookRun) changes(r service.Descriptor, changes []hook.InjectionChange) error {
+func (h *hookRun) changes(r rpc.Descriptor, changes []hook.InjectionChange) error {
 	// 1. 整批校验通过后才修改注入存储。
 	for _, change := range changes {
 		if r.PluginID == agentPluginID || change.Key == "" || change.Scope != hook.Run && change.Scope != hook.Request || change.Op != hook.Upsert && change.Op != hook.Delete || h.meta.RunID == "" && change.Scope == hook.Run {
@@ -237,7 +237,7 @@ func promptTimezone(name string) (*time.Location, error) {
 func (h *hookRun) beforeRun(ctx context.Context, req *agentapi.RunRequest) error {
 	return hookCall[hook.RunInput, hook.RunPatch](ctx, h, "BeforeRun", func() hook.RunInput {
 		return hook.RunInput{Meta: h.meta, Request: *req, Inputs: h.inputs, Injections: h.effective(nil)}
-	}, func(r service.Descriptor, p hook.RunPatch) error {
+	}, func(r rpc.Descriptor, p hook.RunPatch) error {
 		return h.applyRunPatch(r, p, req)
 	}, false)
 }
@@ -270,7 +270,7 @@ func (h *hookRun) beforeRequest(ctx context.Context, view *hook.RequestView, bas
 	replaced := false
 	err := hookCall[hook.RequestInput, hook.RequestPatch](ctx, h, "BeforeRequest", func() hook.RequestInput {
 		return hook.RequestInput{Meta: h.meta, Request: *view, Injections: h.effective(base)}
-	}, func(r service.Descriptor, p hook.RequestPatch) error {
+	}, func(r rpc.Descriptor, p hook.RequestPatch) error {
 		return h.applyRequestPatch(r, p, view, &replaced)
 	}, false)
 
@@ -362,7 +362,7 @@ func hookFailure(err error) *agentapi.Failure {
 func (h *hookRun) onResponse(ctx context.Context, response llm.Response, err error) {
 	_ = hookCall[hook.ResponseOutcome, hook.Observed](context.WithoutCancel(ctx), h, "OnResponse", func() hook.ResponseOutcome {
 		return hook.ResponseOutcome{Meta: h.meta, Response: response, Failure: hookFailure(err)}
-	}, func(service.Descriptor, hook.Observed) error { return nil }, true)
+	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 	h.injections = slices.DeleteFunc(h.injections, func(v hook.Injection) bool { return v.Scope == hook.Request })
 	if h.meta.RunID != "" {
 		h.result.Steps = append(h.result.Steps, agentapi.RunStep{Kind: agentapi.ModelStep, RequestID: h.meta.RequestID, Model: &response})
@@ -393,7 +393,7 @@ func (h *hookRun) afterRun(ctx context.Context, err error) {
 	// 2. 去除原调用取消信号，继续按快照通知观察者。
 	_ = hookCall[hook.RunOutcome, hook.Observed](context.WithoutCancel(ctx), h, "AfterRun", func() hook.RunOutcome {
 		return hook.RunOutcome{Meta: h.meta, Result: h.result, Inputs: h.inputs, Deliveries: h.deliveries, HistoryWritten: h.historyWritten, Failure: hookFailure(err)}
-	}, func(service.Descriptor, hook.Observed) error { return nil }, true)
+	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 }
 
 // responseFrom 保留实际模型、文本、停止原因和可选用量，零用量通过指针保留。
@@ -586,14 +586,14 @@ func (a *component) generateHooks(c context.Context, selected *configuredModel, 
 
 // triggerMessage 取得创建事件的触发消息句柄，按钮等其他事件返回空串。
 func triggerMessage(event *message.Event) string {
-	if event.Type != sdk.MessageCreated.Name() {
+	if event.Type != eventapi.MessageCreated.Name() {
 		return ""
 	}
 	return event.Ref()
 }
 
 // applyRequestPatch 校验并应用当前请求的可写字段与插件注入，保留模型工具描述。
-func (h *hookRun) applyRequestPatch(r service.Descriptor, p hook.RequestPatch, view *hook.RequestView, replaced *bool) error {
+func (h *hookRun) applyRequestPatch(r rpc.Descriptor, p hook.RequestPatch, view *hook.RequestView, replaced *bool) error {
 	// 1. 校验并应用模型、输出上限、人格和文本消息。
 	if p.Model != nil {
 		if err := h.validateModel(*p.Model); err != nil {
@@ -642,8 +642,8 @@ func (h *hookRun) applyRequestPatch(r service.Descriptor, p hook.RequestPatch, v
 }
 
 // allowedHookRoutes 按插件名单筛选快照，并按优先级、插件 ID、路由 ID 排序。
-func allowedHookRoutes(routes []service.Descriptor, allowed []string) []service.Descriptor {
-	var selected []service.Descriptor
+func allowedHookRoutes(routes []rpc.Descriptor, allowed []string) []rpc.Descriptor {
+	var selected []rpc.Descriptor
 	for _, r := range routes {
 		if slices.Contains(allowed, "*") || slices.Contains(allowed, r.PluginID) {
 			selected = append(selected, r)
@@ -668,7 +668,7 @@ func skipHookFailure(optional, observer bool, code errcode.Code) bool {
 }
 
 // applyRunPatch 应用一个 BeforeRun 钩子的 RunPatch：先替换请求，再更新注入。
-func (h *hookRun) applyRunPatch(r service.Descriptor, p hook.RunPatch, req *agentapi.RunRequest) error {
+func (h *hookRun) applyRunPatch(r rpc.Descriptor, p hook.RunPatch, req *agentapi.RunRequest) error {
 	// 1. Patch 带完整请求时，校验模型与请求后整体替换 req，标记 runRequestPatched，并以新请求的 MaxOutputTokens 作为 Run 级输出上限。
 	if p.Request != nil {
 		if err := h.validateModel(p.Request.Input.Model); err != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -138,7 +139,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 
 		for _, chunk := range chunks {
-			result, err := c.SendTo(task.Target.session(), message.Text(chunk), sdk.Via(task.Target.Instance))
+			result, err := c.SendTo(task.Target.session(), message.Text(chunk), sendapi.Via(task.Target.Instance))
 
 			// 在处理发送错误前保存该段已确认的投递事实。
 			h.delivery(chunk, []messageReceipt{sendReceipt(result, err)})
