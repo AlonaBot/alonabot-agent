@@ -15,9 +15,9 @@ The existing GORM dependency uses upstream releases pinned in `go.mod`.
 
 ## SDK callback types
 
-Commands use `sdk.CommandContext`, platform events use `sdk.EventContext`, services use `sdk.ServiceContext`, and scheduled tasks use `sdk.TaskContext`. Conversations run in `sdk.ContinuationContext`. Memory scopes share a small identity interface; tool catalogs share standard `context.Context` and an explicit identity snapshot.
+Commands use `sdk.CommandContext`, platform events use `sdk.EventContext`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Model RPCs and AI hooks use `sdk.RPCContext`. AI tools use `sdk.ToolContext`. The memory tool and private memory RPC register separately and share trusted identity checks and transaction handling. Management endpoints and pages register through `web.Register`.
 
-These source interfaces require a Core SDK with specialized Context types. Use a local Go workspace for cross-repository development, then update the SDK reference in `go.mod` to a version containing these interfaces for the coordinated release.
+These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0`.
 
 ## Verify a change
 

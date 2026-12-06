@@ -65,7 +65,7 @@ func (a *component) listTools(c interface {
 		if tool.Name == memoryTool && !c.Config().Bool("memory_enabled") {
 			continue
 		}
-		tools = append(tools, roundTool{original: tool.Name, blocked: actor.Creator.User == "" && tool.Policy == "confirm", definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
+		tools = append(tools, roundTool{original: tool.Name, blocked: actor.Creator.User == "" && tool.Policy == toolapi.PolicyConfirm, definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
 	if actor.Creator.User != "" && actor.Admin {
 		tools = append(tools, roundTool{original: shellTool, shell: true, definition: provider.Tool{

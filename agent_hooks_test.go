@@ -59,7 +59,7 @@ func TestAgentHooks(t *testing.T) {
 	// 2. 测试入口登记钩子，夹具普通源码携带所需 Schema。
 	var outcomes []hook.RunOutcome
 	var personas []string
-	hook.BeforeRequest(caller, "semantic_memory").Handle(func(c *sdk.ServiceContext, in hook.RequestInput) (hook.RequestPatch, error) {
+	hook.BeforeRequest(caller, "semantic_memory").Handle(func(c *sdk.RPCContext, in hook.RequestInput) (hook.RequestPatch, error) {
 		mu.Lock()
 		personas = append(personas, in.Request.Persona)
 		mu.Unlock()
@@ -81,7 +81,7 @@ func TestAgentHooks(t *testing.T) {
 		}
 		return hook.RequestPatch{}, nil
 	})
-	hook.AfterRun(caller, "capture").Handle(func(c *sdk.ServiceContext, in hook.RunOutcome) error {
+	hook.AfterRun(caller, "capture").Handle(func(c *sdk.RPCContext, in hook.RunOutcome) error {
 		mu.Lock()
 		defer mu.Unlock()
 		outcomes = append(outcomes, in)

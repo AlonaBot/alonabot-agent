@@ -104,7 +104,7 @@ jobs:
           fi
       - name: 检查注释格式
         if: needs.repository.outputs.has_go == 'true'
-        run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.5.1-0.20261203071811-a5921fe1d57c .
+        run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.6.0-dev.0 .
       - name: 静态检查
         if: needs.repository.outputs.has_go == 'true'
         run: go vet ./...

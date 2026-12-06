@@ -15,9 +15,9 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 ## SDK 回调类型
 
-命令使用 `sdk.CommandContext`，平台事件使用 `sdk.EventContext`，服务使用 `sdk.ServiceContext`，调度任务使用 `sdk.TaskContext`。对话在 `sdk.ContinuationContext` 中执行。记忆作用域共用所需身份的小接口；工具目录共用标准 `context.Context` 与显式身份快照。
+命令使用 `sdk.CommandContext`，平台事件使用 `sdk.EventContext`，调度任务使用 `sdk.TaskContext`，对话使用 `sdk.ContinuationContext`。模型 RPC 和 AI Hook 使用 `sdk.RPCContext`，AI 工具使用 `sdk.ToolContext`。记忆工具和私有记忆 RPC 分别登记，共用可信身份校验与事务处理。管理接口和页面通过 `web.Register` 登记。
 
-这组源码接口需要包含专用 Context 的 Core SDK。跨仓开发通过本地 Go workspace 选择对应 Core；配套发行时将 `go.mod` 的 SDK 引用更新到包含这些接口的版本。
+这组源码接口需要 `v0.6.0-dev.0` 版 Core SDK 与 `alonabot` CLI。
 
 ## 验证改动
 
