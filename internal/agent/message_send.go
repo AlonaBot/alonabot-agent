@@ -81,6 +81,8 @@ type messageDelivery struct {
 	ResendSafe        bool     `json:"resend_safe,omitempty"` // 仅明确拒绝或尚未尝试的投递可补发。
 }
 
+// sendMessage 校验并确认富消息后提交一次发送，将回执与投递错误完整保存在结果 JSON 和历史中。
+// 发送前的解析、确认、上传或预检失败直接返回错误。
 func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
 	var input struct {

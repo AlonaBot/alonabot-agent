@@ -58,6 +58,7 @@ func (a *component) updateSettingsFor(c context.Context, session string, update 
 	})
 }
 
+// registerCommands 登记对话管理与 Profile 命令，并按操作要求设置用户或管理员权限。
 func (a *component) registerCommands(p *sdk.Plugin) {
 	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(permissionapi.User).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {

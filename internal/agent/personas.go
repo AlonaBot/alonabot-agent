@@ -129,7 +129,9 @@ func (a *component) replacePersonaReferences(r *http.Request, oldName, newName s
 	return resp, nil
 }
 
+// personaReferences 按人格名称汇总 Profile 引用；读取或解析覆盖失败时保留原错返回。
 func (a *component) personaReferences(ctx context.Context) (map[string][]personaReference, error) {
+	// 1. 读取本组件的覆盖快照和 Core 的 Profile 名称、会话数。
 	overrides, err := configapi.ProfileOverrides(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read profile overrides: %w", err)
@@ -138,6 +140,8 @@ func (a *component) personaReferences(ctx context.Context) (map[string][]persona
 	if err != nil {
 		return nil, fmt.Errorf("list profiles: %w", err)
 	}
+
+	// 2. 用各 Profile 的有效人格归组，并按 Profile ID 稳定排序。
 	base := a.getBasePersona()
 	result := make(map[string][]personaReference)
 	for _, profile := range profiles.Profiles {

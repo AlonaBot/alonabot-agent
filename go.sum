@@ -4,14 +4,8 @@ cloud.google.com/go/auth/oauth2adapt v0.2.3 h1:MlxF+Pd3OmSudg/b1yZ5lJwoXCEaeedAg
 cloud.google.com/go/auth/oauth2adapt v0.2.3/go.mod h1:tMQXOfZzFuNuUxOypHlQEXgdfX5cuhwU+ffUuXRJE8I=
 cloud.google.com/go/compute/metadata v0.5.0 h1:Zr0eK8JbFv6+Wi4ilXAR8FJ3wyNdpxHKJNPos6LTZOY=
 cloud.google.com/go/compute/metadata v0.5.0/go.mod h1:aHnloV2TPI38yx4s9+wAZhHykWvVCfu7hQbF+9CWoiY=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261202070303-4ba626c5191c h1:BQLyyxetQSURNvLXJJ4vreevmJ3bZRDC7XlVt2wDV0Q=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261202070303-4ba626c5191c/go.mod h1:tCzyYoM/myXWV+X+DBWfIv2JCho1mNcjcI1F+j+rxEY=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261203154018-cd28038f00c5 h1:cV8eFXI2iOIpwF0k/bZYHGd9guw43XC9MvsCDS2SFDY=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261203154018-cd28038f00c5/go.mod h1:tCzyYoM/myXWV+X+DBWfIv2JCho1mNcjcI1F+j+rxEY=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261204013800-de341fb93148 h1:f6a8L0aJDtsXiH/lzT77lC5ka5WLe4Qo/STlvluPRsY=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261204013800-de341fb93148/go.mod h1:tCzyYoM/myXWV+X+DBWfIv2JCho1mNcjcI1F+j+rxEY=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261204175643-eb43c618edc2 h1:+W23ehhTCmFbqPhGQ9Xdpm+WfRV/H9F1EmMqdjCpKfE=
-github.com/AlonaBot/AlonaBot v0.5.1-0.20261204175643-eb43c618edc2/go.mod h1:tCzyYoM/myXWV+X+DBWfIv2JCho1mNcjcI1F+j+rxEY=
+github.com/AlonaBot/AlonaBot v0.5.1-0.20261205235818-2a71d9ee117f h1:Pqmtc4y8v5e7ldiChmH+3XdV4ZWTthvBH1hC97XSK8M=
+github.com/AlonaBot/AlonaBot v0.5.1-0.20261205235818-2a71d9ee117f/go.mod h1:tCzyYoM/myXWV+X+DBWfIv2JCho1mNcjcI1F+j+rxEY=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3/go.mod h1:XtxD48QPInqoj+GMlcRlXHEYsoOxFnP6w2JgIZ9rDS4=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=

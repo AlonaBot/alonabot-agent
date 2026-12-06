@@ -44,6 +44,7 @@ type messageRound struct {
 	history      []conversationEntry            // 按正文与富消息提交顺序追加；富消息保存文字摘要与回执。
 }
 
+// newMessageRound 读取目标格式并建立轮次；查询失败时返回已建立的轮次与原错。
 func newMessageRound(c messageCall, target taskTarget, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*messageRound, error) {
 	r := &messageRound{context: c, conversation: conversation, target: target, scheduled: conversation == nil, attachments: attachments}
 	var err error

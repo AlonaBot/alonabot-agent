@@ -342,7 +342,10 @@ func mergeLegacyMCP(configServers, dbServers []mcpServer) []mcpServer {
 	return merged
 }
 
+// ensureMCPLoaded 读取 mcp.json 或迁移旧配置并缓存连接目录；文件问题保存在 mcpProblems。
+// 旧数据库读取失败时返回路径与原错，下一次调用继续尝试加载。
 func (a *component) ensureMCPLoaded(ctx context.Context) (string, error) {
+	// 1. 复用已加载目录，首次加载通过管理锁串行执行。
 	a.mcpMu.RLock()
 	loaded := a.mcpLoaded
 	path := a.mcpFilePath
@@ -360,6 +363,7 @@ func (a *component) ensureMCPLoaded(ctx context.Context) (string, error) {
 	}
 	a.mcpMu.RUnlock()
 
+	// 2. 读取 mcp.json；文件缺失时合并旧配置和数据库记录，保留迁移或文件问题。
 	if dataDir := componentapi.DataDir(ctx); dataDir != "" {
 		path = filepath.Join(dataDir, mcpFileName)
 	}
@@ -405,6 +409,7 @@ func (a *component) ensureMCPLoaded(ctx context.Context) (string, error) {
 		return path, migrationErr
 	}
 
+	// 3. 建立连接目录，并同时发布路径、加载状态与问题列表。
 	peers := make([]*mcpPeer, 0, len(servers))
 	for _, server := range servers {
 		peer := newMCPPeer(server)
