@@ -68,7 +68,7 @@ func TestModelServices(t *testing.T) {
 	// 2. 独立调用方通过 SDK 发起模型服务调用，核对交付与最终结果。
 	caller := modelservicecaller.New()
 	caller.Command("modelservices").Handle(func(c *sdk.CommandContext) (message.Content, error) {
-		embedded, err := llm.Embed(c, llm.EmbedRequest{Inputs: []string{"first", "second"}})
+		embedded, err := modelservicecaller.Embed(c, llm.EmbedRequest{Inputs: []string{"first", "second"}})
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +78,7 @@ func TestModelServices(t *testing.T) {
 		var text strings.Builder
 		var sequence uint64
 		var requestID string
-		response, err := llm.GenerateStream(c, llm.Request{Messages: []llm.Message{{Role: "user", Text: "hello"}}}, func(delta llm.Delta) error {
+		response, err := modelservicecaller.GenerateStream(c, llm.Request{Messages: []llm.Message{{Role: "user", Text: "hello"}}}, func(delta llm.Delta) error {
 			if delta.Sequence != sequence || delta.RequestID == "" || requestID != "" && requestID != delta.RequestID {
 				return fmt.Errorf("unexpected delta: %+v", delta)
 			}

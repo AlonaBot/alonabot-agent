@@ -56,17 +56,17 @@ func TestAgentHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. 测试入口登记钩子，夹具普通源码携带所需 Schema。
+	// 2. 通过夹具登记钩子，观察语义查询和轮次结果。
 	var outcomes []hook.RunOutcome
 	var personas []string
-	hook.BeforeRequest(caller, "semantic_memory").Handle(func(c *sdk.RPCContext, in hook.RequestInput) (hook.RequestPatch, error) {
+	beforeRequest := func(c *sdk.RPCContext, in hook.RequestInput) (hook.RequestPatch, error) {
 		mu.Lock()
 		personas = append(personas, in.Request.Persona)
 		mu.Unlock()
 		if _, ok := in.Injection("alonabot-agent-official", "memory"); !ok {
 			return hook.RequestPatch{}, fmt.Errorf("agent memory injection is missing")
 		}
-		vectors, err := llm.Embed(c, llm.EmbedRequest{Inputs: []string{"semantic query"}})
+		vectors, err := modelservicecaller.Embed(c, llm.EmbedRequest{Inputs: []string{"semantic query"}})
 		if err != nil {
 			return hook.RequestPatch{}, err
 		}
@@ -80,13 +80,14 @@ func TestAgentHooks(t *testing.T) {
 			return hook.RequestPatch{Injections: []hook.InjectionChange{{Op: hook.Upsert, Scope: hook.Run, Key: "memory", Text: "semantic-memory-only-this-run"}}}, nil
 		}
 		return hook.RequestPatch{}, nil
-	})
-	hook.AfterRun(caller, "capture").Handle(func(c *sdk.RPCContext, in hook.RunOutcome) error {
+	}
+	afterRun := func(c *sdk.RPCContext, in hook.RunOutcome) error {
 		mu.Lock()
 		defer mu.Unlock()
 		outcomes = append(outcomes, in)
 		return nil
-	})
+	}
+	modelservicecaller.RegisterHooks(caller, beforeRequest, afterRun)
 	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Plugin(caller), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
 	user := plugintest.User{ID: "owner"}
 	for _, text := range []string{"first", "second"} {

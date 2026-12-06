@@ -2,10 +2,28 @@
 package modelservicecaller
 
 import (
+	"context"
+
 	"github.com/AlonaBot/AlonaBot/sdk"
-	_ "github.com/AlonaBot/AlonaBot/sdk/agent/hook" // alonabot generate 只扫描非测试源码，看不到集成测试注册的钩子；空导入使生成的资源包含钩子 Schema。
-	_ "github.com/AlonaBot/AlonaBot/sdk/llm"        // 同上，使生成的资源包含集成测试调用的模型服务 Schema。
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
 )
 
 // New 返回一个未登记任何路由的插件，集成测试在其上登记所需的命令与钩子。
 func New() *sdk.Plugin { return sdk.NewPlugin() }
+
+// RegisterHooks 在普通源码登记测试钩子，使 SDK 生成所需的 RPC Schema。
+func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.RPCContext, hook.RequestInput) (hook.RequestPatch, error), afterRun func(*sdk.RPCContext, hook.RunOutcome) error) {
+	hook.BeforeRequest(p, "semantic_memory").Handle(beforeRequest)
+	hook.AfterRun(p, "capture").Handle(afterRun)
+}
+
+// Embed 在夹具源码中引用向量 RPC，使 SDK 生成调用所需的 Schema。
+func Embed(ctx context.Context, request llm.EmbedRequest) (llm.EmbedResponse, error) {
+	return llm.Embed(ctx, request)
+}
+
+// GenerateStream 在夹具源码中引用流式 RPC，使 SDK 生成调用所需的 Schema。
+func GenerateStream(ctx context.Context, request llm.Request, onDelta func(llm.Delta) error) (llm.Response, error) {
+	return llm.GenerateStream(ctx, request, onDelta)
+}
