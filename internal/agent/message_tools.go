@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
+	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -23,7 +24,6 @@ const (
 	sendMessageToolName   = "send_message"
 	messageFormatToolName = "get_message_format"
 	messageFormatPageSize = 20 // 格式发现按用途分页，每页最多 20 个声明。
-	sendMessageOperation  = "agent/send_message"
 )
 
 // messageCall 供交互与任务共用取消、翻译和显式发送；SendTo 保留原调用的父链。
@@ -57,15 +57,10 @@ func newMessageRound(c messageCall, target taskTarget, conversation *sdk.Continu
 }
 
 func (r *messageRound) addTools(catalog *toolCatalog) {
-	for _, tool := range []roundTool{
-		{local: r.sendMessage, definition: provider.Tool{Name: sendMessageToolName, Description: r.sendDescription(), InputSchema: r.sendSchema()}},
-		{local: r.getMessageFormat, definition: provider.Tool{Name: messageFormatToolName,
-			Description: "Use type to get complete fields, limits, source options and a directly sendable example; add combine_with to inspect combination rules. Use query only to discover platform extensions by purpose, then request each chosen type. Follow next_cursor for more results.",
-			InputSchema: json.RawMessage(`{"type":"object","oneOf":[{"properties":{"type":{"type":"string","minLength":1},"combine_with":{"type":"array","items":{"type":"string"}}},"required":["type"],"additionalProperties":false},{"properties":{"query":{"type":"string"},"cursor":{"type":"string"}},"required":["query"],"additionalProperties":false}]}`)}},
-	} {
-		catalog.byName[tool.definition.Name] = tool
-		catalog.definitions = append(catalog.definitions, tool.definition)
-	}
+	catalog.addLocal(sendMessageOperation, roundTool{local: r.sendMessage, definition: provider.Tool{Name: sendMessageToolName, Description: r.sendDescription(), InputSchema: r.sendSchema()}})
+	catalog.addLocal(messageFormatOperation, roundTool{local: r.getMessageFormat, definition: provider.Tool{Name: messageFormatToolName,
+		Description: "Use type to get complete fields, limits, source options and a directly sendable example; add combine_with to inspect combination rules. Use query only to discover platform extensions by purpose, then request each chosen type. Follow next_cursor for more results.",
+		InputSchema: json.RawMessage(`{"type":"object","oneOf":[{"properties":{"type":{"type":"string","minLength":1},"combine_with":{"type":"array","items":{"type":"string"}}},"required":["type"],"additionalProperties":false},{"properties":{"query":{"type":"string"},"cursor":{"type":"string"}},"required":["query"],"additionalProperties":false}]}`)}})
 }
 
 func (r *messageRound) sendDescription() string {
@@ -229,6 +224,9 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) (string, erro
 	}
 	if hasType == hasQuery || hasType && hasCursor || hasQuery && hasCombination {
 		return "", errcode.InvalidArgument.New("choose type/combine_with or query/cursor")
+	}
+	if err := toolapi.Confirm(r.context, messageFormatOperation, confirmSummary(string(arguments)), toolapi.ReadOnly); err != nil {
+		return "", err
 	}
 	if input.Query != nil {
 		// 2. 用途查询按名称、版本排序，游标表示匹配结果中的从零开始偏移。

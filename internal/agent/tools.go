@@ -28,7 +28,6 @@ const (
 	toolNamePrefix   = "_"
 	toolHashDigits   = 16   // FNV-1a 64 位的十六进制宽度。
 	toolSummaryBytes = 1024 // core.tool.confirm 的 UTF-8 字节上限。
-	shellTool        = "agent/shell"
 )
 
 type roundTool struct {
@@ -46,7 +45,17 @@ type roundTool struct {
 type toolCatalog struct {
 	definitions []provider.Tool
 	byName      map[string]roundTool
-	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
+	loaded      map[string]bool           // 开启搜索时记录本轮已提供给模型的工具。
+	policies    map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
+}
+
+// addLocal 加入 Agent 自身执行的工具；当前策略禁止 operation 时不展示给模型。
+func (c *toolCatalog) addLocal(operation string, tool roundTool) {
+	if c.policies[operation] == toolapi.PolicyDeny {
+		return
+	}
+	c.byName[tool.definition.Name] = tool
+	c.definitions = append(c.definitions, tool.definition)
 }
 
 // listTools 汇总当前身份可见的 Core、MCP 与本地工具；Core 查询或调用取消时返回错误。
@@ -60,6 +69,10 @@ func (a *component) listTools(c interface {
 	if err != nil {
 		return toolCatalog{}, err
 	}
+	policies, err := toolapi.OperationPolicies(c)
+	if err != nil {
+		return toolCatalog{}, err
+	}
 	tools := make([]roundTool, 0, len(core))
 	for _, tool := range core {
 		if tool.Name == memoryTool && !c.Config().Bool("memory_enabled") {
@@ -67,14 +80,14 @@ func (a *component) listTools(c interface {
 		}
 		tools = append(tools, roundTool{original: tool.Name, blocked: actor.Creator.User == "" && tool.Policy == toolapi.PolicyConfirm, definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
-	if actor.Creator.User != "" && actor.Admin {
-		tools = append(tools, roundTool{original: shellTool, shell: true, definition: provider.Tool{
+	if actor.Creator.User != "" && actor.Admin && policies[shellOperation] != toolapi.PolicyDeny {
+		tools = append(tools, roundTool{original: shellOperation, shell: true, definition: provider.Tool{
 			Description: "Run a shell command on the Core host and return stdout, stderr, and the exit code.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 		}})
 	}
 
-	// 2. 汇总本轮 MCP 连接的工具，记录单个来源失败并响应调用取消。
+	// 2. 汇总本轮 MCP 连接的工具，隐藏策略禁止的工具，记录单个来源失败并响应调用取消。
 	for _, peer := range a.mcpSnapshotFor(c) {
 		session, entries, err := peer.tools(c)
 		var additions []roundTool
@@ -89,7 +102,11 @@ func (a *component) listTools(c interface {
 					err = fmt.Errorf("MCP tool input schema must be an object")
 					break
 				}
-				additions = append(additions, roundTool{original: "mcp/" + peer.config.Name + "/" + tool.Name, blocked: actor.Creator.User == "", peer: peer, session: session, mcpName: tool.Name, effect: mcpEffect(tool.Annotations), definition: provider.Tool{Description: tool.Description, InputSchema: schema}})
+				operation := mcpOperation(peer.config.Name, tool.Name)
+				if policies[operation] == toolapi.PolicyDeny {
+					continue
+				}
+				additions = append(additions, roundTool{original: operation, blocked: actor.Creator.User == "", peer: peer, session: session, mcpName: tool.Name, effect: mcpEffect(tool.Annotations), definition: provider.Tool{Description: tool.Description, InputSchema: schema}})
 			}
 		}
 		if err != nil {
@@ -102,9 +119,12 @@ func (a *component) listTools(c interface {
 		tools = append(tools, additions...)
 	}
 
+	a.syncOperations(c)
+
 	// 3. 为外部工具分配模型可用名称，并加入技能与任务工具。
 	catalog := mapTools(tools)
-	addSkillTool(&catalog, skills)
+	catalog.policies = policies
+	addSkillTool(c, &catalog, skills)
 	a.addTaskTools(c, actor, &catalog)
 	return catalog, nil
 }
@@ -236,7 +256,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	}
 
 	// 1. 完整命令经 Core 策略确认后才启动进程。
-	if err := toolapi.Confirm(ctx, shellTool, *input.Command, toolapi.Destructive); err != nil {
+	if err := toolapi.Confirm(ctx, shellOperation, *input.Command, toolapi.Destructive); err != nil {
 		return "", err
 	}
 	command := exec.CommandContext(ctx, "sh", "-c", *input.Command)

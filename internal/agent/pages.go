@@ -361,8 +361,10 @@ func (p *mcpPeer) pageStatus(r *http.Request) (pageMCPServer, error) {
 		result.Status = "error"
 		result.Error = p.config.sanitize(p.lastError.Error())
 	}
-	for _, tool := range p.lastTools {
-		result.Tools = append(result.Tools, pageMCPTool{Name: p.config.sanitize(tool.Name), Description: p.config.sanitize(tool.Description), Effect: mcpEffect(tool.Annotations)})
+	if tools := p.lastTools.Load(); tools != nil {
+		for _, tool := range *tools {
+			result.Tools = append(result.Tools, pageMCPTool{Name: p.config.sanitize(tool.Name), Description: p.config.sanitize(tool.Description), Effect: mcpEffect(tool.Annotations)})
+		}
 	}
 	return result, nil
 }
@@ -381,6 +383,7 @@ func (a *component) pageMCP(r *http.Request, name string) (any, error) {
 			if err := peer.reconnect(r.Context()); err != nil {
 				slog.WarnContext(r.Context(), "MCP reconnect failed", "server", peer.config.sanitize(name), "error", peer.config.sanitize(err.Error()))
 			}
+			a.syncOperations(r.Context())
 		}
 		server, err := peer.pageStatus(r)
 		if err != nil {

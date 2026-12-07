@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
@@ -120,8 +121,8 @@ type mcpPeer struct {
 	exited     chan struct{} // 关闭发布 Wait 的结果，确保每个进程只 Wait 一次。
 	waitError  error
 	httpCancel context.CancelFunc
-	lastTools  []*mcp.Tool // gate 保护的最近成功目录。
-	lastError  error       // gate 保护；输出前由服务器 sanitize。
+	lastTools  atomic.Pointer[[]*mcp.Tool] // 最近成功的目录，在 gate 内整份替换；读取不等待连接。
+	lastError  error                       // gate 保护；输出前由服务器 sanitize。
 }
 
 type mcpSessionEnd struct {
@@ -177,7 +178,7 @@ func (p *mcpPeer) readTools(ctx context.Context) (*mcp.ClientSession, []*mcp.Too
 		}
 		names[tool.Name] = true
 	}
-	p.lastTools = tools
+	p.lastTools.Store(&tools)
 	p.lastError = nil
 	return p.session, tools, nil
 }

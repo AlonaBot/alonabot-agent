@@ -9,3 +9,5 @@
 - 对话路由、权限、独立消息操作和翻译改用 SDK 分类包 ([Core #384](https://github.com/AlonaBot/AlonaBot/pull/384))。
 - 升级到协议 2.0 SDK，需与协议 2.0 Core 配套构建和运行 ([Core #387](https://github.com/AlonaBot/AlonaBot/pull/387))。
 - AI 钩子默认对所有已安装插件生效；可在 `hook_allowed_plugins` 中填写具体插件 ID 收紧范围，或清空列表关闭 ([#47](https://github.com/AlonaBot/alonabot-agent/pull/47))。
+- 启动后即向 Core 上报内置工具和 MCP 工具，首次调用前可在 WebUI 设置策略；`deny` 的工具不再提供给模型。已配置的 MCP 服务器改为启动时连接，需配套使用包含操作目录接口的 Core ([Core #392](https://github.com/AlonaBot/AlonaBot/pull/392))。
+- 技能加载、消息格式查询和任务列表也遵循工具策略，默认允许。

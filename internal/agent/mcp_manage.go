@@ -498,6 +498,7 @@ func (a *component) reloadMCP(ctx context.Context) error {
 		}
 		cancel()
 	}
+	a.discoverOperations(ctx, a.mcpSnapshot())
 	return errors.Join(errs...)
 }
 
@@ -632,6 +633,7 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		a.mcpProblems = nil
 		a.mcpMu.Unlock()
 		a.mcpManageMu.Unlock()
+		a.syncOperations(r.Context())
 
 		closeCtx, cancel := context.WithTimeout(context.Background(), mcpCloseTimeout)
 		defer cancel()
@@ -682,16 +684,19 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 				return nil, 0, err
 			}
 		}
-		a.mcpMu.Lock()
+		added := make([]*mcpPeer, 0, len(parsed))
 		for _, server := range parsed {
 			peer := newMCPPeer(server)
 			peer.managed = true
-			a.mcp = append(a.mcp, peer)
+			added = append(added, peer)
 		}
+		a.mcpMu.Lock()
+		a.mcp = append(a.mcp, added...)
 		sort.Slice(a.mcp, func(i, j int) bool { return a.mcp[i].config.Name < a.mcp[j].config.Name })
 		a.mcpProblems = nil
 		a.mcpMu.Unlock()
 		a.mcpManageMu.Unlock()
+		a.discoverOperations(r.Context(), added)
 		res, err := a.pageMCP(r, "")
 		return res, http.StatusCreated, err
 
@@ -751,10 +756,13 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		a.mcpProblems = nil
 		a.mcpMu.Unlock()
 		a.mcpManageMu.Unlock()
+		a.syncOperations(r.Context())
 
 		closeCtx, cancel := context.WithTimeout(context.Background(), mcpCloseTimeout)
 		defer cancel()
-		if closeErr := existing.close(closeCtx); closeErr != nil {
+		closeErr := existing.close(closeCtx)
+		a.discoverOperations(r.Context(), []*mcpPeer{replacement})
+		if closeErr != nil {
 			sanitizedErr := existing.config.sanitize(closeErr.Error())
 			slog.WarnContext(r.Context(), "close replaced MCP server failed", "server", existing.config.sanitize(server.Name), "error", sanitizedErr)
 			return pageMCPPartialFailure{

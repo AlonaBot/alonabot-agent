@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/options"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/AlonaBot/sdk/task"
+	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/AlonaBot/alonabot-agent/provider"
 	"gorm.io/gorm"
@@ -83,8 +84,10 @@ type component struct {
 	skillsMu            sync.RWMutex
 	skillProblems       []skillProblem // 读取技能时发现的问题，与 skills 一起更新。
 	personaMu           sync.RWMutex
-	basePersona         string   // OnStart 时的 default_persona，受 personaMu 保护。
-	tokenEstimates      sync.Map // 模型名到实际输入用量与基础估算的比值。
+	basePersona         string                  // OnStart 时的 default_persona，受 personaMu 保护。
+	operationsMu        sync.Mutex              // 串行化操作目录的读取与上报，保护 syncedOperations。
+	syncedOperations    []toolapi.OperationSpec // 当前 Session 中 Core 最近接受的操作目录。
+	tokenEstimates      sync.Map                // 模型名到实际输入用量与基础估算的比值。
 }
 
 // Register 登记组件的业务路由、存储和生命周期。
@@ -99,7 +102,7 @@ func Register(p *sdk.Plugin) {
 		return tx.WithContext(ctx).AutoMigrate(&managedMCPServer{})
 	}}})
 
-	// 2. OnStart 时读取配置、校验默认人格、加载技能并重建 MCP 连接。
+	// 2. OnStart 时读取配置、校验默认人格、加载技能并重置 MCP 状态；激活后连接 MCP 并上报操作。
 	p.OnStart(func(ctx context.Context) error {
 		var err error
 		a.config, err = readConfiguration(p.Config())
@@ -122,9 +125,13 @@ func Register(p *sdk.Plugin) {
 			a.mcpProblems = nil
 			a.mcpMu.Unlock()
 			a.mcpManageMu.Unlock()
+			a.operationsMu.Lock()
+			a.syncedOperations = nil
+			a.operationsMu.Unlock()
 		}
 		return err
 	})
+	p.OnActivated(a.publishOperations)
 
 	// 3. 登记命令、对话、HTTP 路由、任务、记忆工具和 RPC。
 	p.OnStop(a.closeMCP)

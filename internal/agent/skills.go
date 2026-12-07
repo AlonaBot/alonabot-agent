@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/provider"
 	"go.yaml.in/yaml/v3"
 )
@@ -239,19 +241,17 @@ func skillPrompt(skills []skill, header string) string {
 	return prompt.String()
 }
 
-func addSkillTool(catalog *toolCatalog, skills []skill) {
+func addSkillTool(ctx context.Context, catalog *toolCatalog, skills []skill) {
 	if len(skills) == 0 {
 		return
 	}
-	tool := roundTool{local: func(arguments json.RawMessage) (string, error) { return loadSkill(skills, arguments) }, definition: provider.Tool{
+	catalog.addLocal(loadSkillOperation, roundTool{local: func(arguments json.RawMessage) (string, error) { return loadSkill(ctx, skills, arguments) }, definition: provider.Tool{
 		Name: loadSkillToolName, Description: "Load the full body of an available skill by name",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`),
-	}}
-	catalog.byName[loadSkillToolName] = tool
-	catalog.definitions = append(catalog.definitions, tool.definition)
+	}})
 }
 
-func loadSkill(skills []skill, arguments json.RawMessage) (string, error) {
+func loadSkill(ctx context.Context, skills []skill, arguments json.RawMessage) (string, error) {
 	var input struct {
 		Name *string `json:"name"`
 	}
@@ -263,6 +263,9 @@ func loadSkill(skills []skill, arguments json.RawMessage) (string, error) {
 	}
 	for _, skill := range skills {
 		if skill.name == *input.Name {
+			if err := toolapi.Confirm(ctx, loadSkillOperation, skill.name, toolapi.ReadOnly); err != nil {
+				return "", err
+			}
 			return skill.body, nil
 		}
 	}
