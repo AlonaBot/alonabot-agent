@@ -50,7 +50,7 @@ func TestAgentHooks(t *testing.T) {
 	configuration, err := json.Marshal(map[string]any{
 		"providers":  []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
 		"models":     []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat-id", "type": "chat", "max_tokens": 1024}, map[string]any{"name": "vectors", "provider": "scripted", "model": "embed-id", "type": "embedding"}},
-		"chat_model": "chat", "embedding_model": "vectors", "hook_allowed_plugins": []string{"model-service-caller"}, "tool_search": false,
+		"chat_model": "chat", "embedding_model": "vectors", "tool_search": false,
 	})
 	if err != nil {
 		t.Fatal(err)

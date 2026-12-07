@@ -76,7 +76,7 @@ INFO 记录模型请求、完成耗时与用量，以及工具调用开始和完
 
 ## AI 钩子与提示词段落
 
-将可信插件 ID 加入 `hook_allowed_plugins` 后，插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。默认列表为空；`*` 允许所有插件。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `llm.generate` 和 `llm.generate.stream` 只运行请求前与响应后的钩子；调用链重入 Agent 时跳过钩子。
+已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。`hook_allowed_plugins` 指定准入的插件，默认 `["*"]` 允许所有插件；填写具体插件 ID 可收紧范围，清空列表则关闭 AI 钩子。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `llm.generate` 和 `llm.generate.stream` 只运行请求前与响应后的钩子；调用链重入 Agent 时跳过钩子。
 
 系统提示词依次包含人格原文，以及官方 Agent（`alonabot-agent-official`）拥有的 `skills`（技能说明）、`memory`（当前历史键首轮冻结的内置记忆快照）、`profile`（本轮用户档案），然后是插件注入，最后是 `datetime`（当前日期、时间、星期和时区）。这些 Agent 段落使用 Request 作用域，RouteID 为空；关闭 `memory_enabled` 时省略 `memory`，空技能和档案省略。快照条目保留在历史存储中，模型通过系统段落读取。压缩将人格与 Agent 段落计入固定内容。
 

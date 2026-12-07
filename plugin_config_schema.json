@@ -525,7 +525,9 @@
   "hook_allowed_plugins": {
     "type": "list",
     "description": "Plugins whose AI hooks run",
-    "default": []
+    "default": [
+      "*"
+    ]
   },
   "datetime_prompt": {
     "type": "bool",
