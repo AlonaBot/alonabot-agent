@@ -8,3 +8,4 @@
 
 - 对话路由、权限、独立消息操作和翻译改用 SDK 分类包 ([Core #384](https://github.com/AlonaBot/AlonaBot/pull/384))。
 - 升级到协议 2.0 SDK，需与协议 2.0 Core 配套构建和运行 ([Core #387](https://github.com/AlonaBot/AlonaBot/pull/387))。
+- AI 钩子默认对所有已安装插件生效；可在 `hook_allowed_plugins` 中填写具体插件 ID 收紧范围，或清空列表关闭 ([#47](https://github.com/AlonaBot/alonabot-agent/pull/47))。
