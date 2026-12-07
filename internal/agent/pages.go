@@ -42,13 +42,13 @@ func (a *component) registerPages(p *sdk.Plugin) {
 	for _, declaration := range []struct{ path, title string }{
 		{"personas", "Personas"}, {"mcp", "MCP"}, {"skills", "Skills"}, {"memory", "Memory"}, {"tasks", "User tasks"},
 	} {
-		web.Register(p, web.Route{Method: http.MethodGet, Path: "/pages/" + declaration.path, PageTitle: declaration.title, Handler: http.HandlerFunc(a.servePage)})
+		p.HTTP(web.Route{Method: http.MethodGet, Path: "/pages/" + declaration.path, PageTitle: declaration.title, Handler: http.HandlerFunc(a.servePage)})
 	}
 	assets, err := fs.Sub(pageFiles, "pages/assets")
 	if err != nil {
 		panic(err)
 	} // embed 的目录在构建时确定。
-	web.Register(p, web.Route{Method: http.MethodGet, Path: "/pages/assets/", Auth: web.AuthStatic, Handler: http.StripPrefix("/pages/assets/", http.FileServerFS(assets))})
+	p.HTTP(web.Route{Method: http.MethodGet, Path: "/pages/assets/", Auth: web.AuthStatic, Handler: http.StripPrefix("/pages/assets/", http.FileServerFS(assets))})
 
 	// 2. 以管理会话认证登记页面的业务接口。
 	for _, route := range []struct{ method, path string }{
@@ -59,7 +59,7 @@ func (a *component) registerPages(p *sdk.Plugin) {
 		{"GET", "conversation"}, {"DELETE", "conversation"},
 		{"GET", "tasks"}, {"POST", "tasks"}, {"PUT", "tasks"}, {"DELETE", "tasks"},
 	} {
-		web.Register(p, web.Route{Method: route.method, Path: "/pages/api/" + route.path, Handler: http.HandlerFunc(a.pageData)})
+		p.HTTP(web.Route{Method: route.method, Path: "/pages/api/" + route.path, Handler: http.HandlerFunc(a.pageData)})
 	}
 }
 
@@ -591,9 +591,7 @@ func (a *component) pageTasks(r *http.Request) (any, int, error) {
 		var input struct {
 			Key      string `json:"key,omitempty"`
 			Prompt   string `json:"prompt"`
-			Instance string `json:"instance"`
-			Chat     string `json:"chat"`
-			Thread   string `json:"thread,omitempty"`
+			SID      string `json:"sid"`
 			At       string `json:"at,omitempty"`
 			Interval int64  `json:"interval_seconds,omitempty"`
 			Cron     string `json:"cron,omitempty"`
@@ -603,18 +601,16 @@ func (a *component) pageTasks(r *http.Request) (any, int, error) {
 			return nil, 0, err
 		}
 		input.Prompt = strings.TrimSpace(input.Prompt)
-		input.Instance = strings.TrimSpace(input.Instance)
-		input.Chat = strings.TrimSpace(input.Chat)
-		input.Thread = strings.TrimSpace(input.Thread)
+		input.SID = strings.TrimSpace(input.SID)
 		input.At = strings.TrimSpace(input.At)
 		input.Cron = strings.TrimSpace(input.Cron)
 		input.Timezone = strings.TrimSpace(input.Timezone)
-		if input.Prompt == "" || input.Instance == "" || input.Chat == "" {
-			return nil, 0, errcode.InvalidArgument.New("prompt, instance and chat are required")
+		if input.Prompt == "" || input.SID == "" {
+			return nil, 0, errcode.InvalidArgument.New("prompt and sid are required")
 		}
-		adapterID, chatID, _, err := message.ParseSID(input.Chat)
+		instance, chatType, chatID, threadID, err := message.ParseSID(input.SID)
 		if err != nil {
-			return nil, 0, errcode.InvalidArgument.New("chat must be a valid session SID (adapter:chat_id)")
+			return nil, 0, err
 		}
 		triggers := 0
 		for _, present := range []bool{input.At != "", input.Interval != 0, input.Cron != ""} {
@@ -641,12 +637,8 @@ func (a *component) pageTasks(r *http.Request) (any, int, error) {
 		}
 
 		args := scheduledPrompt{
-			Creator: taskCreator{Instance: input.Instance, User: "admin"},
-			Target: taskTarget{
-				Instance: input.Instance,
-				Chat:     message.SID(adapterID, chatID, ""),
-				Thread:   input.Thread,
-			},
+			Creator:   taskCreator{Instance: instance, User: "admin"},
+			Target:    taskTarget{SID: message.SID(instance, chatType, chatID, threadID)},
 			Prompt:    input.Prompt,
 			CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		}
@@ -655,7 +647,7 @@ func (a *component) pageTasks(r *http.Request) (any, int, error) {
 			if oldKey == "" {
 				return nil, 0, errcode.InvalidArgument.New("key is required")
 			}
-			instances, listErr := agentTask.List(r.Context())
+			instances, listErr := readAgentTasks(r.Context())
 			if listErr != nil {
 				return nil, 0, fmt.Errorf("list tasks: %w", listErr)
 			}
@@ -663,11 +655,14 @@ func (a *component) pageTasks(r *http.Request) (any, int, error) {
 			for _, inst := range instances {
 				if inst.Key == oldKey {
 					found = true
-					args.Creator = inst.Args.Creator
-					args.CreatedAt = inst.Args.CreatedAt
-					if inst.Args.Target.Instance == args.Target.Instance && inst.Args.Target.Chat == args.Target.Chat {
-						args.Target.TextLimit = inst.Args.Target.TextLimit
-						args.Target.TextUnit = inst.Args.Target.TextUnit
+					args.Creator = inst.Creator
+					args.CreatedAt = inst.CreatedAt
+					if previous, needsChatType, err := inst.Target.readSID(); inst.decodeError == nil && err == nil {
+						previousInstance, previousType, previousChat, _, _ := message.ParseSID(previous)
+						if previousInstance == instance && previousChat == chatID && (needsChatType || previousType == chatType) {
+							args.Target.TextLimit = inst.Target.TextLimit
+							args.Target.TextUnit = inst.Target.TextUnit
+						}
 					}
 					break
 				}
@@ -684,11 +679,7 @@ func (a *component) pageTasks(r *http.Request) (any, int, error) {
 		case input.Interval != 0:
 			newKey, err = agentTask.Every(r.Context(), interval, args)
 		case input.Cron != "":
-			var opts []taskapi.Option
-			if input.Timezone != "" {
-				opts = append(opts, taskapi.Timezone(input.Timezone))
-			}
-			newKey, err = agentTask.Cron(r.Context(), input.Cron, args, opts...)
+			newKey, err = agentTask.Cron(r.Context(), input.Cron, args, taskapi.Timezone(input.Timezone))
 		}
 		if err != nil {
 			return nil, 0, err
@@ -706,22 +697,50 @@ func (a *component) pageTasks(r *http.Request) (any, int, error) {
 			Key string `json:"key"`
 		}{newKey}, http.StatusCreated, nil
 	}
-	instances, err := agentTask.List(r.Context())
+	instances, err := readAgentTasks(r.Context())
 	if err != nil {
 		return nil, 0, fmt.Errorf("list tasks: %w", err)
+	}
+	type legacyTaskAddress struct {
+		Instance string `json:"instance"`
+		ChatID   string `json:"chat_id"`
+		ThreadID string `json:"thread_id,omitempty"`
 	}
 	type listedTask struct {
 		Key string `json:"key"`
 		scheduledPrompt
-		At       *time.Time `json:"at,omitempty"`
-		Interval int64      `json:"interval_seconds,omitempty"`
-		Cron     string     `json:"cron,omitempty"`
-		Timezone string     `json:"timezone,omitempty"`
-		NextAt   *time.Time `json:"next_at"`
+		At            *time.Time         `json:"at,omitempty"`
+		Interval      int64              `json:"interval_seconds,omitempty"`
+		Cron          string             `json:"cron,omitempty"`
+		Timezone      string             `json:"timezone,omitempty"`
+		NextAt        *time.Time         `json:"next_at"`
+		TargetProblem string             `json:"target_problem,omitempty"`
+		TargetError   string             `json:"target_error,omitempty"`
+		LegacyTarget  *legacyTaskAddress `json:"legacy_target,omitempty"`
 	}
+	const (
+		telegramTypeUnconfirmed = "task_telegram_type_unconfirmed"
+		invalidTaskTarget       = "task_target_invalid"
+	)
 	tasks := []listedTask{}
 	for _, instance := range instances {
-		task := listedTask{Key: instance.Key, scheduledPrompt: instance.Args, Interval: int64(instance.Interval / time.Second), Cron: instance.Cron, Timezone: instance.Timezone, NextAt: instance.NextAt}
+		task := listedTask{Key: instance.Key, scheduledPrompt: instance.scheduledPrompt, Interval: int64(instance.Interval / time.Second), Cron: instance.Cron, Timezone: instance.Timezone, NextAt: instance.NextAt}
+		sid, needsChatType, targetError := task.Target.readSID()
+		task.Target = taskTarget{TextLimit: task.Target.TextLimit, TextUnit: task.Target.TextUnit}
+		switch {
+		case instance.decodeError != nil:
+			task.TargetProblem = invalidTaskTarget
+			task.TargetError = instance.decodeError.Error()
+		case targetError != nil:
+			task.TargetProblem = invalidTaskTarget
+			task.TargetError = targetError.Error()
+		case needsChatType:
+			task.TargetProblem = telegramTypeUnconfirmed
+			instance, _, chatID, threadID, _ := message.ParseSID(sid)
+			task.LegacyTarget = &legacyTaskAddress{Instance: instance, ChatID: chatID, ThreadID: threadID}
+		default:
+			task.Target.SID = sid
+		}
 		if !instance.At.IsZero() {
 			task.At = &instance.At
 		}

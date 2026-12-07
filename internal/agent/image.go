@@ -130,8 +130,7 @@ func replayImages(entry conversationEntry, images map[uint64]conversationImage, 
 }
 
 // appendImages 在会话锁内执行；Core 追加后本地事务失败时，文字历史仍保留。
-func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, generation uint64, user conversationEntry, assistants []conversationEntry, images []provider.Image) (bool, error) {
-	session := conversationKey(c)
+func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, session string, generation uint64, user conversationEntry, assistants []conversationEntry, images []provider.Image) (bool, error) {
 	// 回复已发给用户，请求取消后历史仍须写入：去掉取消信号，保留 c 携带的插件 Session 身份供会话追加使用。
 	ctx := context.WithoutCancel(c)
 	var appended bool

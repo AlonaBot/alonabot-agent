@@ -32,7 +32,11 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 			return memoryError(c, err)
 		}
 
-		key := conversationKey(c)
+		key, err := conversationKey(c)
+		if err != nil {
+			return compressionFailure(c, err)
+		}
+
 		lock := a.sessionLock(key)
 		lock.Lock()
 		settings, err := a.settings(c, key, db)
@@ -96,12 +100,12 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 		prefix := []provider.Message{{Role: roleSystem, Content: view.SystemText()}}
 		var suffix []provider.Message
 
-		catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
+		catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: taskTarget{SID: c.Session()}, Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
 
-		round, err := newMessageRound(c, currentTaskTarget(c.Session(), c.Instance()), c, nil)
+		round, err := newMessageRound(c, taskTarget{SID: c.Session()}, c, nil)
 		if err != nil {
 			return compressionFailure(c, err)
 		}

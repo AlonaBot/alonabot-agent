@@ -263,7 +263,7 @@ func loadSkill(ctx context.Context, skills []skill, arguments json.RawMessage) (
 	}
 	for _, skill := range skills {
 		if skill.name == *input.Name {
-			if err := toolapi.Confirm(ctx, loadSkillOperation, skill.name, toolapi.ReadOnly); err != nil {
+			if err := toolapi.Authorize(ctx, loadSkillOperation, skill.name, toolapi.ReadOnly); err != nil {
 				return "", err
 			}
 			return skill.body, nil

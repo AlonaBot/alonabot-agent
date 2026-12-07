@@ -15,9 +15,9 @@ The existing GORM dependency uses upstream releases pinned in `go.mod`.
 
 ## SDK callback types
 
-Commands use `sdk.CommandContext`, platform events use `sdk.EventContext`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Model RPCs and AI hooks use `sdk.RPCContext`. AI tools use `sdk.ToolContext`. The memory tool and private memory RPC register separately and share trusted identity checks and transaction handling. Management endpoints and pages register through `web.Register`.
+Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext` via `p.OnMessage()`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Register model RPCs with `p.RPC` or `p.RPCStream`, AI hooks with `p.AgentHook` or `p.AgentObserver`, and HTTP routes with `p.HTTP`. The memory tool and private RPC share trusted identity checks and transaction handling. Build gopls with Go 1.27 or newer so it recognizes generic methods.
 
-These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0.0.20261207040204-172adc6753c1`.
+These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0.0.20261208002831-7576aec7ce8d`.
 
 ## Verify a change
 

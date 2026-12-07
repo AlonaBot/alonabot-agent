@@ -30,7 +30,7 @@ const (
 type messageCall interface {
 	context.Context
 	T(string, ...any) string
-	SendTo(string, message.Content, ...sendapi.Option) (*message.SendResult, error)
+	SendTo(string, message.Content, ...sendapi.Options) (*message.SendResult, error)
 }
 
 // messageRound 持有一轮的目标声明、输入附件和发送历史；交互发送沿用延续调用的身份。
@@ -49,9 +49,9 @@ func newMessageRound(c messageCall, target taskTarget, conversation *sdk.Continu
 	r := &messageRound{context: c, conversation: conversation, target: target, scheduled: conversation == nil, attachments: attachments}
 	var err error
 	if r.scheduled {
-		r.description, err = sendapi.DescribeMessage(c, target.session(), sendapi.Via(target.Instance))
+		r.description, err = sendapi.GetMessageFormats(c, target.SID)
 	} else {
-		r.description, err = conversation.DescribeMessage(target.session(), sendapi.Via(target.Instance))
+		r.description, err = conversation.GetMessageFormats(target.SID)
 	}
 	return r, err
 }
@@ -225,7 +225,7 @@ func (r *messageRound) getMessageFormat(arguments json.RawMessage) (string, erro
 	if hasType == hasQuery || hasType && hasCursor || hasQuery && hasCombination {
 		return "", errcode.InvalidArgument.New("choose type/combine_with or query/cursor")
 	}
-	if err := toolapi.Confirm(r.context, messageFormatOperation, confirmSummary(string(arguments)), toolapi.ReadOnly); err != nil {
+	if err := toolapi.Authorize(r.context, messageFormatOperation, confirmSummary(string(arguments)), toolapi.ReadOnly); err != nil {
 		return "", err
 	}
 	if input.Query != nil {

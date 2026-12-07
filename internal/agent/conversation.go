@@ -12,7 +12,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	"github.com/AlonaBot/AlonaBot/sdk/button"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
@@ -44,16 +43,15 @@ type conversationEntry struct {
 
 // registerConversation 登记三个对话入口：选项按钮、/ask 命令和触发词或唤醒词消息，都转入 converse。
 func (a *component) registerConversation(p *sdk.Plugin) {
-	button.On(p, agentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
+	p.OnButton(agentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
 		return a.converse(c, message.Chain{message.Text(label)}, true)
 	})
 	p.Command("ask").Args("text").Permission(permissionapi.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, chain message.Chain) error {
 		c.StopPropagation()
-		chain = commandConversationChain(chain, c.Event().Payload.(*message.CreatedPayload).Chain)
 		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, true) })
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
-	p.On(eventapi.MessageCreated).Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.EventContext) error {
+	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
 		selected := a.config.model(c.Config().String("chat_model"))
 		if selected == nil || selected.modelType != modelChat {
 			missingChatModel.Do(func() {
@@ -61,8 +59,7 @@ func (a *component) registerConversation(p *sdk.Plugin) {
 			})
 			return nil
 		}
-		chain := c.Event().Payload.(*message.CreatedPayload).Chain
-		if err := c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, false) }); err != nil {
+		if err := c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, nil, false) }); err != nil {
 			return err
 		}
 		c.StopPropagation()
@@ -88,8 +85,13 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 
 	// 2. 固定整轮钩子快照，所有退出路径都由同一 defer 通知 AfterRun。
+	session, err := conversationKey(c)
+	if err != nil {
+		return memoryError(c, err)
+	}
+
 	var reported error // 已在本层记录日志并回复用户的失败；只交给 AfterRun，不返回给 Core。
-	h, err := a.newHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: conversationKey(c), Persona: c.Config().String("default_persona")}, nil, false)
+	h, err := a.newHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false)
 	if h != nil {
 		defer func() { h.afterRun(c, errors.Join(reported, turnError)) }()
 	}
@@ -105,7 +107,6 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return memoryError(c, err)
 	}
 
-	session := conversationKey(c)
 	lock := a.sessionLock(session)
 	// 等 reset 的代次递增和历史清空一起完成，再取得新轮次的代次。
 	lock.Lock()
@@ -135,7 +136,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return compressionFailure(c, err)
 	}
 
-	input, err := readConversationInput(c, chain)
+	input, err := readConversationInput(c, chain, explicit)
 	if err != nil {
 		c.Logger().ErrorContext(c, "message content read failed", "error", err)
 		reported = err
@@ -237,7 +238,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 
 	// 5. 建立本轮工具目录与消息轮次，绑定发送工具，并按 RunPatch 收窄工具。
-	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: currentTaskTarget(c.Session(), c.Instance()), Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
+	catalog, err := a.listTools(c, c.Logger(), taskActor{Creator: taskCreator{Instance: c.Instance(), User: c.User()}, Target: taskTarget{SID: c.Session()}, Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
 	if err != nil {
 		if c.Err() != nil {
 			return c.Err()
@@ -247,7 +248,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return c.Reply(formatServiceError(c, "agent.tools_error", err))
 	}
 
-	round, err := newMessageRound(c, currentTaskTarget(c.Session(), c.Instance()), c, input.attachments)
+	round, err := newMessageRound(c, taskTarget{SID: c.Session()}, c, input.attachments)
 	if err != nil {
 		return err
 	}
@@ -306,7 +307,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 
 	if len(round.history) > 0 {
 		lock.Lock()
-		h.historyWritten, err = a.appendImages(c, db, settings.ResetGeneration, user, round.history, imagesToSave)
+		h.historyWritten, err = a.appendImages(c, db, session, settings.ResetGeneration, user, round.history, imagesToSave)
 		lock.Unlock()
 		if err != nil {
 			return errors.Join(providerError, err)

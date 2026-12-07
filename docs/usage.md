@@ -32,7 +32,13 @@ Telegram uses a reply snapshot from the same chat and topic. OneBot 11 queries t
 
 Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker. Set the model's `image_input` to match its actual capability.
 
-Partial reference reads retain the current question, readable content, and specific missing-content details with paths in the model input. Reading continues after a failed node or image. Cyclic references produce a missing-content detail; repeated sibling references remain readable. Failures in ordinary direct images or forwarded messages retain the existing specific error reply and stop that model request.
+Partial reference reads retain the current question, readable content, and missing-content details with paths in the model input. The Agent reads each direct quote and leaves quotes inside it unopened. If the Agent cannot read a directly attached image or merged forward, it reports the error and skips the model call.
+
+## Scheduled task targets
+
+When creating or editing a task in WebUI, enter a complete SID such as `tg1:group:-100123#45`, including the optional topic in the same field. Existing schedules remain in place. Positive legacy Telegram IDs identify private chats. For negative IDs, the Agent asks Telegram whether the target is a group or channel when the task runs, before sending. The list and editor show the saved instance, chat ID, and any topic. The editor leaves the SID blank until you enter the complete target. The Agent continues to use its existing internal keys for history, images, and chat notes.
+
+If the lookup fails, the Agent returns and logs the original error. Recurring tasks keep their schedules and try the lookup again at the next run. Core consumes a one-time task when it fires, so a failed lookup ends the task without a retry.
 
 ## Tools and extensions
 
@@ -40,7 +46,7 @@ Tool search is enabled by default. Turn off `tool_search` in **Profiles â†’ AI â
 
 Search ignores case, splits keywords on whitespace, and matches original tool names and descriptions. Results rank by matched keyword count, then by full original name. For example, `search_tools({"query":"calendar event"})` returns and loads up to 5 tools per page with complete descriptions. Continue with the same query and the returned `next_cursor`. The model calls tools using each result's `name` and can try different keywords if nothing matches. Loaded tools remain available for this turn; each new message and scheduled run starts a fresh catalog. Search counts toward the existing tool-call step limit, and discovering a tool adds a model round trip.
 
-The Agent uses the fixed `send_message` tool to send rich messages and `get_message_format` to inspect the current target's formats, limits, and combinations. Plain replies stay in the response body. Images, video, voice, files, mentions, quotes, forwarded nodes, buttons, and declared Adapter extensions form one logical message in display order. The tool checks the message before submitting it once. Explicitly unsupported formats return an error; unknown declarations still allow an attempt.
+The Agent uses the fixed `send_message` tool to send rich messages and `get_message_format` to inspect the current target's formats, limits, and combinations. Plain replies stay in the response body. Images, video, voice, files, mentions, quotes, forwarded nodes, buttons, and declared Adapter extensions form one logical message in display order. The tool submits once. Core checks the message before delivery and returns any rejection or partial receipt.
 
 Media sources are HTTPS URLs, uploaded `media_ref` tokens, or this round's attachment paths, such as `message[0]` or `message[1].nodes[0].chain[2]`. Interactive Core administrators can also use an absolute `local_path`: the Agent shows every full path and the destination, then reads and uploads only after confirmation. Local files require confirmation even under an allow tool policy. Scheduled tasks and other users use the first three sources; scheduled tasks have no current attachments.
 
@@ -48,7 +54,7 @@ Discover extensions by purpose with `get_message_format({"query":"music"})` and 
 
 Before `send_message`, the preceding body segment finishes delivery; subsequent body text starts a new segment. Scheduled body text uses the limits queried at runtime. History records delivered body text and readable rich summaries in order. Rich summaries contain formats, captions, button labels, and receipts. Receipts preserve each physical delivery's segment indexes, references, errors, and status; only `rejected` and `not_attempted` carry `resend_safe`. Instructions tell the model to report unknown delivery without resending, and to avoid repeating already sent content in the body.
 
-Rich-message sends preserve the original `parts` indexes. If a `BeforeSend` hook changes the message chain, Core rejects the send with `FAILED_PRECONDITION` before platform delivery; the tool result and rich history retain the rejected receipt and error. Body streaming keeps its existing hook behavior.
+Interactive rich messages use the configured reply behavior, including mentions, quotes, prefixes, and forwarding thresholds. Rich-message sends preserve the original `parts` indexes. If a `BeforeSend` hook changes the message chain, Core rejects the send with `FAILED_PRECONDITION` before platform delivery; the tool result and rich history retain the rejected receipt and error. Body streaming keeps its existing hook behavior.
 
 Link buttons open their URL. Choice buttons submit the visible label as a new turn under the clicking user's current permissions and normal tool confirmation. Clicking an old choice after `/new` still submits ordinary text.
 

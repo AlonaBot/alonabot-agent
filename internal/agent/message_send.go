@@ -20,7 +20,7 @@ import (
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 
-var agentChoice = button.Define[string]("agent.choice")
+var agentChoice = button.Button[string]("agent.choice")
 
 // messagePart 承接消息工具的单个片段，Type 决定允许提交的字段。
 type messagePart struct {
@@ -82,7 +82,7 @@ type messageDelivery struct {
 }
 
 // sendMessage 校验并确认富消息后提交一次发送，将回执与投递错误完整保存在结果 JSON 和历史中。
-// 发送前的解析、确认、上传或预检失败直接返回错误。
+// 发送前的解析、确认或上传失败直接返回错误。
 func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
 	var input struct {
@@ -97,7 +97,7 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	confirmation := r.context.T("agent.send_message.confirm", "target", r.target.session(), "instance", r.target.Instance)
+	confirmation := r.context.T("agent.send_message.confirm", "target", r.target.SID)
 	for _, path := range paths {
 		confirmation += "\n" + path
 	}
@@ -105,9 +105,9 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", toolSummaryBytes)
 	}
 	if len(paths) > 0 {
-		err = toolapi.ConfirmRequired(r.context, sendMessageOperation, confirmation, toolapi.Write)
+		err = toolapi.RequireConfirmation(r.context, sendMessageOperation, confirmation, toolapi.Write)
 	} else {
-		err = toolapi.Confirm(r.context, sendMessageOperation, confirmation, toolapi.Write)
+		err = toolapi.Authorize(r.context, sendMessageOperation, confirmation, toolapi.Write)
 	}
 	if err != nil {
 		return "", err
@@ -131,24 +131,12 @@ func (r *messageRound) sendMessage(arguments json.RawMessage) (string, error) {
 		}
 	}
 
-	// 3. 预检明确拒绝时返回；其余状态提交一次，并将回执与错误一起写入历史。
-	var support message.SupportStatus
-	if r.scheduled {
-		support, err = sendapi.CheckMessage(r.context, r.target.session(), chain, sendapi.Via(r.target.Instance))
-	} else {
-		support, err = r.conversation.CheckMessage(r.target.session(), chain, sendapi.Via(r.target.Instance))
-	}
-	if err != nil {
-		return "", err
-	}
-	if support == message.SupportUnsupported {
-		return "", errcode.InvalidArgument.New("message combination is unsupported; consult get_message_format")
-	}
+	// 3. 由 Core 检查并投递；交互消息保留回复配置，两种路径都保留片段下标。
 	var result *message.SendResult
 	if r.scheduled {
-		result, err = r.context.SendTo(r.target.session(), chain, sendapi.Via(r.target.Instance), sendapi.RequireOriginalSegmentIndexes())
+		result, err = r.context.SendTo(r.target.SID, chain, sendapi.Options{KeepSegmentIndexes: true})
 	} else {
-		result, err = r.conversation.Send(chain, sendapi.RequireOriginalSegmentIndexes())
+		result, err = r.conversation.Send(chain, sendapi.Options{KeepSegmentIndexes: true, ReplyConfig: true})
 	}
 	receipt := sendReceipt(result, err)
 	r.history = append(r.history, conversationEntry{Role: roleAssistant, Kind: "rich", Content: summary + "\n" + messageJSON(receipt)})
@@ -386,12 +374,13 @@ func (r *messageRound) messageSource(source map[string]string, uploads map[strin
 	panic("validated source has one entry")
 }
 
+// messageReference 从发往当前目标的消息句柄取出平台消息 ID。
 func (r *messageRound) messageReference(ref string) (string, error) {
-	session, id, instance, err := message.ParseRef(ref)
+	session, id, err := message.ParseRef(ref)
 	if err != nil {
 		return "", err
 	}
-	if session != r.target.session() || instance != r.target.Instance {
+	if session != r.target.SID {
 		return "", errcode.InvalidArgument.New("message_ref must belong to the current target and instance")
 	}
 	return id, nil
@@ -410,7 +399,7 @@ func sendReceipt(result *message.SendResult, err error) messageReceipt {
 	for _, part := range result.PartResults {
 		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: "accepted", message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], MessageReferences: []string{}}
 		for _, id := range part.PlatformMessageIDs {
-			delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id, result.AdapterInstanceID))
+			delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id))
 		}
 		delivery.IDsUnavailable = part.MessageIDsUnavailable || part.Status == message.PartAccepted && len(delivery.MessageReferences) == 0
 		delivery.ResendSafe = part.Status == message.PartRejected || part.Status == message.PartNotAttempted

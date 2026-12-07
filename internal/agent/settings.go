@@ -82,7 +82,11 @@ func (a *component) registerCommands(p *sdk.Plugin) {
 }
 
 func (a *component) resetConversation(c *sdk.CommandContext) error {
-	session := conversationKey(c)
+	session, err := conversationKey(c)
+	if err != nil {
+		return err
+	}
+
 	lock := a.sessionLock(session)
 	lock.Lock()
 	defer lock.Unlock()

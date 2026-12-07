@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -17,30 +18,50 @@ type conversationInput struct {
 	imagePaths  []string // 与 images 同序；无转发或引用时为 nil，省略路径图例。
 	hasNodes    bool
 	attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
-	references  map[string]bool                // 只记录当前祖先路径，允许兄弟节点重复引用。
 }
 
-// commandConversationChain 保留参数问题，并从原事件补回命令解析去掉的引用。
-func commandConversationChain(arguments, original message.Chain) message.Chain {
-	var chain message.Chain
-	for _, segment := range arguments {
-		if _, reference := segment.(message.ReferenceSegment); !reference {
-			chain = append(chain, segment)
-		}
-	}
+// resolveConversationChain 保留片段顺序；命令正文已去掉命令名，引用从原事件补在末尾。
+func resolveConversationChain(original message.Chain, forwards []message.ForwardSegment, references []message.ReferenceSegment, command bool) message.Chain {
+	chain := make(message.Chain, 0, len(original))
 	for _, segment := range original {
-		if _, reference := segment.(message.ReferenceSegment); reference {
-			chain = append(chain, segment)
+		switch segment.(type) {
+		case message.ReferenceSegment:
+			if command {
+				continue
+			}
+			segment, references = references[0], references[1:]
+		case message.ForwardSegment:
+			segment, forwards = forwards[0], forwards[1:]
 		}
+		chain = append(chain, segment)
+	}
+	for _, reference := range references {
+		chain = append(chain, reference)
 	}
 	return chain
 }
 
-// readConversationInput 展开节点与引用，引用的读取失败作为缺失项留在本轮输入。
-func readConversationInput(c *sdk.ContinuationContext, chain message.Chain) (*conversationInput, error) {
-	input := &conversationInput{attachments: make(map[string]message.MediaSource), references: make(map[string]bool)}
+// readConversationInput 在直接转发读取失败时停止；引用保留可读内容与缺失位置。
+func readConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool) (*conversationInput, error) {
+	input := &conversationInput{attachments: make(map[string]message.MediaSource)}
+	var referenceError error
+	if created, incoming := c.Event().Payload.(*message.CreatedPayload); incoming {
+		forwards, err := c.GetSegments[message.ForwardSegment]()
+		if err != nil {
+			return nil, err
+		}
+		references, err := c.GetSegments[message.ReferenceSegment]()
+		referenceError = err
+		if !explicit {
+			chain = created.Chain
+		}
+		chain = resolveConversationChain(chain, forwards, references, explicit)
+	}
 	if err := input.readChain(c, chain, "message", false, false); err != nil {
-		return nil, err
+		return nil, errors.Join(err, referenceError)
+	}
+	if referenceError != nil {
+		input.missing("message", referenceError)
 	}
 	if !input.hasNodes {
 		input.imagePaths = nil
@@ -86,50 +107,19 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		input.imagePaths = append(input.imagePaths, at)
 		fmt.Fprintf(&input.text, "\n[image: %s]\n", at)
 	case message.ForwardSegment:
-		// 先解析转发 ID 和节点引用，再读取正文；引用子树保留查询的部分结果与错误。
 		input.hasNodes = true
-		items := value.Items
-		var failures []error
-		if value.PlatformForwardID != "" && len(items) == 0 {
-			var err error
-			items, err = c.ReadNodes(value)
-			if err != nil {
-				if !partial {
-					return fmt.Errorf("%s.nodes: %w", at, err)
-				}
-				failures = append(failures, err)
-			}
-		} else {
-			var resolved []message.ForwardItem
-			for nodeIndex, item := range items {
-				if item.PlatformMessageID == "" {
-					resolved = append(resolved, item)
-					continue
-				}
-				nodes, err := c.ReadNodes(message.ForwardSegment{Items: []message.ForwardItem{item}})
-				if err != nil {
-					if !partial {
-						return fmt.Errorf("%s.nodes[%d]: %w", at, nodeIndex, err)
-					}
-					failures = append(failures, fmt.Errorf("nodes[%d]: %w", nodeIndex, err))
-				}
-				resolved = append(resolved, nodes...)
-			}
-			items = resolved
-		}
-		for nodeIndex, item := range items {
-			nodePath := fmt.Sprintf("%s.nodes[%d]", at, nodeIndex)
-			if err := input.readNode(c, item, nodePath, partial); err != nil {
+		for index, item := range value.Items {
+			path := fmt.Sprintf("%s.nodes[%d]", at, index)
+			if err := input.readNode(c, item, path, partial); err != nil {
 				return err
 			}
 		}
-		for _, err := range failures {
-			input.missing(at, err)
-		}
 	case message.ReferenceSegment:
-		input.hasNodes = true
-		if err := input.readReference(c, value, at); err != nil {
-			input.missing(at, err)
+		if !partial {
+			input.hasNodes = true
+			if err := input.readReference(c, value, at); err != nil {
+				input.missing(at, err)
+			}
 		}
 	case message.FileSegment:
 		input.attachments[at] = value.Source
@@ -162,42 +152,15 @@ func (input *conversationInput) readNode(c *sdk.ContinuationContext, item messag
 	return err
 }
 
+// readReference 读取 SDK 已解析的直接引用，不遍历引用正文中的引用。
 func (input *conversationInput) readReference(c *sdk.ContinuationContext, reference message.ReferenceSegment, path string) error {
-	// 1. 核对会话与话题；省略的实例使用当前实例，并按祖先路径检测循环。
-	session, id, instance, err := message.ParseRef(reference.Ref)
-	if err != nil {
-		return err
+	if reference.Snapshot == nil {
+		return fmt.Errorf("reference %q has no readable content", reference.Ref)
 	}
-	if session != c.Session() || instance != "" && instance != c.Instance() {
-		return fmt.Errorf("reference %q belongs to a different session, topic or instance", reference.Ref)
-	}
-	key := message.Ref(session, id, c.Instance())
-	if input.references[key] {
-		return fmt.Errorf("cyclic reference %q", reference.Ref)
-	}
-	input.references[key] = true
-	defer delete(input.references, key)
+
 	fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", path, reference.Ref)
 	defer fmt.Fprintf(&input.text, "\n[/reference %s]\n", path)
-
-	// 2. 优先使用当前事件的快照；查询同时返回节点与错误时，先读取有效节点。
-	var items []message.ForwardItem
-	if reference.Snapshot != nil {
-		items = []message.ForwardItem{*reference.Snapshot}
-	} else {
-		items, err = c.ReadNodes(message.ForwardSegment{Items: []message.ForwardItem{{PlatformMessageID: id}}})
-	}
-	for index, item := range items {
-		if readErr := input.readNode(c, item, fmt.Sprintf("%s.reference.nodes[%d]", path, index), true); readErr != nil {
-			input.missing(path, readErr)
-		}
-	}
-	if err != nil {
-		input.missing(path, err)
-	} else if len(items) == 0 {
-		input.missing(path, fmt.Errorf("reference %q has no readable content", reference.Ref))
-	}
-	return nil
+	return input.readNode(c, *reference.Snapshot, path+".reference.nodes[0]", true)
 }
 
 func (input *conversationInput) missing(path string, err error) {
