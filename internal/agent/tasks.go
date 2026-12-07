@@ -63,14 +63,9 @@ func (t taskTarget) sameChat(other taskTarget) bool {
 }
 
 func (a *component) addTaskTools(ctx context.Context, actor taskActor, catalog *toolCatalog) {
-	for _, tool := range []roundTool{
-		{local: func(args json.RawMessage) (string, error) { return scheduleTask(ctx, actor, args) }, definition: provider.Tool{Name: "schedule_task", Description: "Schedule an agent prompt for this chat (Core Admin only). Set exactly one non-empty trigger; unused optional fields may be omitted.", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`)}},
-		{local: func(args json.RawMessage) (string, error) { return listTasks(ctx, actor.Target) }, definition: provider.Tool{Name: "list_tasks", Description: "List scheduled agent tasks in this chat", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}},
-		{local: func(args json.RawMessage) (string, error) { return cancelTask(ctx, actor, args) }, definition: provider.Tool{Name: "cancel_task", Description: "Cancel a scheduled agent task in this chat (Core Admin only)", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)}},
-	} {
-		catalog.byName[tool.definition.Name] = tool
-		catalog.definitions = append(catalog.definitions, tool.definition)
-	}
+	catalog.addLocal(scheduleTaskOperation, roundTool{local: func(args json.RawMessage) (string, error) { return scheduleTask(ctx, actor, args) }, definition: provider.Tool{Name: "schedule_task", Description: "Schedule an agent prompt for this chat (Core Admin only). Set exactly one non-empty trigger; unused optional fields may be omitted.", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`)}})
+	catalog.addLocal(listTasksOperation, roundTool{local: func(args json.RawMessage) (string, error) { return listTasks(ctx, actor.Target) }, definition: provider.Tool{Name: "list_tasks", Description: "List scheduled agent tasks in this chat", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}})
+	catalog.addLocal(cancelTaskOperation, roundTool{local: func(args json.RawMessage) (string, error) { return cancelTask(ctx, actor, args) }, definition: provider.Tool{Name: "cancel_task", Description: "Cancel a scheduled agent task in this chat (Core Admin only)", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)}})
 }
 
 func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage) (string, error) {
@@ -127,7 +122,7 @@ func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage)
 			trigger += "\ntimezone: " + input.Timezone
 		}
 	}
-	if err := toolapi.Confirm(c, "agent/schedule_task", taskSummary(input.Prompt, trigger), toolapi.Unspecified); err != nil {
+	if err := toolapi.Confirm(c, scheduleTaskOperation, confirmSummary(trigger+"\nprompt: "+input.Prompt), toolapi.Write); err != nil {
 		return "", err
 	}
 	args := scheduledPrompt{Creator: actor.Creator, Target: actor.Target, Prompt: input.Prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
@@ -158,8 +153,8 @@ func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage)
 	}{key})
 }
 
-func taskSummary(prompt, trigger string) string {
-	summary := trigger + "\nprompt: " + prompt
+// confirmSummary 将确认摘要截到 Core 的字节上限，截断处以省略号标明。
+func confirmSummary(summary string) string {
 	if len(summary) <= toolSummaryBytes {
 		return summary
 	}
@@ -172,6 +167,9 @@ func taskSummary(prompt, trigger string) string {
 }
 
 func listTasks(c context.Context, target taskTarget) (string, error) {
+	if err := toolapi.Confirm(c, listTasksOperation, target.session(), toolapi.ReadOnly); err != nil {
+		return "", err
+	}
 	instances, err := agentTask.List(c)
 	if err != nil {
 		return "", err
@@ -212,7 +210,7 @@ func cancelTask(c context.Context, actor taskActor, arguments json.RawMessage) (
 	if input.ID == "" {
 		return "", errcode.InvalidArgument.New("id is required")
 	}
-	if err := toolapi.Confirm(c, "agent/cancel_task", string(arguments), toolapi.Unspecified); err != nil {
+	if err := toolapi.Confirm(c, cancelTaskOperation, string(arguments), toolapi.Write); err != nil {
 		return "", err
 	}
 	instances, err := agentTask.List(c)

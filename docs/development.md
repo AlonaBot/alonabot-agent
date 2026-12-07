@@ -17,7 +17,7 @@ The existing GORM dependency uses upstream releases pinned in `go.mod`.
 
 Commands use `sdk.CommandContext`, platform events use `sdk.EventContext`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Model RPCs and AI hooks use `sdk.RPCContext`. AI tools use `sdk.ToolContext`. The memory tool and private memory RPC register separately and share trusted identity checks and transaction handling. Management endpoints and pages register through `web.Register`.
 
-These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0`.
+These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0.0.20261207040204-172adc6753c1`.
 
 ## Verify a change
 

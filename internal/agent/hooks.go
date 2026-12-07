@@ -420,9 +420,12 @@ func (h *hookRun) delivery(text string, receipts []messageReceipt) {
 	h.deliveries = append(h.deliveries, d)
 }
 
-// bindSend 包装本轮发送工具，将已产生的富消息回执同步记录到 Run。
+// bindSend 包装本轮发送工具，将已产生的富消息回执同步记录到 Run；策略禁止发送时目录中没有该工具，保持原样。
 func (h *hookRun) bindSend(catalog *toolCatalog, r *messageRound) {
-	t := catalog.byName[sendMessageToolName]
+	t, ok := catalog.byName[sendMessageToolName]
+	if !ok {
+		return
+	}
 	send := t.local
 	t.local = func(args json.RawMessage) (string, error) {
 		before := len(r.history)

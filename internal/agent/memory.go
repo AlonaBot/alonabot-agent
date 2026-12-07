@@ -117,6 +117,7 @@ func registerMemory(p *sdk.Plugin) {
 			Name:          memoryTarget,
 			Description:   "Update chat notes or the current user's profile with ordered add, patch, or remove operations. patch and remove require old_text matching exactly one entry. The whole group is atomic.",
 			DefaultPolicy: tool.DefaultAllow,
+			Effect:        tool.Write,
 			Access:        tool.AccessPrivate,
 		},
 		Handler: func(c *sdk.ToolContext, in memoryRequest) (memoryResponse, error) {
