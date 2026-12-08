@@ -94,6 +94,8 @@ See the [usage guide](docs/usage.md) for quoted messages, media, tool permission
 
 ## Development
 
+From the repository root, run `go run ./cmd/alonabot-agent` and type `/new` in the terminal. To chat with a model, [configure a Provider and run `/ask`](docs/development.md#run-in-a-terminal).
+
 - [Development and checks](docs/development.md)
 - [Contribution guide](CONTRIBUTING.md)
 - [Packaging and releases](docs/releasing.md)

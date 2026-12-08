@@ -1,9 +1,17 @@
-// alonabot-agent 命令运行官方 Agent 组件。
+// alonabot-agent 命令在终端中运行官方 Agent。
 package main
 
 import (
-	"github.com/AlonaBot/AlonaBot/sdk"
+	"log/slog"
+	"os"
+
+	"github.com/AlonaBot/AlonaBot/embedded"
 	"github.com/AlonaBot/alonabot-agent"
 )
 
-func main() { sdk.Run(agent.New()) }
+func main() {
+	if err := embedded.New().Plugin(agent.New()).Console().Run(); err != nil {
+		slog.Error("AlonaBot Agent stopped with an error", "error", err)
+		os.Exit(1)
+	}
+}

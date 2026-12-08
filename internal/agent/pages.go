@@ -42,13 +42,13 @@ func (a *component) registerPages(p *sdk.Plugin) {
 	for _, declaration := range []struct{ path, title string }{
 		{"personas", "Personas"}, {"mcp", "MCP"}, {"skills", "Skills"}, {"memory", "Memory"}, {"tasks", "User tasks"},
 	} {
-		p.HTTP(web.Route{Method: http.MethodGet, Path: "/pages/" + declaration.path, PageTitle: declaration.title, Handler: http.HandlerFunc(a.servePage)})
+		p.HTTP(http.MethodGet, "/pages/"+declaration.path).PageTitle(declaration.title).Handle(http.HandlerFunc(a.servePage))
 	}
 	assets, err := fs.Sub(pageFiles, "pages/assets")
 	if err != nil {
 		panic(err)
 	} // embed 的目录在构建时确定。
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/pages/assets/", Auth: web.AuthStatic, Handler: http.StripPrefix("/pages/assets/", http.FileServerFS(assets))})
+	p.HTTP(http.MethodGet, "/pages/assets/").Auth(web.AuthStatic).Handle(http.StripPrefix("/pages/assets/", http.FileServerFS(assets)))
 
 	// 2. 以管理会话认证登记页面的业务接口。
 	for _, route := range []struct{ method, path string }{
@@ -59,7 +59,7 @@ func (a *component) registerPages(p *sdk.Plugin) {
 		{"GET", "conversation"}, {"DELETE", "conversation"},
 		{"GET", "tasks"}, {"POST", "tasks"}, {"PUT", "tasks"}, {"DELETE", "tasks"},
 	} {
-		p.HTTP(web.Route{Method: route.method, Path: "/pages/api/" + route.path, Handler: http.HandlerFunc(a.pageData)})
+		p.HTTP(route.method, "/pages/api/"+route.path).Handle(http.HandlerFunc(a.pageData))
 	}
 }
 

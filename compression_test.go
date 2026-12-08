@@ -56,7 +56,12 @@ func TestContextCompression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+	h := plugintest.New(t).
+		Plugin(p).
+		Config(p, string(configuration)).
+		Admin("owner").
+		AllowedInstances(p).
+		Start()
 	chat, owner := plugintest.Group("compression"), plugintest.User{ID: "owner"}
 	original := "marker-0 " + strings.Repeat("original detail ", 1500)
 	h.Text(chat, owner, "/ask "+original).RequireReply(t, "answer")

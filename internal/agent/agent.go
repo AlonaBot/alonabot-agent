@@ -17,7 +17,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/AlonaBot/alonabot-agent/provider"
 	"gorm.io/gorm"
 )
@@ -135,9 +134,9 @@ func Register(p *sdk.Plugin) {
 	p.OnStop(a.closeMCP)
 	a.registerCommands(p)
 	a.registerConversation(p)
-	p.HTTP(web.Route{Method: http.MethodPost, Path: "/models/discover", Handler: http.HandlerFunc(a.discoverModels)})
-	p.HTTP(web.Route{Method: http.MethodPost, Path: "/models/test", Handler: http.HandlerFunc(a.testModel)})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/models/usage", Handler: http.HandlerFunc(a.modelsUsage)})
+	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(a.discoverModels))
+	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(a.testModel))
+	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(a.modelsUsage))
 	p.OnTask(agentTask).Handle(a.scheduled)
 	registerMemory(p)
 	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(a.generate)
