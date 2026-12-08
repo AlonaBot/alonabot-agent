@@ -59,7 +59,7 @@ func (a *component) discoverOperations(ctx context.Context, peers []*mcpPeer) {
 		wg.Go(func() {
 			if _, _, err := peer.tools(discoverCtx); err != nil && ctx.Err() == nil {
 				server, detail := peer.config.sanitize(peer.config.Name), peer.config.sanitize(err.Error())
-				slog.WarnContext(ctx, fmt.Sprintf("Agent could not read tools from MCP server %s: %s", server, detail), "server", server, "error", detail)
+				slog.Warn(fmt.Sprintf("Agent could not read tools from MCP server %s: %s", server, detail), "server", server, "error", detail)
 			}
 		})
 	}
@@ -96,7 +96,7 @@ func (a *component) syncOperations(ctx context.Context) {
 	// 3. 上报不随单次请求取消，避免放弃等待的旧请求晚于新目录生效；失败时 Core 的目录未知，清空记录使下次重新上报。
 	a.syncedOperations = nil
 	if err := toolapi.SyncOperations(context.WithoutCancel(ctx), operations); err != nil {
-		slog.WarnContext(ctx, fmt.Sprintf("Agent could not report its tool operations to Core: %v", err), "error", err)
+		slog.Warn(fmt.Sprintf("Agent could not report its tool operations to Core: %v", err), "error", err)
 		return
 	}
 	a.syncedOperations = operations

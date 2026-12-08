@@ -29,7 +29,7 @@ Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext`
 
 In integration tests, register the plugin and its configuration with `plugintest.New(t).Plugin(p).Config(p, configuration).Start()`. For a named optional command argument, declare the name in `.Args(...)` before calling `.Optional(...)` so the usage text works with ordinary Go builds.
 
-These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0.0.20261208131524-54b19880d82f`.
+These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0.0.20261208190134-f84a3c6945e3`.
 
 ## Verify a change
 

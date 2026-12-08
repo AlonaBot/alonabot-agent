@@ -34,7 +34,7 @@ func (a *component) generate(c *sdk.RPCContext, req llm.Request) (response llm.R
 
 	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
 	caller := c.Caller()
-	c.Logger().InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
+	c.Logger().Info(fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", caller, "provider", selected.provider.name, "model", selected.model)
 
 	var text strings.Builder
 	started := time.Now()
@@ -52,10 +52,10 @@ func (a *component) generate(c *sdk.RPCContext, req llm.Request) (response llm.R
 	response = responseFrom(selected.name, text.String(), result)
 	if err != nil {
 		kind := providerErrorKind(err)
-		c.Logger().WarnContext(c, fmt.Sprintf("Agent model %s failed: %s", selected.name, kind), append(fields, "error_kind", kind)...)
+		c.Logger().Warn(fmt.Sprintf("Agent model %s failed: %s", selected.name, kind), append(fields, "error_kind", kind)...)
 		return response, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
-	c.Logger().InfoContext(c, fmt.Sprintf("Agent model %s completed in %s", selected.name, time.Since(started).Round(time.Millisecond)), fields...)
+	c.Logger().Info(fmt.Sprintf("Agent model %s completed in %s", selected.name, time.Since(started).Round(time.Millisecond)), fields...)
 
 	// 4. 有用量时先写入用量表（失败返回 errModelUsage，响应仍带已生成文本），再填入 Input/OutputTokens（0 也保留）；无用量时保持 nil。
 	response = llm.Response{Text: text.String(), Model: selected.name, StopReason: string(result.StopReason)}

@@ -113,7 +113,7 @@ func (a *component) listTools(c interface {
 			if c.Err() != nil {
 				return toolCatalog{}, c.Err()
 			}
-			logger.WarnContext(c, "MCP tools unavailable", "server", peer.config.sanitize(peer.config.Name), "error", peer.config.sanitize(err.Error()))
+			logger.Warn("MCP tools unavailable", "server", peer.config.sanitize(peer.config.Name), "error", peer.config.sanitize(err.Error()))
 			continue
 		}
 		tools = append(tools, additions...)
@@ -179,7 +179,7 @@ func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments js
 	if t.peer != nil {
 		name = t.peer.config.sanitize(name)
 	}
-	logger.InfoContext(ctx, fmt.Sprintf("Agent is calling tool %s", name), "tool", name)
+	logger.Info(fmt.Sprintf("Agent is calling tool %s", name), "tool", name)
 	var failure error
 	defer func() {
 		fields := []any{"tool", name, "duration_ms", time.Since(started).Milliseconds()}
@@ -188,10 +188,10 @@ func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments js
 			if t.peer != nil {
 				detail = t.peer.config.sanitize(detail)
 			}
-			logger.WarnContext(ctx, fmt.Sprintf("Agent tool %s failed: %s", name, detail), append(fields, "error", detail)...)
+			logger.Warn(fmt.Sprintf("Agent tool %s failed: %s", name, detail), append(fields, "error", detail)...)
 			return
 		}
-		logger.InfoContext(ctx, fmt.Sprintf("Agent finished tool %s in %s", name, time.Since(started).Round(time.Millisecond)), fields...)
+		logger.Info(fmt.Sprintf("Agent finished tool %s in %s", name, time.Since(started).Round(time.Millisecond)), fields...)
 	}()
 
 	// 2. 本地与 Core 工具先交回错误，再统一编码，避免把失败结果记成完成。

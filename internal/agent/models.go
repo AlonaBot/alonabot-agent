@@ -173,7 +173,7 @@ func (a *component) modelsUsage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	slog.ErrorContext(ctx, "model usage read failed", "error", err)
+	slog.Error("model usage read failed", "error", err)
 	writeModelError(w, http.StatusInternalServerError, "Could not read model usage.")
 }
 

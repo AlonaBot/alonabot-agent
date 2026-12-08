@@ -71,7 +71,7 @@ func (a *component) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if _, err := w.Write(body); err != nil {
-		slog.DebugContext(r.Context(), "write agent page failed", "error", err)
+		slog.Debug("write agent page failed", "error", err)
 	}
 }
 
@@ -94,7 +94,7 @@ func pageError(w http.ResponseWriter, r *http.Request, err error) {
 	case errcode.ResourceExhausted:
 		status, description = http.StatusBadRequest, "Memory exceeds the Unicode code point limit."
 	}
-	slog.ErrorContext(r.Context(), "agent page operation failed", "path", r.URL.Path, "error", err)
+	slog.Error("agent page operation failed", "path", r.URL.Path, "error", err)
 	failure := pageFailure{Description: description}
 	if code != 0 {
 		failure.Code = code.String()
@@ -381,7 +381,7 @@ func (a *component) pageMCP(r *http.Request, name string) (any, error) {
 		}
 		if name != "" {
 			if err := peer.reconnect(r.Context()); err != nil {
-				slog.WarnContext(r.Context(), "MCP reconnect failed", "server", peer.config.sanitize(name), "error", peer.config.sanitize(err.Error()))
+				slog.Warn("MCP reconnect failed", "server", peer.config.sanitize(name), "error", peer.config.sanitize(err.Error()))
 			}
 			a.syncOperations(r.Context())
 		}

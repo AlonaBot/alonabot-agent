@@ -4,8 +4,8 @@ cloud.google.com/go/auth/oauth2adapt v0.2.3 h1:MlxF+Pd3OmSudg/b1yZ5lJwoXCEaeedAg
 cloud.google.com/go/auth/oauth2adapt v0.2.3/go.mod h1:tMQXOfZzFuNuUxOypHlQEXgdfX5cuhwU+ffUuXRJE8I=
 cloud.google.com/go/compute/metadata v0.5.0 h1:Zr0eK8JbFv6+Wi4ilXAR8FJ3wyNdpxHKJNPos6LTZOY=
 cloud.google.com/go/compute/metadata v0.5.0/go.mod h1:aHnloV2TPI38yx4s9+wAZhHykWvVCfu7hQbF+9CWoiY=
-github.com/AlonaBot/AlonaBot v0.6.0-dev.0.0.20261208131524-54b19880d82f h1:LUpWqmYUj9VXWz7byCAvM12t8LSrG4O/JKK6l8/hbJU=
-github.com/AlonaBot/AlonaBot v0.6.0-dev.0.0.20261208131524-54b19880d82f/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
+github.com/AlonaBot/AlonaBot v0.6.0-dev.0.0.20261208190134-f84a3c6945e3 h1:UYIRL+Fgv9bkF0m+hpksY3364VCQp7Dyln24dTX/5vM=
+github.com/AlonaBot/AlonaBot v0.6.0-dev.0.0.20261208190134-f84a3c6945e3/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3/go.mod h1:XtxD48QPInqoj+GMlcRlXHEYsoOxFnP6w2JgIZ9rDS4=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=

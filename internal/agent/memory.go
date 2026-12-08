@@ -298,6 +298,6 @@ func memoryError(c *sdk.ContinuationContext, err error) error {
 	if c.Err() != nil {
 		return c.Err()
 	}
-	c.Logger().ErrorContext(c, "memory read failed", "error", err)
+	c.Logger().Error("memory read failed", "error", err)
 	return c.Reply(formatServiceError(c, "agent.memory_error", err))
 }

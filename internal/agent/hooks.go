@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
@@ -44,6 +45,7 @@ var errConversationReset = errcode.Cancelled.New("conversation reset during turn
 // hookRun 持有一次 Run 或独立生成的钩子快照、注入及已确认结果。
 type hookRun struct {
 	agent             *component         // agent 指向本轮使用的组件及配置。
+	logger            *slog.Logger       // logger 保留发起调用的身份，供各阶段记录 Hook 失败。
 	meta              hook.Meta          // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
 	routes            []rpc.Descriptor   // routes 保存开始时准入并排序的服务快照，整轮保持不变。
 	injections        []hook.Injection   // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
@@ -69,9 +71,9 @@ func (e *hookError) Error() string { return e.cause.Error() }
 func (e *hookError) Unwrap() error { return e.cause }
 
 // newHookRun 建立标识和整轮服务快照；重入或空名单保留空快照，发现失败同时返回运行状态与错误。
-func (a *component) newHookRun(ctx context.Context, meta hook.Meta, inputs []hook.TurnInput, standalone bool) (*hookRun, error) {
+func (a *component) newHookRun(ctx context.Context, logger *slog.Logger, meta hook.Meta, inputs []hook.TurnInput, standalone bool) (*hookRun, error) {
 	// 1. 为运行分配标识；独立生成保持空 RunID。
-	h := &hookRun{agent: a, meta: meta, inputs: inputs}
+	h := &hookRun{agent: a, logger: logger, meta: meta, inputs: inputs}
 	if !standalone {
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
@@ -119,9 +121,9 @@ func hookCall[In, Out any](ctx context.Context, h *hookRun, stage string, in fun
 		code := errcode.Of(err)
 		if skipHookFailure(r.Optional, observer, code) {
 			if observer {
-				slog.WarnContext(ctx, fmt.Sprintf("Agent continued after the %s observer of plugin %s failed: %v", stage, r.PluginID, err), "plugin_id", r.PluginID, "stage", stage, "error", err)
+				h.logger.Warn(fmt.Sprintf("Agent continued after the %s observer of plugin %s failed: %v", stage, r.PluginID, err), "hook_plugin_id", r.PluginID, "stage", stage, "error", err)
 			} else {
-				slog.WarnContext(ctx, fmt.Sprintf("Agent skipped the optional %s hook of plugin %s: %v", stage, r.PluginID, err), "plugin_id", r.PluginID, "stage", stage, "error", err)
+				h.logger.Warn(fmt.Sprintf("Agent skipped the optional %s hook of plugin %s: %v", stage, r.PluginID, err), "hook_plugin_id", r.PluginID, "stage", stage, "error", err)
 			}
 			continue
 		}
@@ -556,9 +558,9 @@ func filterRunTools(catalog *toolCatalog, names []string) error {
 }
 
 // generateHooks 为独立生成建立请求级调度，返回 Patch 后的模型和文本请求。
-func (a *component) generateHooks(c context.Context, selected *configuredModel, request provider.Request) (*hookRun, *configuredModel, provider.Request, error) {
+func (a *component) generateHooks(c *sdk.RPCContext, selected *configuredModel, request provider.Request) (*hookRun, *configuredModel, provider.Request, error) {
 	// 1. 新建只调度请求级钩子的 hookRun，取 system 消息作人格构造请求视图，再调用 BeforeRequest 钩子。
-	h, err := a.newHookRun(c, hook.Meta{}, nil, true)
+	h, err := a.newHookRun(c, c.Logger(), hook.Meta{}, nil, true)
 	if err != nil {
 		return h, selected, request, err
 	}

@@ -37,7 +37,7 @@ func (a *component) generateStream(c *sdk.RPCContext, req llm.Request, emit func
 	var sequence uint64
 	var deliveryError error // emit 的失败；Stream 随之返回的取消错误在步骤 4 与它合并。
 	started := time.Now()
-	slog.InfoContext(c, fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", c.Caller(), "request_id", requestID)
+	slog.Info(fmt.Sprintf("Agent is requesting model %s", selected.name), "caller_plugin_id", c.Caller(), "request_id", requestID)
 
 	// 3. 仅累积已交付增量；回调失败取消上游并保留交付错误。
 	result, err := selected.client.Stream(ctx, request, func(event provider.Event) error {
@@ -78,9 +78,9 @@ func (a *component) generateStream(c *sdk.RPCContext, req llm.Request, emit func
 	}
 
 	if err != nil {
-		slog.WarnContext(c, fmt.Sprintf("Agent model %s failed: %s", selected.name, providerErrorKind(err)), fields...)
+		slog.Warn(fmt.Sprintf("Agent model %s failed: %s", selected.name, providerErrorKind(err)), fields...)
 	} else {
-		slog.InfoContext(c, fmt.Sprintf("Agent model %s completed", selected.name), fields...)
+		slog.Info(fmt.Sprintf("Agent model %s completed", selected.name), fields...)
 	}
 
 	// 5. 观察者在最终错误及用量确定后执行，覆盖成功与部分交付失败。

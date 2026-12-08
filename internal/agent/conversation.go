@@ -75,7 +75,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	selected := a.config.model(c.Config().String("chat_model"))
 	if selected == nil || selected.modelType != modelChat {
 		if !explicit {
-			c.Logger().DebugContext(c, "Skipping free chat because no chat model is configured")
+			c.Logger().Debug("Skipping free chat because no chat model is configured")
 			return nil
 		}
 		if c.Has(permissionapi.Admin) {
@@ -91,7 +91,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 	}
 
 	var reported error // 已在本层记录日志并回复用户的失败；只交给 AfterRun，不返回给 Core。
-	h, err := a.newHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false)
+	h, err := a.newHookRun(c, c.Logger(), hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false)
 	if h != nil {
 		defer func() { h.afterRun(c, errors.Join(reported, turnError)) }()
 	}
@@ -130,7 +130,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		return err
 	}
 
-	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, images)
+	compression, err := newCompressionContext(a, c, c.Logger(), db, session, settings.ResetGeneration, c.Config(), history, images)
 	if err != nil {
 		reported = err
 		return compressionFailure(c, err)
@@ -138,7 +138,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 
 	input, err := readConversationInput(c, chain, explicit)
 	if err != nil {
-		c.Logger().ErrorContext(c, "message content read failed", "error", err)
+		c.Logger().Error("message content read failed", "error", err)
 		reported = err
 		return c.Reply(formatErrorSummary(c, "agent.input_error", err))
 	}
@@ -243,7 +243,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 		if c.Err() != nil {
 			return c.Err()
 		}
-		c.Logger().ErrorContext(c, "tool directory failed", "error", err)
+		c.Logger().Error("tool directory failed", "error", err)
 		reported = err
 		return c.Reply(formatServiceError(c, "agent.tools_error", err))
 	}
@@ -334,7 +334,7 @@ func (a *component) converse(c *sdk.ContinuationContext, chain message.Chain, ex
 			return providerError
 		}
 
-		c.Logger().ErrorContext(c, "provider conversation failed", "error", providerError)
+		c.Logger().Error("provider conversation failed", "error", providerError)
 		reported = providerError
 		return c.Reply(formatProviderError(c, providerError))
 	}
