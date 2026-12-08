@@ -110,15 +110,14 @@ func readMemory(db *gorm.DB, scope memoryRecord) (memoryRecord, error) {
 
 // registerMemory 为私有工具和既有私有 RPC 登记同一记忆操作。
 func registerMemory(p *sdk.Plugin) {
-	p.Tool(tool.Descriptor{
-		Name:          memoryTarget,
-		Description:   "Update chat notes or the current user's profile with ordered add, patch, or remove operations. patch and remove require old_text matching exactly one entry. The whole group is atomic.",
-		DefaultPolicy: tool.DefaultAllow,
-		Effect:        tool.Write,
-		Access:        tool.AccessPrivate,
-	}).Handle(func(c *sdk.ToolContext, in memoryRequest) (memoryResponse, error) {
-		return memoryResponse{}, applyMemory(c, in)
-	})
+	p.Tool(memoryTarget).
+		Description("Update chat notes or the current user's profile with ordered add, patch, or remove operations. patch and remove require old_text matching exactly one entry. The whole group is atomic.").
+		DefaultPolicy(tool.DefaultAllow).
+		Effect(tool.Write).
+		Access(tool.AccessPrivate).
+		Handle(func(c *sdk.ToolContext, in memoryRequest) (memoryResponse, error) {
+			return memoryResponse{}, applyMemory(c, in)
+		})
 	p.RPC(rpc.JSON[memoryRequest, memoryResponse](memoryTool)).Access(rpc.AccessPrivate).
 		Handle(func(c *sdk.RPCContext, in memoryRequest) (memoryResponse, error) {
 			return memoryResponse{}, applyMemory(c, in)

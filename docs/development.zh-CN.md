@@ -13,11 +13,23 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 现有 GORM 依赖使用 `go.mod` 固定的上游正式版本。
 
+## 在终端运行
+
+```fish
+go run ./cmd/alonabot-agent
+```
+
+在同一终端输入 `/new`，默认会收到 `Conversation cleared.`。按 Ctrl-C 停止。Core 将本地状态写入工作目录下的 `data/`。要使用 `/ask 你好`，请在启动前创建 `data/plugins/alonabot-agent-official/config.json`，按 [Agent 配置 Schema](../plugin_config_schema.json) 在 `providers` 中配置 Provider，在 `models` 中添加聊天模型，并将模型名称设为 `chat_model`。
+
+此命令通过 `embedded.New().Plugin(agent.New()).Console().Run()` 在同一进程中运行 Core 和 Agent。Go 宿主可通过 `embedded.New().Plugin(agent.New()).Start(ctx)` 登记同一个 Agent。两种方式都通过 `component.FromFS` 读取内嵌的清单、配置 Schema、翻译和资源。发布时，`alonabot pack` 生成独立组件入口，并优先使用 CLI 注入的工程资源。
+
 ## SDK 回调类型
 
-命令使用 `sdk.CommandContext`，`p.OnMessage()` 的新消息回调使用 `sdk.MessageContext`，调度任务使用 `sdk.TaskContext`，对话使用 `sdk.ContinuationContext`。用 `p.RPC` 或 `p.RPCStream` 登记模型服务，用 `p.AgentHook` 或 `p.AgentObserver` 登记 AI Hook，用 `p.HTTP` 登记 HTTP 路由。记忆工具和私有 RPC 共用可信身份校验与事务处理。gopls 需使用 Go 1.27 或更新版本构建，以识别泛型方法。
+命令使用 `sdk.CommandContext`，`p.OnMessage()` 的新消息回调使用 `sdk.MessageContext`，调度任务使用 `sdk.TaskContext`，对话使用 `sdk.ContinuationContext`。用 `p.RPC` 或 `p.RPCStream` 登记模型服务，用 `p.AgentHook` 或 `p.AgentObserver` 登记 AI Hook。工具用 `p.Tool(name).Description(description).Handle(handler)` 登记，路由用 `p.HTTP(method, path).Handle(handler)` 登记。记忆工具和私有 RPC 共用可信身份校验与事务处理。gopls 需使用 Go 1.27 或更新版本构建，以识别泛型方法。
 
-这组源码接口需要 `v0.6.0-dev.0.0.20261208002831-7576aec7ce8d` 版 Core SDK 与 `alonabot` CLI。
+集成测试用 `plugintest.New(t).Plugin(p).Config(p, configuration).Start()` 登记插件和配置并启动。登记具名可选参数时，先用 `.Args(...)` 声明参数名，再调用 `.Optional(...)`，让普通 Go 构建也能显示正确的用法。
+
+这组源码接口需要 `v0.6.0-dev.0.0.20261208131524-54b19880d82f` 版 Core SDK 与 `alonabot` CLI。
 
 ## 验证改动
 

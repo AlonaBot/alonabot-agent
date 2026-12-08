@@ -138,7 +138,11 @@ func TestToolSearch(t *testing.T) {
 		"models":    []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat",
 		"mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}},
 	})
-	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.AllowedInstances(p))
+	h := plugintest.New(t).
+		Plugin(p).
+		Config(p, string(configuration)).
+		AllowedInstances(p).
+		Start()
 	chat, user := plugintest.Group("search"), plugintest.User{ID: "reader"}
 	h.Text(chat, user, "/ask use the tools").RequireReply(t, "done")
 	h.Text(chat, user, "/ask next turn").RequireReply(t, "done")

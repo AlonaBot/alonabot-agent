@@ -52,7 +52,13 @@ func TestRichMessages(t *testing.T) {
 		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
 		"models":    []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat",
 	})
-	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p), plugintest.Capabilities("message.send", "message.buttons"))
+	h := plugintest.New(t).
+		Plugin(p).
+		Config(p, string(configuration)).
+		Admin("owner").
+		AllowedInstances(p).
+		Capabilities("message.send", "message.buttons").
+		Start()
 	chat := plugintest.Group("rich")
 	owner := plugintest.User{ID: "owner"}
 
@@ -139,7 +145,12 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 	// 1. 未配置对话模型时，自由对话静默，显式 /ask 按身份提示。
 	t.Run("unconfigured_model", func(t *testing.T) {
 		p := agent.New()
-		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, `{}`), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+		h := plugintest.New(t).
+			Plugin(p).
+			Config(p, `{}`).
+			Admin("owner").
+			AllowedInstances(p).
+			Start()
 		owner := plugintest.User{ID: "owner"}
 		member := plugintest.User{ID: "member"}
 
@@ -199,7 +210,12 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 			"fallback_chat_models": []string{"backup"},
 			"max_attempts":         1,
 		})
-		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+		h := plugintest.New(t).
+			Plugin(p).
+			Config(p, string(configuration)).
+			Admin("owner").
+			AllowedInstances(p).
+			Start()
 		group := plugintest.Group("ops")
 		owner := plugintest.User{ID: "owner"}
 		member := plugintest.User{ID: "member"}

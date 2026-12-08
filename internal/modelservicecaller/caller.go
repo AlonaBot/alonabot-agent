@@ -3,14 +3,19 @@ package modelservicecaller
 
 import (
 	"context"
+	"embed"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 )
 
+//go:embed plugin.yaml
+var projectFiles embed.FS
+
 // New 返回一个未登记任何路由的插件，集成测试在其上登记所需的命令与钩子。
-func New() *sdk.Plugin { return sdk.NewPlugin() }
+func New() *sdk.Plugin { return sdk.NewPlugin(component.FromFS(projectFiles)) }
 
 // RegisterHooks 在普通源码登记测试钩子，使 SDK 生成所需的 RPC Schema。
 func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.RPCContext, hook.RequestInput) (hook.RequestPatch, error), afterRun func(*sdk.RPCContext, hook.RunOutcome) error) {

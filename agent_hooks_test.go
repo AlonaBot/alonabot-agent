@@ -88,7 +88,13 @@ func TestAgentHooks(t *testing.T) {
 		return nil
 	}
 	modelservicecaller.RegisterHooks(caller, beforeRequest, afterRun)
-	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Plugin(caller), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+	h := plugintest.New(t).
+		Plugin(p).
+		Plugin(caller).
+		Config(p, string(configuration)).
+		Admin("owner").
+		AllowedInstances(p).
+		Start()
 	user := plugintest.User{ID: "owner"}
 	for _, text := range []string{"first", "second"} {
 		reply := h.Text(plugintest.Private(user.ID), user, "/ask "+text)

@@ -94,6 +94,8 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 
 ## 开发
 
+在仓库根目录执行 `go run ./cmd/alonabot-agent`，然后在同一终端输入 `/new`。要与模型对话，请[配置 Provider 后使用 `/ask`](docs/development.zh-CN.md#在终端运行)。
+
 - [开发与检查](docs/development.zh-CN.md)
 - [贡献指南](CONTRIBUTING.zh-CN.md)
 - [打包与发布](docs/releasing.zh-CN.md)

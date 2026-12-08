@@ -95,7 +95,13 @@ func TestModelServices(t *testing.T) {
 		}
 		return message.Text("model services passed"), nil
 	})
-	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Plugin(caller), plugintest.Config(p, string(configuration)), plugintest.Admin("owner"), plugintest.AllowedInstances(p))
+	h := plugintest.New(t).
+		Plugin(p).
+		Plugin(caller).
+		Config(p, string(configuration)).
+		Admin("owner").
+		AllowedInstances(p).
+		Start()
 	user := plugintest.User{ID: "owner"}
 	h.Text(plugintest.Private(user.ID), user, "/modelservices").RequireReply(t, "model services passed")
 

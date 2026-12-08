@@ -13,11 +13,23 @@ Keep the Go bin directory on PATH. For cross-repository development, a local `go
 
 The existing GORM dependency uses upstream releases pinned in `go.mod`.
 
+## Run in a terminal
+
+```fish
+go run ./cmd/alonabot-agent
+```
+
+Type `/new` to see `Conversation cleared.` in the terminal. Press Ctrl-C to stop. Core stores local state in `data/` under the working directory. To use `/ask hello`, create `data/plugins/alonabot-agent-official/config.json` before startup. Use [the Agent schema](../plugin_config_schema.json) to configure a Provider in `providers`, add a chat model in `models`, and set its name as `chat_model`.
+
+The command starts Core and the Agent in one process with `embedded.New().Plugin(agent.New()).Console().Run()`. A Go host can register the same `agent.New()` with `embedded.New().Plugin(agent.New()).Start(ctx)`. Both load the embedded manifest, configuration schema, translations, and assets through `component.FromFS`. For release packages, `alonabot pack` generates a component entry point and gives CLI-injected project resources precedence.
+
 ## SDK callback types
 
-Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext` via `p.OnMessage()`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Register model RPCs with `p.RPC` or `p.RPCStream`, AI hooks with `p.AgentHook` or `p.AgentObserver`, and HTTP routes with `p.HTTP`. The memory tool and private RPC share trusted identity checks and transaction handling. Build gopls with Go 1.27 or newer so it recognizes generic methods.
+Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext` via `p.OnMessage()`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Register model RPCs with `p.RPC` or `p.RPCStream` and AI hooks with `p.AgentHook` or `p.AgentObserver`. Register tools with `p.Tool(name).Description(description).Handle(handler)` and routes with `p.HTTP(method, path).Handle(handler)`. The memory tool and private RPC share trusted identity checks and transaction handling. Build gopls with Go 1.27 or newer so it recognizes generic methods.
 
-These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0.0.20261208002831-7576aec7ce8d`.
+In integration tests, register the plugin and its configuration with `plugintest.New(t).Plugin(p).Config(p, configuration).Start()`. For a named optional command argument, declare the name in `.Args(...)` before calling `.Optional(...)` so the usage text works with ordinary Go builds.
+
+These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.0.0.20261208131524-54b19880d82f`.
 
 ## Verify a change
 
