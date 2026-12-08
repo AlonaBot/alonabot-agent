@@ -11,7 +11,7 @@ import (
 // compressionFailure 记录压缩失败并回复友好提示，只返回回复结果。
 // 失败在这里记录一次，原错误不交给 Core，避免同一失败被记录两次。
 func compressionFailure(c *sdk.ContinuationContext, err error) error {
-	c.Logger().ErrorContext(c, "Agent could not process conversation context", "error", err)
+	c.Logger().Error("Agent could not process conversation context", "error", err)
 	return c.Reply(formatErrorSummary(c, "agent.compression_error", err))
 }
 
@@ -53,7 +53,7 @@ func (a *component) compact(c *sdk.CommandContext, focus string) error {
 			return compressionFailure(c, err)
 		}
 
-		state, err := newCompressionContext(a, c, db, key, settings.ResetGeneration, c.Config(), entries, images)
+		state, err := newCompressionContext(a, c, c.Logger(), db, key, settings.ResetGeneration, c.Config(), entries, images)
 		if err != nil {
 			return compressionFailure(c, err)
 		}

@@ -56,6 +56,7 @@ type compressionCheckpoint struct {
 type compressionContext struct {
 	agent          *component
 	ctx            context.Context
+	logger         *slog.Logger // logger 将压缩日志关联到发起调用。
 	db             *gorm.DB
 	session        string
 	generation     uint64 // 读取历史时的 reset 代次；发布检查点前与当前代次比对
@@ -92,12 +93,12 @@ func (s *configuration) compression(values config.Values) (compressionPolicy, er
 
 // newCompressionContext 把 entries 分为普通历史、记忆快照和压缩检查点：memory_enabled 关闭时忽略快照，
 // 检查点取与当前模式相同且覆盖范围最大的一份。entries 须按序号排列；检查点格式无效时返回 errCompression。
-func newCompressionContext(a *component, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Values, entries []conversationEntry, images map[uint64]conversationImage) (*compressionContext, error) {
+func newCompressionContext(a *component, ctx context.Context, logger *slog.Logger, db *gorm.DB, session string, generation uint64, values config.Values, entries []conversationEntry, images map[uint64]conversationImage) (*compressionContext, error) {
 	policy, err := a.config.compression(values)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errCompression, err)
 	}
-	state := &compressionContext{agent: a, ctx: ctx, db: db, session: session, generation: generation, policy: policy, images: images, warnedCapacity: make(map[string]bool)}
+	state := &compressionContext{agent: a, ctx: ctx, logger: logger, db: db, session: session, generation: generation, policy: policy, images: images, warnedCapacity: make(map[string]bool)}
 	for _, entry := range entries {
 		switch entry.Kind {
 		case memorySnapshot:
@@ -249,7 +250,7 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 			return provider.Request{}, fmt.Errorf("%w: configure context_window for model %s", errCompression, model.name)
 		}
 		if !s.warnedCapacity[model.name] {
-			slog.WarnContext(s.ctx, fmt.Sprintf("Agent model %s has no context window configured; conversation history uses the entry limit", model.name), "model", model.name)
+			s.logger.Warn(fmt.Sprintf("Agent model %s has no context window configured; conversation history uses the entry limit", model.name), "model", model.name)
 			s.warnedCapacity[model.name] = true
 		}
 		candidate.working, candidate.workingSummary = cloneMessages(request.Messages), ""
@@ -313,7 +314,7 @@ func (s *compressionContext) prepare(model *configuredModel, prefix, suffix []pr
 	candidate.lastRequest = current
 	*s = candidate
 	if compressed {
-		slog.InfoContext(s.ctx, fmt.Sprintf("Agent compressed conversation using %s: estimated input changed from %d to %d tokens", s.policy.mode, before, s.agent.estimate(model, current)),
+		s.logger.Info(fmt.Sprintf("Agent compressed conversation using %s: estimated input changed from %d to %d tokens", s.policy.mode, before, s.agent.estimate(model, current)),
 			"mode", s.policy.mode, "model", model.name, "input_tokens_before", before, "input_tokens_after", s.agent.estimate(model, current))
 	}
 	return current, nil

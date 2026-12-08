@@ -305,12 +305,12 @@ func (a *component) readLegacySQLiteMCP(ctx context.Context) ([]mcpServer, error
 	for _, row := range rows {
 		var server mcpServer
 		if err := json.Unmarshal([]byte(row.ConfigJSON), &server); err != nil {
-			slog.WarnContext(ctx, "skip corrupted legacy managed MCP server", "name", row.Name, "error", err)
+			slog.Warn("skip corrupted legacy managed MCP server", "name", row.Name, "error", err)
 			continue
 		}
 		server.Name = row.Name
 		if err := validateMCPServer(server); err != nil {
-			slog.WarnContext(ctx, "skip invalid legacy managed MCP server", "name", row.Name, "error", err)
+			slog.Warn("skip invalid legacy managed MCP server", "name", row.Name, "error", err)
 			continue
 		}
 		servers = append(servers, server)
@@ -381,13 +381,13 @@ func (a *component) ensureMCPLoaded(ctx context.Context) (string, error) {
 			}
 			if len(migrated) > 0 {
 				if writeErr := writeMCPFile(path, migrated); writeErr != nil {
-					slog.WarnContext(ctx, "migrate legacy MCP servers to mcp.json failed", "path", path, "error", writeErr)
+					slog.Warn("migrate legacy MCP servers to mcp.json failed", "path", path, "error", writeErr)
 					problems = append(problems, mcpProblem{Name: mcpFileName, Message: "migration failed: " + writeErr.Error()})
 				}
 				servers = migrated
 			}
 		} else if err != nil {
-			slog.WarnContext(ctx, "read mcp.json failed", "path", path, "error", err)
+			slog.Warn("read mcp.json failed", "path", path, "error", err)
 			problems = append(problems, mcpProblem{Name: mcpFileName, Message: err.Error()})
 		} else {
 			servers, problems = parseMCPFile(raw)
@@ -401,7 +401,7 @@ func (a *component) ensureMCPLoaded(ctx context.Context) (string, error) {
 	}
 
 	if migrationErr != nil {
-		slog.WarnContext(ctx, "Agent could not read legacy MCP servers; migration will retry on the next load", "error", migrationErr)
+		slog.Warn("Agent could not read legacy MCP servers; migration will retry on the next load", "error", migrationErr)
 		a.mcpMu.Lock()
 		a.mcpFilePath = path
 		a.mcpProblems = []mcpProblem{{Name: mcpFileName, Message: "migration failed: " + migrationErr.Error()}}
@@ -493,7 +493,7 @@ func (a *component) reloadMCP(ctx context.Context) error {
 		closeCtx, cancel := context.WithTimeout(context.Background(), mcpCloseTimeout)
 		if closeErr := old.close(closeCtx); closeErr != nil {
 			sanitizedErr := old.config.sanitize(closeErr.Error())
-			slog.WarnContext(ctx, "close obsolete MCP server on reload failed", "server", old.config.sanitize(old.config.Name), "error", sanitizedErr)
+			slog.Warn("close obsolete MCP server on reload failed", "server", old.config.sanitize(old.config.Name), "error", sanitizedErr)
 			errs = append(errs, fmt.Errorf("%s: %s", old.config.Name, sanitizedErr))
 		}
 		cancel()
@@ -639,7 +639,7 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		defer cancel()
 		if closeErr := peer.close(closeCtx); closeErr != nil {
 			sanitizedErr := peer.config.sanitize(closeErr.Error())
-			slog.WarnContext(r.Context(), "close removed MCP server failed", "server", peer.config.sanitize(name), "error", sanitizedErr)
+			slog.Warn("close removed MCP server failed", "server", peer.config.sanitize(name), "error", sanitizedErr)
 			return pageMCPPartialFailure{
 				Description:  "MCP server configuration was removed, but closing the previous connection failed: " + sanitizedErr,
 				Removed:      name,
@@ -764,7 +764,7 @@ func (a *component) pageMCPManage(r *http.Request) (any, int, error) {
 		a.discoverOperations(r.Context(), []*mcpPeer{replacement})
 		if closeErr != nil {
 			sanitizedErr := existing.config.sanitize(closeErr.Error())
-			slog.WarnContext(r.Context(), "close replaced MCP server failed", "server", existing.config.sanitize(server.Name), "error", sanitizedErr)
+			slog.Warn("close replaced MCP server failed", "server", existing.config.sanitize(server.Name), "error", sanitizedErr)
 			return pageMCPPartialFailure{
 				Description:  "MCP server configuration was updated, but closing the previous connection failed: " + sanitizedErr,
 				CleanupError: sanitizedErr,

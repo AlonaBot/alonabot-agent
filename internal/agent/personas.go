@@ -52,7 +52,7 @@ func (a *component) personaPrompt(ctx context.Context, name string) (string, err
 	}
 	selected, err := a.readPersona(ctx, name)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		slog.WarnContext(ctx, "selected persona no longer exists", "persona", name)
+		slog.Warn("selected persona no longer exists", "persona", name)
 		return defaultSystemPrompt, nil
 	}
 	if err != nil {

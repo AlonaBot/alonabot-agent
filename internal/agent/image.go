@@ -186,7 +186,7 @@ func (a *component) appendImages(c *sdk.ContinuationContext, db *gorm.DB, sessio
 		return tx.Where("session = ? AND number <= ?", session, imageBoundary(settings.ImageCount)).Delete(&conversationImage{}).Error
 	})
 	if err != nil && appended {
-		c.Logger().WarnContext(c, "image persistence failed after conversation append", "session", session, "error", err)
+		c.Logger().Warn("image persistence failed after conversation append", "session", session, "error", err)
 	}
 
 	if appended {

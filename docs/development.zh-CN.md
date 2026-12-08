@@ -29,7 +29,7 @@ go run ./cmd/alonabot-agent
 
 集成测试用 `plugintest.New(t).Plugin(p).Config(p, configuration).Start()` 登记插件和配置并启动。登记具名可选参数时，先用 `.Args(...)` 声明参数名，再调用 `.Optional(...)`，让普通 Go 构建也能显示正确的用法。
 
-这组源码接口需要 `v0.6.0-dev.0.0.20261208131524-54b19880d82f` 版 Core SDK 与 `alonabot` CLI。
+这组源码接口需要 `v0.6.0-dev.0.0.20261208190134-f84a3c6945e3` 版 Core SDK 与 `alonabot` CLI。
 
 ## 验证改动
 

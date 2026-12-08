@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -106,7 +105,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 			request.Messages[len(messages)-1].Content = remaining[:low]
 
 			started := time.Now()
-			slog.InfoContext(s.ctx, fmt.Sprintf("Agent is requesting compression model %s", model.name), "model", model.name)
+			s.logger.Info(fmt.Sprintf("Agent is requesting compression model %s", model.name), "model", model.name)
 			var output strings.Builder
 			result, err := model.client.Stream(s.ctx, request, func(event provider.Event) error {
 				if event.ToolCall != nil {
@@ -131,7 +130,7 @@ func (s *compressionContext) summarize(model *configuredModel, previous string, 
 			if summary == "" {
 				return "", fmt.Errorf("compression model %s returned an empty summary", model.name)
 			}
-			slog.InfoContext(s.ctx, fmt.Sprintf("Agent compression model %s completed in %s", model.name, time.Since(started).Round(time.Millisecond)), "model", model.name, "duration_ms", time.Since(started).Milliseconds())
+			s.logger.Info(fmt.Sprintf("Agent compression model %s completed in %s", model.name, time.Since(started).Round(time.Millisecond)), "model", model.name, "duration_ms", time.Since(started).Milliseconds())
 
 			remaining, images = remaining[low:], nil
 		}

@@ -33,9 +33,9 @@ func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 	}
 	if err != nil {
 		if errcode.Of(err) == errcode.PermissionDenied {
-			c.Logger().WarnContext(c, "scheduled agent task denied", "task_key", key, "error", err)
+			c.Logger().Warn("scheduled agent task denied", "task_key", key, "error", err)
 		} else {
-			c.Logger().ErrorContext(c, "scheduled agent task failed", "task_key", key, "error", err)
+			c.Logger().Error("scheduled agent task failed", "task_key", key, "error", err)
 		}
 	}
 	return err
@@ -45,7 +45,7 @@ func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 // system 区只含人格、skills 段、时间段（datetime_prompt 开启时）与插件注入，不读取记忆与档案。
 func (a *component) runScheduled(c *sdk.TaskContext, session string, task scheduledPrompt) (turnError error) {
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
-	h, err := a.newHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
+	h, err := a.newHookRun(c, c.Logger(), hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
 	if h != nil {
 		defer func() { h.afterRun(c, turnError) }()
 	}
@@ -76,7 +76,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		return err
 	}
 
-	compression, err := newCompressionContext(a, c, db, session, settings.ResetGeneration, c.Config(), history, nil)
+	compression, err := newCompressionContext(a, c, c.Logger(), db, session, settings.ResetGeneration, c.Config(), history, nil)
 	if err != nil {
 		return err
 	}
