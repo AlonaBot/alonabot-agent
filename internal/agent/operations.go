@@ -28,13 +28,13 @@ const mcpDiscoverTimeout = 15 * time.Second
 
 // builtinOperations 列出不依赖外部连接的操作。
 var builtinOperations = []toolapi.OperationSpec{
-	{Name: shellOperation, DefaultPolicy: toolapi.PolicyAllow, Effect: toolapi.Destructive},
-	{Name: sendMessageOperation, DefaultPolicy: toolapi.PolicyAllow, Effect: toolapi.Write},
-	{Name: messageFormatOperation, DefaultPolicy: toolapi.PolicyAllow, Effect: toolapi.ReadOnly},
-	{Name: loadSkillOperation, DefaultPolicy: toolapi.PolicyAllow, Effect: toolapi.ReadOnly},
-	{Name: scheduleTaskOperation, DefaultPolicy: toolapi.PolicyAllow, Effect: toolapi.Write},
-	{Name: listTasksOperation, DefaultPolicy: toolapi.PolicyAllow, Effect: toolapi.ReadOnly},
-	{Name: cancelTaskOperation, DefaultPolicy: toolapi.PolicyAllow, Effect: toolapi.Write},
+	{Name: shellOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
+	{Name: sendMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	{Name: messageFormatOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: loadSkillOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: scheduleTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	{Name: listTasksOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: cancelTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
 }
 
 // mcpOperation 返回 MCP 工具在 Core 中的操作名。
@@ -82,7 +82,7 @@ func (a *component) syncOperations(ctx context.Context) {
 			continue
 		}
 		for _, tool := range *tools {
-			operations = append(operations, toolapi.OperationSpec{Name: mcpOperation(peer.config.Name, tool.Name), DefaultPolicy: toolapi.PolicyAllow, Effect: mcpEffect(tool.Annotations)})
+			operations = append(operations, toolapi.OperationSpec{Name: mcpOperation(peer.config.Name, tool.Name), DefaultPolicy: toolapi.DefaultAllow, Effect: mcpEffect(tool.Annotations)})
 		}
 	}
 

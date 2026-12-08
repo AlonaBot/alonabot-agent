@@ -216,7 +216,7 @@ func (t roundTool) invoke(ctx context.Context, logger *slog.Logger, arguments js
 	}
 
 	// 3. 参数原文完整展示，确认成功后再发出唯一一次 tools/call。
-	if err := toolapi.Confirm(ctx, t.original, string(arguments), t.effect); err != nil {
+	if err := toolapi.Authorize(ctx, t.original, string(arguments), t.effect); err != nil {
 		failure = err
 		return toolResult("", err)
 	}
@@ -256,7 +256,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	}
 
 	// 1. 完整命令经 Core 策略确认后才启动进程。
-	if err := toolapi.Confirm(ctx, shellOperation, *input.Command, toolapi.Destructive); err != nil {
+	if err := toolapi.Authorize(ctx, shellOperation, *input.Command, toolapi.Destructive); err != nil {
 		return "", err
 	}
 	command := exec.CommandContext(ctx, "sh", "-c", *input.Command)

@@ -15,9 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/options"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
-	"github.com/AlonaBot/AlonaBot/sdk/task"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/AlonaBot/alonabot-agent/provider"
@@ -137,16 +135,16 @@ func Register(p *sdk.Plugin) {
 	p.OnStop(a.closeMCP)
 	a.registerCommands(p)
 	a.registerConversation(p)
-	web.Register(p, web.Route{Method: http.MethodPost, Path: "/models/discover", Handler: http.HandlerFunc(a.discoverModels)})
-	web.Register(p, web.Route{Method: http.MethodPost, Path: "/models/test", Handler: http.HandlerFunc(a.testModel)})
-	web.Register(p, web.Route{Method: http.MethodGet, Path: "/models/usage", Handler: http.HandlerFunc(a.modelsUsage)})
-	task.On(p, agentTask).Handle(a.scheduled)
+	p.HTTP(web.Route{Method: http.MethodPost, Path: "/models/discover", Handler: http.HandlerFunc(a.discoverModels)})
+	p.HTTP(web.Route{Method: http.MethodPost, Path: "/models/test", Handler: http.HandlerFunc(a.testModel)})
+	p.HTTP(web.Route{Method: http.MethodGet, Path: "/models/usage", Handler: http.HandlerFunc(a.modelsUsage)})
+	p.OnTask(agentTask).Handle(a.scheduled)
 	registerMemory(p)
-	rpc.Register(p, llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(a.generate)
-	rpc.RegisterStream(p, llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(a.generateStream)
-	rpc.Register(p, llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(a.embed)
-	options.Serve(p, modelsServiceName, a.models)
-	options.Serve(p, "personas", a.personaOptions)
+	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(a.generate)
+	p.RPCStream(llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(a.generateStream)
+	p.RPC(llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(a.embed)
+	p.ConfigOptions(modelsServiceName, a.models)
+	p.ConfigOptions("personas", a.personaOptions)
 	a.registerPages(p)
 }
 

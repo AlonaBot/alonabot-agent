@@ -16,7 +16,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
@@ -24,7 +23,14 @@ import (
 // 其他失败记 Error，错误原样返回。
 func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 	key := c.Event().Payload.(*message.ScheduledPayload).TaskKey
-	err := a.runScheduled(c, "task/"+key, task)
+	sid, needsChatType, err := task.Target.readSID()
+	if err == nil && needsChatType {
+		sid, err = resolveTelegramTaskSID(c, sid)
+	}
+	if err == nil {
+		task.Target.SID = sid
+		err = a.runScheduled(c, "task/"+key, task)
+	}
 	if err != nil {
 		if errcode.Of(err) == errcode.PermissionDenied {
 			c.Logger().WarnContext(c, "scheduled agent task denied", "task_key", key, "error", err)
@@ -36,10 +42,10 @@ func (a *component) scheduled(c *sdk.TaskContext, task scheduledPrompt) error {
 }
 
 // runScheduled 以任务会话执行一次定时 Agent 任务并调度 AI 钩子；钩子快照建立后恰好触发一次 AfterRun。
-// 定时任务没有历史键，system 区只含人格、skills 段、时间段（datetime_prompt 开启时）与插件注入，不读取记忆与档案。
+// system 区只含人格、skills 段、时间段（datetime_prompt 开启时）与插件注入，不读取记忆与档案。
 func (a *component) runScheduled(c *sdk.TaskContext, session string, task scheduledPrompt) (turnError error) {
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
-	h, err := a.newHookRun(c, hook.Meta{Session: task.Target.session(), Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
+	h, err := a.newHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
 	if h != nil {
 		defer func() { h.afterRun(c, turnError) }()
 	}
@@ -101,7 +107,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 
-	catalog, err := a.listTools(c, c.Logger(), taskActor{Target: currentTaskTarget("", "")}, skills)
+	catalog, err := a.listTools(c, c.Logger(), taskActor{}, skills)
 	if err != nil {
 		return err
 	}
@@ -139,7 +145,7 @@ func (a *component) runScheduled(c *sdk.TaskContext, session string, task schedu
 		}
 
 		for _, chunk := range chunks {
-			result, err := c.SendTo(task.Target.session(), message.Text(chunk), sendapi.Via(task.Target.Instance))
+			result, err := c.SendTo(task.Target.SID, message.Text(chunk))
 
 			// 在处理发送错误前保存该段已确认的投递事实。
 			h.delivery(chunk, []messageReceipt{sendReceipt(result, err)})

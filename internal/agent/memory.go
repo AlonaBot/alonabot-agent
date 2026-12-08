@@ -57,17 +57,10 @@ func (memoryRecord) TableName() string { return "memory_record" }
 
 // chatIdentity 限定记忆作用域所需的可信身份。
 type chatIdentity interface {
+	Adapter() (*sdk.AdapterClient, error)
 	Session() string
 	Instance() string
 	User() string
-}
-
-// sessionKey 返回聊天键：会话 SID@实例。会话笔记按它归属。
-func sessionKey(c interface {
-	Session() string
-	Instance() string
-}) string {
-	return c.Session() + "@" + c.Instance()
 }
 
 // conversationKey 只为启用成员会话的群消息追加完整用户身份；笔记仍使用聊天键。
@@ -75,12 +68,15 @@ func conversationKey(c interface {
 	chatIdentity
 	Config() config.Values
 	ChatType() message.ChatType
-}) string {
-	key := sessionKey(c)
-	if c.Config().Bool("member_sessions") && c.ChatType() == message.ChatGroup && c.User() != "" {
-		return key + "@" + c.User()
+}) (string, error) {
+	key, err := sessionKey(c)
+	if err != nil {
+		return "", err
 	}
-	return key
+	if c.Config().Bool("member_sessions") && c.ChatType() == message.ChatGroup && c.User() != "" {
+		return key + "@" + c.User(), nil
+	}
+	return key, nil
 }
 
 // memoryScope 返回 target 对应的记录主键：memory 归属聊天键，user 归属触发者的外部用户 ID；缺少所需身份时返回 FailedPrecondition。
@@ -91,7 +87,9 @@ func memoryScope(c chatIdentity, target string) (memoryRecord, error) {
 		if c.Session() == "" || record.Instance == "" {
 			return record, errcode.FailedPrecondition.New("memory requires a default target")
 		}
-		record.Scope = sessionKey(c)
+		var err error
+		record.Scope, err = sessionKey(c)
+		return record, err
 	case userTarget:
 		_, user, err := message.ParseUID(c.User())
 		if err != nil || record.Instance == "" {
@@ -112,19 +110,16 @@ func readMemory(db *gorm.DB, scope memoryRecord) (memoryRecord, error) {
 
 // registerMemory 为私有工具和既有私有 RPC 登记同一记忆操作。
 func registerMemory(p *sdk.Plugin) {
-	tool.Register(p, tool.Tool[memoryRequest, memoryResponse]{
-		Descriptor: tool.Descriptor{
-			Name:          memoryTarget,
-			Description:   "Update chat notes or the current user's profile with ordered add, patch, or remove operations. patch and remove require old_text matching exactly one entry. The whole group is atomic.",
-			DefaultPolicy: tool.DefaultAllow,
-			Effect:        tool.Write,
-			Access:        tool.AccessPrivate,
-		},
-		Handler: func(c *sdk.ToolContext, in memoryRequest) (memoryResponse, error) {
-			return memoryResponse{}, applyMemory(c, in)
-		},
+	p.Tool(tool.Descriptor{
+		Name:          memoryTarget,
+		Description:   "Update chat notes or the current user's profile with ordered add, patch, or remove operations. patch and remove require old_text matching exactly one entry. The whole group is atomic.",
+		DefaultPolicy: tool.DefaultAllow,
+		Effect:        tool.Write,
+		Access:        tool.AccessPrivate,
+	}).Handle(func(c *sdk.ToolContext, in memoryRequest) (memoryResponse, error) {
+		return memoryResponse{}, applyMemory(c, in)
 	})
-	rpc.Register(p, rpc.JSON[memoryRequest, memoryResponse](memoryTool)).Access(rpc.AccessPrivate).
+	p.RPC(rpc.JSON[memoryRequest, memoryResponse](memoryTool)).Access(rpc.AccessPrivate).
 		Handle(func(c *sdk.RPCContext, in memoryRequest) (memoryResponse, error) {
 			return memoryResponse{}, applyMemory(c, in)
 		})

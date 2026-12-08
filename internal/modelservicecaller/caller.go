@@ -14,8 +14,8 @@ func New() *sdk.Plugin { return sdk.NewPlugin() }
 
 // RegisterHooks 在普通源码登记测试钩子，使 SDK 生成所需的 RPC Schema。
 func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.RPCContext, hook.RequestInput) (hook.RequestPatch, error), afterRun func(*sdk.RPCContext, hook.RunOutcome) error) {
-	hook.BeforeRequest(p, "semantic_memory").Handle(beforeRequest)
-	hook.AfterRun(p, "capture").Handle(afterRun)
+	p.AgentHook(hook.BeforeRequest, "semantic_memory").Handle(beforeRequest)
+	p.AgentObserver(hook.AfterRun, "capture").Handle(afterRun)
 }
 
 // Embed 在夹具源码中引用向量 RPC，使 SDK 生成调用所需的 Schema。

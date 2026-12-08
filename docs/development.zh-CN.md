@@ -15,9 +15,9 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 ## SDK 回调类型
 
-命令使用 `sdk.CommandContext`，平台事件使用 `sdk.EventContext`，调度任务使用 `sdk.TaskContext`，对话使用 `sdk.ContinuationContext`。模型 RPC 和 AI Hook 使用 `sdk.RPCContext`，AI 工具使用 `sdk.ToolContext`。记忆工具和私有记忆 RPC 分别登记，共用可信身份校验与事务处理。管理接口和页面通过 `web.Register` 登记。
+命令使用 `sdk.CommandContext`，`p.OnMessage()` 的新消息回调使用 `sdk.MessageContext`，调度任务使用 `sdk.TaskContext`，对话使用 `sdk.ContinuationContext`。用 `p.RPC` 或 `p.RPCStream` 登记模型服务，用 `p.AgentHook` 或 `p.AgentObserver` 登记 AI Hook，用 `p.HTTP` 登记 HTTP 路由。记忆工具和私有 RPC 共用可信身份校验与事务处理。gopls 需使用 Go 1.27 或更新版本构建，以识别泛型方法。
 
-这组源码接口需要 `v0.6.0-dev.0.0.20261207040204-172adc6753c1` 版 Core SDK 与 `alonabot` CLI。
+这组源码接口需要 `v0.6.0-dev.0.0.20261208002831-7576aec7ce8d` 版 Core SDK 与 `alonabot` CLI。
 
 ## 验证改动
 

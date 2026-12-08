@@ -15,9 +15,17 @@ import (
 	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
-const minimumTaskInterval = 60 * time.Second
+const (
+	minimumTaskInterval = 60 * time.Second
+	agentTaskName       = "agent"
+)
 
-var agentTask = taskapi.Define[scheduledPrompt]("agent")
+var (
+	agentTask    = taskapi.Task[scheduledPrompt](agentTaskName)
+	rawAgentTask = taskapi.Task[taskPayload](agentTaskName)
+)
+
+type taskPayload map[string]json.RawMessage
 
 type taskCreator struct {
 	Instance string `json:"instance"`
@@ -25,11 +33,13 @@ type taskCreator struct {
 }
 
 type taskTarget struct {
-	Instance  string           `json:"instance"`
-	Chat      string           `json:"chat"` // 不含话题的会话地址。
-	Thread    string           `json:"thread"`
+	SID       string           `json:"sid"`
 	TextLimit uint64           `json:"text_limit"` // 创建时的文本上限快照；0 表示无已知上限。
 	TextUnit  message.TextUnit `json:"text_unit"`  // TextLimit 的计量单位。
+
+	LegacyInstance string `json:"instance,omitempty"`
+	LegacyChat     string `json:"chat,omitempty"`
+	LegacyThread   string `json:"thread,omitempty"`
 }
 
 // scheduledPrompt 保存创建者、显式发送目标和后台一轮的提示词。
@@ -40,6 +50,13 @@ type scheduledPrompt struct {
 	CreatedAt string      `json:"created_at"` // RFC 3339 纳秒时间。
 }
 
+// taskListing 保留任务调度信息与可解码的业务字段，单条载荷错误随该任务返回。
+type taskListing struct {
+	taskapi.Instance[taskPayload]
+	scheduledPrompt
+	decodeError error
+}
+
 // taskActor 保存本轮工具可用的身份快照；后台任务使用缺省身份。
 type taskActor struct {
 	Creator      taskCreator
@@ -48,18 +65,44 @@ type taskActor struct {
 	Capabilities []message.Capability
 }
 
-func currentTaskTarget(session, instance string) taskTarget {
-	adapter, chat, thread, _ := message.ParseSID(session)
-	return taskTarget{Instance: instance, Chat: message.SID(adapter, chat, ""), Thread: thread}
+// readSID 读取完整 SID，或解码旧目标并标记待确认的 Telegram 会话类型。
+func (t taskTarget) readSID() (string, bool, error) {
+	if t.SID != "" {
+		_, _, _, _, err := message.ParseSID(t.SID)
+		return t.SID, false, err
+	}
+	return legacyTaskSID(t.LegacyInstance, t.LegacyChat, t.LegacyThread)
 }
 
-func (t taskTarget) session() string {
-	adapter, chat, _, _ := message.ParseSID(t.Chat)
-	return message.SID(adapter, chat, t.Thread)
+// matchesSession 比较任务和可信当前会话；待确认的 Telegram 类型沿用当前会话。
+func (t taskTarget) matchesSession(current string) bool {
+	sid, needsChatType, err := t.readSID()
+	if err != nil {
+		return false
+	}
+	if needsChatType {
+		instance, _, chat, thread, err := message.ParseSID(current)
+		return err == nil && sid == message.SID(instance, message.ChatUnspecified, chat, thread)
+	}
+	return sid == current
 }
 
-func (t taskTarget) sameChat(other taskTarget) bool {
-	return t.Instance == other.Instance && t.Chat == other.Chat && t.Thread == other.Thread
+// readAgentTasks 逐条解码调度载荷，管理页仍可显示和删除无法解码的任务。
+func readAgentTasks(ctx context.Context) ([]taskListing, error) {
+	instances, err := rawAgentTask.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tasks := make([]taskListing, len(instances))
+	for i, instance := range instances {
+		tasks[i].Instance = instance
+		payload, err := json.Marshal(instance.Args)
+		if err == nil {
+			err = json.Unmarshal(payload, &tasks[i].scheduledPrompt)
+		}
+		tasks[i].decodeError = err
+	}
+	return tasks, nil
 }
 
 func (a *component) addTaskTools(ctx context.Context, actor taskActor, catalog *toolCatalog) {
@@ -122,7 +165,7 @@ func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage)
 			trigger += "\ntimezone: " + input.Timezone
 		}
 	}
-	if err := toolapi.Confirm(c, scheduleTaskOperation, confirmSummary(trigger+"\nprompt: "+input.Prompt), toolapi.Write); err != nil {
+	if err := toolapi.Authorize(c, scheduleTaskOperation, confirmSummary(trigger+"\nprompt: "+input.Prompt), toolapi.Write); err != nil {
 		return "", err
 	}
 	args := scheduledPrompt{Creator: actor.Creator, Target: actor.Target, Prompt: input.Prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
@@ -139,11 +182,7 @@ func scheduleTask(c context.Context, actor taskActor, arguments json.RawMessage)
 	case input.Interval != 0:
 		key, err = agentTask.Every(c, interval, args)
 	case input.Cron != "":
-		var options []taskapi.Option
-		if input.Timezone != "" {
-			options = append(options, taskapi.Timezone(input.Timezone))
-		}
-		key, err = agentTask.Cron(c, input.Cron, args, options...)
+		key, err = agentTask.Cron(c, input.Cron, args, taskapi.Timezone(input.Timezone))
 	}
 	if err != nil {
 		return "", err
@@ -167,10 +206,10 @@ func confirmSummary(summary string) string {
 }
 
 func listTasks(c context.Context, target taskTarget) (string, error) {
-	if err := toolapi.Confirm(c, listTasksOperation, target.session(), toolapi.ReadOnly); err != nil {
+	if err := toolapi.Authorize(c, listTasksOperation, target.SID, toolapi.ReadOnly); err != nil {
 		return "", err
 	}
-	instances, err := agentTask.List(c)
+	instances, err := readAgentTasks(c)
 	if err != nil {
 		return "", err
 	}
@@ -185,10 +224,10 @@ func listTasks(c context.Context, target taskTarget) (string, error) {
 	}
 	tasks := []listedTask{}
 	for _, instance := range instances {
-		if !instance.Args.Target.sameChat(target) {
+		if instance.decodeError != nil || !instance.Target.matchesSession(target.SID) {
 			continue
 		}
-		task := listedTask{ID: instance.Key, Prompt: instance.Args.Prompt, Interval: int64(instance.Interval / time.Second), Cron: instance.Cron, Timezone: instance.Timezone, NextAt: instance.NextAt}
+		task := listedTask{ID: instance.Key, Prompt: instance.Prompt, Interval: int64(instance.Interval / time.Second), Cron: instance.Cron, Timezone: instance.Timezone, NextAt: instance.NextAt}
 		if !instance.At.IsZero() {
 			task.At = &instance.At
 		}
@@ -210,15 +249,15 @@ func cancelTask(c context.Context, actor taskActor, arguments json.RawMessage) (
 	if input.ID == "" {
 		return "", errcode.InvalidArgument.New("id is required")
 	}
-	if err := toolapi.Confirm(c, cancelTaskOperation, string(arguments), toolapi.Write); err != nil {
+	if err := toolapi.Authorize(c, cancelTaskOperation, string(arguments), toolapi.Write); err != nil {
 		return "", err
 	}
-	instances, err := agentTask.List(c)
+	instances, err := readAgentTasks(c)
 	if err != nil {
 		return "", err
 	}
 	for _, instance := range instances {
-		if instance.Key == input.ID && instance.Args.Target.sameChat(actor.Target) {
+		if instance.Key == input.ID && instance.decodeError == nil && instance.Target.matchesSession(actor.Target.SID) {
 			err := agentTask.Cancel(c, input.ID)
 			if errcode.Of(err) == errcode.NotFound {
 				return "", errcode.NotFound.New("task not found")

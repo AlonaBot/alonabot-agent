@@ -112,7 +112,7 @@ func TestRichMessages(t *testing.T) {
 
 	// 4. 引用图片读取失败时，本轮问题和其余引用正文仍进入模型。
 	reference := message.ReferenceSegment{
-		Ref: message.Ref(message.SID(plugintest.AdapterID, "group:rich", ""), "quoted", plugintest.InstanceID),
+		Ref: message.Ref(message.SID(plugintest.InstanceID, message.ChatGroup, "rich", ""), "quoted"),
 		Snapshot: &message.ForwardItem{Chain: message.Chain{
 			message.Text("quoted original"),
 			message.ImageSegment{Source: message.MediaSource{HTTPSURL: "https://example.com/quoted.png"}},

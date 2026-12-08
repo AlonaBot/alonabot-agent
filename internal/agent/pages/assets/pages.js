@@ -22,7 +22,8 @@
     'actions', 'clear', 'confirm_clear_conversation', 'persona_delete_warning', 'mcp_hint',
     'managed_source', 'skill_source', 'new_memory', 'new_user_profile', 'scope_memory_hint',
     'scope_user_hint', 'instance_hint', 'new_task', 'edit_task', 'chat_sid', 'chat_sid_hint',
-    'thread', 'trigger_type', 'trigger_cron', 'trigger_interval', 'trigger_at', 'timezone', 'task_prompt',
+    'task_telegram_type_unconfirmed', 'task_target_invalid', 'chat_id', 'thread_id',
+    'trigger_type', 'trigger_cron', 'trigger_interval', 'trigger_at', 'timezone', 'task_prompt',
   ];
   let words = {}, state, filter = '', currentPage = 1, section = 'conversations', targetFilter = '';
   let localeVersion = 0, loadFailure = null;
@@ -664,24 +665,19 @@
       });
     });
   }
+  function legacyTaskAddress(target) {
+    const parts = [`${text('instance')} ${target.instance}`, `${text('chat_id')} ${target.chat_id}`];
+    if (target.thread_id) parts.push(`${text('thread_id')} ${target.thread_id}`);
+    return node('div', parts.join(' · '), 'mono');
+  }
   function openTaskDialog(existingTask) {
     const isEdit = Boolean(existingTask);
     const content = node('div');
-    const instanceInput = node('input', undefined, 'mono');
-    instanceInput.type = 'text';
-    instanceInput.required = true;
-    instanceInput.placeholder = text('instance_hint');
-    instanceInput.value = existingTask?.target?.instance || '';
-
     const chatInput = node('input', undefined, 'mono');
     chatInput.type = 'text';
     chatInput.required = true;
-    chatInput.placeholder = 'telegram:123456';
-    chatInput.value = existingTask?.target?.chat || '';
-
-    const threadInput = node('input', undefined, 'mono');
-    threadInput.type = 'text';
-    threadInput.value = existingTask?.target?.thread || '';
+    chatInput.placeholder = 'tg1:private:123456';
+    chatInput.value = existingTask?.target?.sid || '';
 
     const promptInput = node('textarea');
     promptInput.rows = 5;
@@ -738,20 +734,22 @@
     syncTrigger();
 
     content.append(
-      field('instance', instanceInput),
       field('chat_sid', chatInput, 'chat_sid_hint'),
-      field('thread', threadInput),
       field('trigger_type', triggerType),
       cronGroup,
       intervalGroup,
       atGroup,
       field('task_prompt', promptInput),
     );
+    if (existingTask?.target_problem) {
+      const warning = node('div', undefined, 'warning-box');
+      if (existingTask.legacy_target) warning.append(legacyTaskAddress(existingTask.legacy_target));
+      warning.append(node('div', text(existingTask.target_problem)));
+      content.prepend(warning);
+    }
     openDialog(label(isEdit ? 'edit_task' : 'new_task'), content, () => {
       const payload = {
-        instance: instanceInput.value.trim(),
-        chat: chatInput.value.trim(),
-        thread: threadInput.value.trim(),
+        sid: chatInput.value.trim(),
         prompt: promptInput.value.trim(),
       };
       if (isEdit) payload.key = existingTask.key;
@@ -858,7 +856,7 @@
             : section === 'conversations'
               ? state.conversations
               : state.records.filter(record => record.target === section);
-    records = records.filter(record => JSON.stringify(record).toLocaleLowerCase().includes(filter.toLocaleLowerCase()) && (!targetFilter || record.target?.chat === targetFilter));
+    records = records.filter(record => JSON.stringify(record).toLocaleLowerCase().includes(filter.toLocaleLowerCase()) && (!targetFilter || record.target?.sid === targetFilter));
     const pages = Math.max(1, Math.ceil(records.length / pageSize));
     currentPage = Math.min(currentPage, pages);
     if (!records.length) list.append(node('p', text('empty'), 'empty muted'));
@@ -870,8 +868,14 @@
         const row = node('tr');
         const trigger = task.at || (task.interval_seconds ? `${task.interval_seconds}s` : `${task.cron || ''} ${task.timezone || ''}`);
         const columns = ['task', 'target', 'creator', 'trigger', 'next_at'];
-        const values = [task.prompt, `${task.target.instance} · ${task.target.chat} ${task.target.thread}`, `${task.creator.instance} · ${task.creator.user}`, trigger, task.next_at ? new Date(task.next_at).toLocaleString() : '—'];
+        const values = [task.prompt, task.target.sid, `${task.creator.instance} · ${task.creator.user}`, trigger, task.next_at ? new Date(task.next_at).toLocaleString() : '—'];
         values.forEach((value, index) => { const cell = node('td', value); cell.dataset.label = text(columns[index]); row.append(cell); });
+        if (task.target_problem) {
+          const cell = row.cells[1];
+          if (task.legacy_target) cell.append(legacyTaskAddress(task.legacy_target));
+          cell.append(node('span', text(task.target_problem), 'muted'));
+          if (task.target_error) cell.append(node('div', task.target_error, 'muted secondary'));
+        }
         row.firstChild.append(node('div', task.key, 'muted mono secondary'), node('div', `${text('created_at')}: ${new Date(task.created_at).toLocaleString()}`, 'muted secondary'));
         const actions = node('td'); actions.dataset.label = text('actions');
         const actionWrap = node('div', undefined, 'row-actions');
@@ -955,7 +959,7 @@
     if (page === 'tasks') {
       const select = document.querySelector('#target-filter'), selected = select.value;
       select.replaceChildren(node('option', text('target'))); select.firstChild.value = '';
-      for (const target of [...new Set(state.tasks.map(task => task.target.chat))]) { const option = node('option', target); option.value = target; select.append(option); }
+      for (const target of [...new Set(state.tasks.map(task => task.target.sid).filter(Boolean))]) { const option = node('option', target); option.value = target; select.append(option); }
       select.value = selected;
     }
   }

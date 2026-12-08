@@ -6,6 +6,9 @@
 
 ### 变更
 
+- 适配 Core 0.6 SDK。定时任务的新目标使用完整会话 SID，已有任务保留原触发时间。旧 Telegram 群聊和频道目标在投递前由平台确认类型，频道准入规则继续生效。若查询失败，周期任务下次触发时再查，一次性任务以原错误结束。会话历史、图片和笔记在升级后可按原存储键读取。
+- 交互富消息继续使用回复配置，发送回执保留原片段序号。读取引用时只展开直接引用的消息。
+
 - 对话路由、权限、独立消息操作和翻译改用 SDK 分类包 ([Core #384](https://github.com/AlonaBot/AlonaBot/pull/384))。
 - 升级到协议 2.0 SDK，需与协议 2.0 Core 配套构建和运行 ([Core #387](https://github.com/AlonaBot/AlonaBot/pull/387))。
 - AI 钩子默认对所有已安装插件生效；可在 `hook_allowed_plugins` 中填写具体插件 ID 收紧范围，或清空列表关闭 ([#47](https://github.com/AlonaBot/alonabot-agent/pull/47))。
