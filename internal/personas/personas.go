@@ -1,0 +1,180 @@
+package personas
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	configapi "github.com/AlonaBot/AlonaBot/sdk/config"
+	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/AlonaBot/sdk/options"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const defaultSystemPrompt = "You are AlonaBot, a helpful assistant. Reply in the user's language and keep answers concise."
+
+// Persona 保存具名人格的原始提示词。
+type Persona struct {
+	Name   string `gorm:"primaryKey;autoIncrement:false" json:"name"`
+	Prompt string `gorm:"not null" json:"prompt"`
+}
+
+// TableName 保留已发布的数据库表名，使包和类型重命名继续读取原有记录。
+func (Persona) TableName() string { return "persona" }
+
+// PersonaReference 记录引用人格的 Profile 身份、名称和会话数量。
+type PersonaReference struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Sessions uint64 `json:"sessions"`
+}
+
+// ReadPersona 从受管数据库读取指定人格，保留记录不存在的数据库错误。
+func (a *Store) ReadPersona(ctx context.Context, name string) (Persona, error) {
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return Persona{}, err
+	}
+	var selected Persona
+	err = db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: name}).Take(&selected).Error
+	return selected, err
+}
+
+// PersonaPrompt 读取选定人格的完整提示词，未选择或记录已删除时使用默认人格。
+func (a *Store) PersonaPrompt(ctx context.Context, name string) (string, error) {
+	if name == "" {
+		return defaultSystemPrompt, nil
+	}
+	selected, err := a.ReadPersona(ctx, name)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		slog.Warn("selected persona no longer exists", "persona", name)
+		return defaultSystemPrompt, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read persona: %w", err)
+	}
+	return selected.Prompt, nil
+}
+
+// PersonaOptions 按搜索词或已选名称分页返回人格选项。
+func (a *Store) PersonaOptions(ctx context.Context, q options.Query) (options.Page, error) {
+	result := options.Page{Options: []options.Option{}}
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return result, err
+	}
+	var rows []Persona
+	if err := db.WithContext(ctx).Order("name").Find(&rows).Error; err != nil {
+		return result, err
+	}
+	for _, row := range rows {
+		if len(q.Values) > 0 {
+			if !slices.Contains(q.Values, row.Name) {
+				continue
+			}
+		} else if !strings.Contains(strings.ToLower(row.Name), strings.ToLower(q.Search)) {
+			continue
+		}
+		if len(q.Values) == 0 && len(result.Options) == q.Limit {
+			result.More = true
+			break
+		}
+		result.Options = append(result.Options, options.Option{Value: row.Name, Label: row.Name})
+	}
+	return result, nil
+}
+
+// GetBasePersona 在读锁内读取当前发布的基础人格名。
+func (a *Store) GetBasePersona() string {
+	a.personaMu.RLock()
+	defer a.personaMu.RUnlock()
+	return a.basePersona
+}
+
+// SetBasePersona 在写锁内更新已发布的基础人格快照。
+func (a *Store) SetBasePersona(name string) {
+	a.personaMu.Lock()
+	a.basePersona = name
+	a.personaMu.Unlock()
+}
+
+// replacePersonaReferences 按当前管理授权更新所有人格引用，并同步已发布的基础人格快照。
+func (a *Store) replacePersonaReferences(r *http.Request, oldName, newName string) (*pb.ProfileReplaceFieldResponse, error) {
+	// 1. 编码旧值与新值，新名称为空时请求清除覆盖。
+	oldJSON, err := json.Marshal(oldName)
+	if err != nil {
+		return nil, err
+	}
+	newJSON := ""
+	if newName != "" {
+		encoded, err := json.Marshal(newName)
+		if err != nil {
+			return nil, err
+		}
+		newJSON = string(encoded)
+	}
+
+	// 2. 传入绑定当前请求的管理凭证，基础配置发布后同步本地快照。
+	response, err := profileReplaceField.Call(r.Context(), &pb.ProfileReplaceFieldRequest{
+		Path:         "default_persona",
+		AdminGrant:   web.AdminGrant(r),
+		OldValueJson: string(oldJSON),
+		NewValueJson: newJSON,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("update persona references: %w", err)
+	}
+	if response.UpdatedBase {
+		// 基础配置已发布；先更新本会话快照，请求结束后的重载再从配置恢复。
+		a.SetBasePersona(newName)
+	}
+	return response, nil
+}
+
+// personaReferences 汇总各 Profile 的有效人格引用并稳定排序，解码失败保留原错。
+func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaReference, error) {
+	// 1. 读取本组件的覆盖快照和 Core 的 Profile 名称、会话数。
+	overrides, err := configapi.ProfileOverrides(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read profile overrides: %w", err)
+	}
+	profiles, err := ProfileList.Call(ctx, &pb.ProfileListRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("list profiles: %w", err)
+	}
+
+	// 2. 用各 Profile 的有效人格归组，并按 Profile ID 稳定排序。
+	base := a.GetBasePersona()
+	result := make(map[string][]PersonaReference)
+	for _, profile := range profiles.Profiles {
+		name := base
+		if raw, ok := overrides[profile.Id]["default_persona"]; ok {
+			if err := json.Unmarshal(raw, &name); err != nil {
+				return nil, fmt.Errorf("decode persona override: %w", err)
+			}
+		}
+		if name != "" {
+			result[name] = append(result[name], PersonaReference{ID: profile.Id, Name: profile.Name, Sessions: profile.Sessions})
+		}
+	}
+	for name := range result {
+		sort.Slice(result[name], func(i, j int) bool { return result[name][i].ID < result[name][j].ID })
+	}
+	return result, nil
+}
+
+// Store 拥有基础人格快照锁，通过 Core 更新持久配置与 Profile 引用。
+type Store struct {
+	personaMu   sync.RWMutex
+	basePersona string
+}

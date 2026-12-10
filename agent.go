@@ -6,15 +6,15 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
-	implementation "github.com/AlonaBot/alonabot-agent/internal/agent"
+	"github.com/AlonaBot/alonabot-agent/internal/handler"
 )
 
 //go:embed plugin.yaml plugin_config_schema.json i18n assets
 var projectFiles embed.FS
 
-// New 创建官方 Agent 组件并登记其业务行为。
+// New 创建已登记完整业务路由的官方 Agent 插件，可交给嵌入式 Core 或组件运行时。
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin(component.FromFS(projectFiles))
-	implementation.Register(p)
+	handler.Register(p)
 	return p
 }

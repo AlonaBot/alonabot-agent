@@ -105,7 +105,7 @@ func TestModelServices(t *testing.T) {
 	user := plugintest.User{ID: "owner"}
 	h.Text(plugintest.Private(user.ID), user, "/modelservices").RequireReply(t, "model services passed")
 
-	// 3. 配置文件关闭内置记忆后，真实对话请求的工具定义中不含 memory。
+	// 3. 配置文件关闭内置记忆后，真实对话工具目录中没有 Memory。
 	reply := h.Text(plugintest.Private(user.ID), user, "/ask hello")
 	for _, outcome := range reply.Outcomes {
 		if outcome.Err != nil {
@@ -117,7 +117,20 @@ func TestModelServices(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(tools) == 0 || strings.Contains(string(tools), "memory") {
-		t.Fatalf("unexpected tools with memory disabled: %s", tools)
+	var definitions []struct {
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	}
+	if err := json.Unmarshal(tools, &definitions); err != nil {
+		t.Fatal(err)
+	}
+	if len(definitions) == 0 {
+		t.Fatal("tool definitions are missing")
+	}
+	for _, definition := range definitions {
+		if definition.Function.Name == "Memory" {
+			t.Fatalf("Memory is present while disabled: %s", tools)
+		}
 	}
 }

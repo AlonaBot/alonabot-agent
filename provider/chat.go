@@ -8,14 +8,15 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/openai/openai-go/v3"
+	openai "github.com/openai/openai-go/v3"
 	openaioption "github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/shared"
 )
 
-func chatParams(protocol Protocol, model string, req Request) openai.ChatCompletionNewParams {
+// chatParams 为 OpenAI 官方或兼容端点构造消息与工具参数。
+func chatParams(protocol Protocol, model string, request Request) openai.ChatCompletionNewParams {
 	params := openai.ChatCompletionNewParams{Model: shared.ChatModel(model)}
-	for _, message := range req.Messages {
+	for _, message := range request.Messages {
 		for _, result := range message.ToolResults {
 			params.Messages = append(params.Messages, openai.ToolMessage(result.Content, result.ToolCallID))
 		}
@@ -24,9 +25,9 @@ func chatParams(protocol Protocol, model string, req Request) openai.ChatComplet
 		}
 		var encoded openai.ChatCompletionMessageParamUnion
 		switch message.Role {
-		case roleSystem:
+		case RoleSystem:
 			encoded = openai.SystemMessage(message.Content)
-		case roleUser:
+		case RoleUser:
 			encoded = openai.UserMessage(message.Content)
 			if len(message.Images) > 0 {
 				var parts []openai.ChatCompletionContentPartUnionParam
@@ -40,7 +41,7 @@ func chatParams(protocol Protocol, model string, req Request) openai.ChatComplet
 				}
 				encoded = openai.UserMessage(parts)
 			}
-		case roleAssistant:
+		case RoleAssistant:
 			assistant := openai.ChatCompletionAssistantMessageParam{
 				Content: openai.ChatCompletionAssistantMessageParamContentUnion{OfString: openai.String(message.Content)},
 			}
@@ -59,12 +60,12 @@ func chatParams(protocol Protocol, model string, req Request) openai.ChatComplet
 		params.Messages = append(params.Messages, encoded)
 	}
 	if protocol == OpenAI {
-		params.MaxCompletionTokens = openai.Int(int64(req.MaxTokens))
+		params.MaxCompletionTokens = openai.Int(int64(request.MaxTokens))
 		params.StreamOptions = openai.ChatCompletionStreamOptionsParam{IncludeUsage: openai.Bool(true)}
 	} else {
-		params.MaxTokens = openai.Int(int64(req.MaxTokens))
+		params.MaxTokens = openai.Int(int64(request.MaxTokens))
 	}
-	for _, tool := range req.Tools {
+	for _, tool := range request.Tools {
 		function := shared.FunctionDefinitionParam{Name: tool.Name, Description: openai.String(tool.Description)}
 		// Schema 已在请求入口验证为对象，按 RawMessage 保留所有字段及数字原文。
 		function.SetExtraFields(map[string]any{"parameters": tool.InputSchema})
@@ -75,10 +76,11 @@ func chatParams(protocol Protocol, model string, req Request) openai.ChatComplet
 	return params
 }
 
-func (c *Client) streamOpenAI(ctx context.Context, req Request, emit func(Event) error) (Result, error) {
+// streamOpenAI 消费 Chat Completions 增量，按调用索引组装参数并验证完成原因。
+func (c *Client) streamOpenAI(ctx context.Context, request Request, emit func(Event) error) (Result, error) {
 	// 1. 逐个读取 SDK chunk，自行按工具索引累积参数。
 	var response *http.Response
-	stream := c.chat.NewStreaming(ctx, chatParams(c.config.Protocol, c.config.Model, req), openaioption.WithResponseInto(&response))
+	stream := c.chat.NewStreaming(ctx, chatParams(c.config.Protocol, c.config.Model, request), openaioption.WithResponseInto(&response))
 	defer stream.Close()
 	if response != nil && (response.StatusCode < 200 || response.StatusCode >= 300) {
 		return Result{}, c.sdkError(stream.Err(), response)
@@ -156,6 +158,7 @@ func (c *Client) streamOpenAI(ctx context.Context, req Request, emit func(Event)
 	return result, nil
 }
 
+// openAIStopReason 将 Chat Completions 的完成标记映射为公开停止原因。
 func openAIStopReason(reason string) StopReason {
 	switch reason {
 	case "stop":

@@ -10,19 +10,20 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openai/openai-go/v3"
+	openai "github.com/openai/openai-go/v3"
 	openaioption "github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
 )
 
-func responsesParams(model string, req Request) (responses.ResponseNewParams, error) {
+// responsesParams 构造 Responses 输入、工具声明及本轮协议重放载荷。
+func responsesParams(model string, request Request) (responses.ResponseNewParams, error) {
 	// 1. 完整历史中，推理项紧邻它所属的工具调用。
 	input := responses.ResponseInputParam{}
 	var systems []string
-	for _, message := range req.Messages {
-		if message.Role == roleSystem {
+	for _, message := range request.Messages {
+		if message.Role == RoleSystem {
 			systems = append(systems, message.Content)
 			continue
 		}
@@ -77,14 +78,14 @@ func responsesParams(model string, req Request) (responses.ResponseNewParams, er
 	// 2. 明确禁用服务端存储和工具严格模式，原样发送 Schema。
 	params := responses.ResponseNewParams{
 		Model: shared.ResponsesModel(model), Store: openai.Bool(false),
-		MaxOutputTokens: openai.Int(int64(req.MaxTokens)),
+		MaxOutputTokens: openai.Int(int64(request.MaxTokens)),
 		Include:         []responses.ResponseIncludable{"reasoning.encrypted_content"},
 		Input:           responses.ResponseNewParamsInputUnion{OfInputItemList: input},
 	}
 	if len(systems) > 0 {
 		params.Instructions = openai.String(strings.Join(systems, "\n\n"))
 	}
-	for _, tool := range req.Tools {
+	for _, tool := range request.Tools {
 		function := responses.FunctionToolParam{Name: tool.Name, Description: openai.String(tool.Description), Strict: openai.Bool(false)}
 		function.SetExtraFields(map[string]any{"parameters": tool.InputSchema})
 		params.Tools = append(params.Tools, responses.ToolUnionParam{OfFunction: &function})
@@ -92,11 +93,12 @@ func responsesParams(model string, req Request) (responses.ResponseNewParams, er
 	return params, nil
 }
 
-func (c *Client) streamResponses(ctx context.Context, req Request, emit func(Event) error) (Result, error) {
+// streamResponses 按 Responses 事件交付文本和工具调用，验证响应完成并汇总用量。
+func (c *Client) streamResponses(ctx context.Context, request Request, emit func(Event) error) (Result, error) {
 	var result Result
 	var reasoning []json.RawMessage
 	hasToolCall := false
-	params, err := responsesParams(c.config.Model, req)
+	params, err := responsesParams(c.config.Model, request)
 	if err != nil {
 		return Result{}, err
 	}

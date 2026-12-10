@@ -35,7 +35,7 @@ func TestRichMessages(t *testing.T) {
 		finish := "stop"
 		switch step {
 		case 0:
-			delta = map[string]any{"content": "before", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "send_message", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
+			delta = map[string]any{"content": "before", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "SendMessage", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
 			finish = "tool_calls"
 		case 1:
 			delta = map[string]any{"content": "after"}
@@ -91,7 +91,7 @@ func TestRichMessages(t *testing.T) {
 	if before < 0 || rich <= before || after <= rich {
 		t.Fatalf("history order = %s", history)
 	}
-	for _, rule := range []string{"Do not repeat", "resend_safe", "unknown", "get_message_format"} {
+	for _, rule := range []string{"Do not repeat", "resend_safe", "unknown", "GetMessageFormat"} {
 		if !strings.Contains(string(toolJSON), rule) {
 			t.Fatalf("tool rule %q missing", rule)
 		}

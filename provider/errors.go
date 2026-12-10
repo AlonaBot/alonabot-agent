@@ -10,21 +10,31 @@ import (
 	"strings"
 )
 
-// ErrorCategory 标识 Provider 请求失败的稳定分类。
+// ErrorCategory 为 Provider 失败提供稳定、可本地化的类别值。
 type ErrorCategory string
 
 // Provider 失败分类常量。
 const (
-	ErrorAuth          ErrorCategory = "auth"
-	ErrorQuota         ErrorCategory = "quota"
-	ErrorRateLimit     ErrorCategory = "rate_limit"
-	ErrorNotFound      ErrorCategory = "not_found"
+	// ErrorAuth 标记 Provider 凭据或认证无效。
+	ErrorAuth ErrorCategory = "auth"
+	// ErrorQuota 标记 Provider 余额或配额耗尽。
+	ErrorQuota ErrorCategory = "quota"
+	// ErrorRateLimit 标记 Provider 请求受到速率限制。
+	ErrorRateLimit ErrorCategory = "rate_limit"
+	// ErrorNotFound 标记所配置模型或端点不存在。
+	ErrorNotFound ErrorCategory = "not_found"
+	// ErrorContextLength 标记输入超过模型上下文容量。
 	ErrorContextLength ErrorCategory = "context_length"
-	ErrorBadRequest    ErrorCategory = "bad_request"
-	ErrorTimeout       ErrorCategory = "timeout"
-	ErrorNetwork       ErrorCategory = "network"
-	ErrorUpstream      ErrorCategory = "upstream"
-	ErrorUnknown       ErrorCategory = "unknown"
+	// ErrorBadRequest 标记 Provider 拒绝请求参数。
+	ErrorBadRequest ErrorCategory = "bad_request"
+	// ErrorTimeout 标记请求执行超时。
+	ErrorTimeout ErrorCategory = "timeout"
+	// ErrorNetwork 标记响应前连接失败。
+	ErrorNetwork ErrorCategory = "network"
+	// ErrorUpstream 标记 Provider 返回服务端失败。
+	ErrorUpstream ErrorCategory = "upstream"
+	// ErrorUnknown 保留尚无稳定类别的失败。
+	ErrorUnknown ErrorCategory = "unknown"
 )
 
 // redactedURL 替换错误说明中的完整 URL。
@@ -37,16 +47,14 @@ var (
 	urlPattern    = regexp.MustCompile(`https?://[^\s"'<>]+`)
 )
 
-// ErrorReport 保存归类后的 Provider 失败结果与脱敏摘要。
+// ErrorReport 同时保存失败类别、可选 HTTP 状态及已脱敏的诊断摘要。
 type ErrorReport struct {
 	Category   ErrorCategory
 	StatusCode int // 上游 HTTP 状态码；没有 HTTP 响应（如连接失败）时为 0。
 	Summary    string
 }
 
-// ClassifyError 将 Provider 错误归类为稳定类别，并生成脱敏后的诊断摘要。先按 HTTP 状态码判断
-// （429 带额度措辞算 quota，400 带上下文超长措辞算 context_length），再看超时、5xx 和连接层错误，
-// 最后按说明文字判断上下文超长和额度。
+// ClassifyError 优先按 HTTP 状态和请求阶段分类 Provider 错误，再生成脱敏诊断。
 func ClassifyError(err error) ErrorReport {
 	if err == nil {
 		return ErrorReport{Category: ErrorUnknown}
@@ -93,7 +101,7 @@ func ClassifyError(err error) ErrorReport {
 	}
 }
 
-// SanitizeErrorSummary 把 Bearer 令牌、key=value 形式的密钥和完整 URL 替换为占位符，并把连续空白合并为一个空格。
+// SanitizeErrorSummary 遮蔽常见令牌、密钥字段与完整 URL，合并空白供安全摘要展示。
 func SanitizeErrorSummary(raw string) string {
 	cleaned := strings.TrimSpace(raw)
 	if cleaned == "" {
@@ -107,8 +115,7 @@ func SanitizeErrorSummary(raw string) string {
 	return strings.Join(strings.Fields(cleaned), " ")
 }
 
-// extractSummary 取出上游给出的错误说明，去掉本包错误消息的固定前缀；HTTP 状态错误只保留冒号后的说明，
-// 没有说明时返回空串。
+// extractSummary 提取上游错误说明并去除本地固定前缀，保留实际失败文本。
 func extractSummary(err error, failure *requestFailure) string {
 	text := err.Error()
 	if failure != nil && failure.message != "" {
@@ -135,7 +142,7 @@ func extractSummary(err error, failure *requestFailure) string {
 	return text
 }
 
-// isTimeoutError 报告错误链中是否有 context.DeadlineExceeded 或超时的 net.Error。
+// isTimeoutError 识别错误链中的 context 超时及网络超时。
 func isTimeoutError(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
@@ -144,8 +151,7 @@ func isTimeoutError(err error) bool {
 	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
-// isNetworkError 判断连接层失败：请求标记为连接错误，或错误链中有 net.OpError、net.DNSError、io.EOF 或 io.ErrUnexpectedEOF。
-// net.OpError 也可能是超时，调用方须先用 isTimeoutError 排除。
+// isNetworkError 结合请求阶段与底层网络错误判断连接失败。
 func isNetworkError(err error, failure *requestFailure) bool {
 	if failure != nil && failure.connection {
 		return true
@@ -156,7 +162,7 @@ func isNetworkError(err error, failure *requestFailure) bool {
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-// looksLikeQuota 按常见上游措辞判断已转为小写的说明是否表示额度或余额耗尽。
+// looksLikeQuota 按上游常见措辞识别额度或余额耗尽。
 func looksLikeQuota(lower string) bool {
 	for _, marker := range []string{"insufficient_quota", "exceeded your current quota", "insufficient balance", "credit balance", "billing", "out of credits"} {
 		if strings.Contains(lower, marker) {
@@ -166,7 +172,7 @@ func looksLikeQuota(lower string) bool {
 	return false
 }
 
-// looksLikeContextLength 按常见上游措辞判断已转为小写的说明是否表示输入超出上下文长度。
+// looksLikeContextLength 按上游常见措辞识别输入超出上下文窗口。
 func looksLikeContextLength(lower string) bool {
 	for _, marker := range []string{"context_length_exceeded", "context length", "maximum context", "too many tokens", "token limit", "prompt is too long", "input is too long", "exceeds the maximum"} {
 		if strings.Contains(lower, marker) {

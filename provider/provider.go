@@ -1,10 +1,3 @@
-// Package provider 调用 Agent 的模型服务（Provider），
-// 支持 OpenAI Chat Completions（官方与兼容实现）、OpenAI Responses、Anthropic Messages、Gemini GenerateContent 与 Ollama Chat 协议。
-//
-// [Client.Stream] 逐个解析 SSE 事件或 NDJSON 行，按到达顺序把文本增量交给回调；
-// 工具调用的参数完整且是 JSON 对象后才交出。流正常结束时返回停止原因与用量（[Result]）。
-// Chat Completions 以 finish_reason 和无错误结束判定成功，其他协议要求终止事件。
-// 另提供模型发现与五种预留模型的单次请求；请求失败不自动重试。
 package provider
 
 import (
@@ -20,27 +13,33 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
+	anthropic "github.com/anthropics/anthropic-sdk-go/v2"
 	anthropicoption "github.com/anthropics/anthropic-sdk-go/v2/option"
-	"github.com/openai/openai-go/v3"
+	openai "github.com/openai/openai-go/v3"
 	openaioption "github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/ssestream"
 	"github.com/openai/openai-go/v3/responses"
 )
 
-// Protocol 是 Provider 的 HTTP API 协议。
+// Protocol 标识 Provider 的 HTTP API 协议。
 type Protocol string
 
 // 支持的 Provider 协议。OpenAI 与 OpenAICompatible 的请求与流格式相同，只差两个参数：
 // OpenAI 官方推理模型只接受 max_completion_tokens，许多兼容实现只认 max_tokens；
 // stream_options 只发给 OpenAI，避免不认识它的兼容实现拒绝请求，兼容实现只在自行返回用量时才有用量。
 const (
-	OpenAI                Protocol = "openai"
-	OpenAICompatible      Protocol = "openai-compatible"
-	AnthropicMessages     Protocol = "anthropic-messages"
-	OpenAIResponses       Protocol = "openai-responses"
+	// OpenAI 选择 OpenAI 官方 Chat Completions 协议。
+	OpenAI Protocol = "openai"
+	// OpenAICompatible 选择兼容 Chat Completions 的请求参数。
+	OpenAICompatible Protocol = "openai-compatible"
+	// AnthropicMessages 选择 Anthropic Messages 协议。
+	AnthropicMessages Protocol = "anthropic-messages"
+	// OpenAIResponses 选择 OpenAI Responses 协议。
+	OpenAIResponses Protocol = "openai-responses"
+	// GeminiGenerateContent 选择 Gemini GenerateContent 协议。
 	GeminiGenerateContent Protocol = "gemini-generate-content"
-	OllamaChat            Protocol = "ollama-chat"
+	// OllamaChat 选择 Ollama Chat 协议。
+	OllamaChat Protocol = "ollama-chat"
 )
 
 const (
@@ -50,14 +49,7 @@ const (
 	redactedAPIKey = "[REDACTED]"
 )
 
-// Message 的角色。
-const (
-	roleSystem    = "system"
-	roleUser      = "user"
-	roleAssistant = "assistant"
-)
-
-// Config 是一个 Provider 的连接设置。
+// Config 保存单个 Provider 的显式连接设置，客户端构造完成后按只读值使用。
 type Config struct {
 	Protocol Protocol
 	BaseURL  string // API 根路径；OpenAI 含 /v1，Anthropic 为服务根地址
@@ -65,13 +57,13 @@ type Config struct {
 	Model    string
 }
 
-// Image 携带一张内联图片的媒体类型与原始字节。
+// Image 保留输入图片的原始内容及其归属信息。
 type Image struct {
 	MediaType string // image/jpeg、image/png、image/gif 或 image/webp
 	Data      []byte // 图片的原始字节，编码时转为 base64
 }
 
-// Message 保存对话中的一条消息。
+// Message 保存统一角色、正文、图片和当前轮次工具活动。
 type Message struct {
 	Role        string // system、user 或 assistant
 	Content     string
@@ -80,21 +72,21 @@ type Message struct {
 	Images      []Image      // 只出现在 user 消息中
 }
 
-// Tool 是提供给模型的一个工具。
+// Tool 声明当前模型可调用的名称、说明和完整参数 Schema。
 type Tool struct {
 	Name        string // 同一 Request 中唯一
 	Description string
 	InputSchema json.RawMessage // JSON Schema，必须是 JSON 对象
 }
 
-// Request 是一次流式请求。
+// Request 携带一次流式模型请求的消息、工具声明和明确输出上限。
 type Request struct {
 	Messages  []Message
 	Tools     []Tool
 	MaxTokens int // 必须大于 0；由调用方显式给出，不猜缺省值
 }
 
-// ToolCall 是模型发起的一次工具调用。
+// ToolCall 保存一次模型工具调用的编号、名称、完整参数和当前协议重放载荷。
 type ToolCall struct {
 	ID             string
 	Name           string
@@ -103,42 +95,44 @@ type ToolCall struct {
 	replayProtocol Protocol        // Replay 的来源协议。
 }
 
-// ToolResult 是一次工具调用的结果，回传给模型。
+// ToolResult 关联一次工具调用与其完整结果正文。
 type ToolResult struct {
 	ToolCallID string
 	Content    string
 }
 
-// Event 是流中的一个事件：ToolCall 非 nil 时是一次组装完整的工具调用，否则 Text 是一段文本增量。
+// Event 按流顺序交付正文增量或已经组装完整的工具调用。
 type Event struct {
 	Text     string
 	ToolCall *ToolCall
 }
 
-// StopReason 是模型结束生成的原因。各协议的常见取值统一为下列常量，
-// 其他取值（例如 content_filter、refusal）原样保留 Provider 给出的字符串。
+// StopReason 标识一次请求结束、等待工具或输出达到上限的原因。
 type StopReason string
 
 // 统一的停止原因。
 const (
-	StopEnd       StopReason = "end"        // 自然结束或命中停止序列
-	StopToolUse   StopReason = "tool_use"   // 等待工具结果
+	// StopEnd 标记模型自然结束或命中停止序列。
+	StopEnd StopReason = "end" // 自然结束或命中停止序列
+	// StopToolUse 标记模型需要工具结果以继续本轮。
+	StopToolUse StopReason = "tool_use" // 等待工具结果
+	// StopMaxTokens 标记模型输出已达到明确上限。
 	StopMaxTokens StopReason = "max_tokens" // 达到 Request.MaxTokens，输出被截断
 )
 
-// Usage 是一次请求的 token 用量。
+// Usage 保留上游声明的输入和输出 token，零值仍有实际含义。
 type Usage struct {
 	InputTokens  int // Anthropic 的缓存写入与缓存读取 token 计入其中
 	OutputTokens int
 }
 
-// Result 是一次成功的流的结束信息。
+// Result 汇总请求结束原因及可选用量，失败时可同时携带部分结果。
 type Result struct {
 	StopReason StopReason // Provider 未给出时为空
 	Usage      *Usage     // Provider 未返回用量时为 nil
 }
 
-// Client 向一个 Provider 的指定模型发起请求。
+// Client 复用显式配置的 HTTP 客户端和当前协议服务，调用过程按请求 context 取消。
 type Client struct {
 	config     Config
 	httpClient *http.Client
@@ -148,8 +142,7 @@ type Client struct {
 	messages   anthropic.MessageService
 }
 
-// New 校验 config 并返回 Client。httpClient 不能为 nil，由调用方注入以便复用代理设置。
-// BaseURL 必须是不含用户信息、查询串与片段的 HTTP(S) 地址；OllamaChat 允许空 APIKey。
+// New 校验显式连接并复用传入的 HTTP 客户端构造当前协议服务。httpClient 由调用方提供；Ollama 允许空 APIKey。
 func New(config Config, httpClient *http.Client) (*Client, error) {
 	if !supportedProtocol(config.Protocol) {
 		return nil, fmt.Errorf("unsupported provider protocol %q", config.Protocol)
@@ -191,6 +184,7 @@ func New(config Config, httpClient *http.Client) (*Client, error) {
 	return c, nil
 }
 
+// supportedProtocol 判断连接协议是否属于当前支持的六种 Provider 协议。
 func supportedProtocol(protocol Protocol) bool {
 	switch protocol {
 	case OpenAI, OpenAICompatible, AnthropicMessages, OpenAIResponses, GeminiGenerateContent, OllamaChat:
@@ -200,6 +194,7 @@ func supportedProtocol(protocol Protocol) bool {
 	}
 }
 
+// connectionURL 在连接信任边界校验 HTTP 地址并拒绝凭据、查询和片段。
 func connectionURL(config Config) (*url.URL, error) {
 	baseURL, err := url.Parse(config.BaseURL)
 	if err != nil || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") ||
@@ -209,15 +204,10 @@ func connectionURL(config Config) (*url.URL, error) {
 	return baseURL, nil
 }
 
-// Stream 发出 req，并把流中的事件依次交给 emit；流正常结束时返回停止原因与用量。
-//
-// emit 返回错误时立即停止读取并返回该错误。提前结束、无效事件、非 2xx 状态与 Provider
-// 报告的错误都返回错误，Provider 给出的错误说明附在其后；已交给 emit 的文本增量由调用方保留，
-// Stream 不重发请求。错误文本不含 API key 与认证头，但 Provider 的说明可能引用请求内容，
-// 只适合写日志，不能原样放进 safe_message。
-func (c *Client) Stream(ctx context.Context, req Request, emit func(Event) error) (Result, error) {
+// Stream 向当前 Provider 发出一次流式请求，顺序交付事件并保留部分结果和失败原因。
+func (c *Client) Stream(ctx context.Context, request Request, emit func(Event) error) (Result, error) {
 	// 1. 校验请求：消息与工具来自对话记录和模型输出，在发出前检查。
-	if err := validateRequest(req); err != nil {
+	if err := validateRequest(request); err != nil {
 		return Result{}, err
 	}
 
@@ -238,11 +228,11 @@ func (c *Client) Stream(ctx context.Context, req Request, emit func(Event) error
 	}
 	switch c.config.Protocol {
 	case OpenAI, OpenAICompatible:
-		return c.streamOpenAI(ctx, req, emit)
+		return c.streamOpenAI(ctx, request, emit)
 	case OpenAIResponses:
-		return c.streamResponses(ctx, req, emit)
+		return c.streamResponses(ctx, request, emit)
 	case AnthropicMessages:
-		return c.streamAnthropic(ctx, req, emit)
+		return c.streamAnthropic(ctx, request, emit)
 	}
 
 	// 3. Gemini 与 Ollama 沿用标准库请求和流解析。
@@ -251,7 +241,7 @@ func (c *Client) Stream(ctx context.Context, req Request, emit func(Event) error
 	var body map[string]any
 	if c.config.Protocol == GeminiGenerateContent {
 		var err error
-		body, err = geminiBody(req)
+		body, err = geminiBody(request)
 		if err != nil {
 			return Result{}, err
 		}
@@ -259,7 +249,7 @@ func (c *Client) Stream(ctx context.Context, req Request, emit func(Event) error
 	if ollama {
 		var err error
 		endpoint = ollamaEndpoint
-		body, err = ollamaBody(c.config.Model, req)
+		body, err = ollamaBody(c.config.Model, request)
 		if err != nil {
 			return Result{}, err
 		}
@@ -299,12 +289,7 @@ func (c *Client) Stream(ctx context.Context, req Request, emit func(Event) error
 		}
 		// 响应体不是 JSON 时没有可附加的说明，只报告状态码。
 		decodeErr := json.NewDecoder(response.Body).Decode(&errorBody)
-		var description string
-		if ollama {
-			description = c.describeOllamaError(errorBody.Error)
-		} else {
-			description = c.describeError(errorBody.Error)
-		}
+		description := c.describeError(errorBody.Error)
 		return Result{}, statusError(response.StatusCode, description, decodeErr)
 	}
 
@@ -323,15 +308,18 @@ type requestFailure struct {
 	connection bool
 }
 
+// Error 返回调用方可显示的错误说明。
 func (e *requestFailure) Error() string { return e.message }
+
+// Unwrap 返回原始失败原因以保留错误码和取消语义。
 func (e *requestFailure) Unwrap() error { return e.cause }
 
+// statusError 构造保留 HTTP 状态与原始原因的 Provider 失败。
 func statusError(status int, description string, cause error) error {
 	return &requestFailure{message: fmt.Sprintf("provider returned HTTP status %d%s", status, description), cause: cause, status: status}
 }
 
-// Retryable 报告 Provider 请求是否因连接失败、HTTP 408、429 或 5xx 失败。
-// 已交付增量或工具调用的请求是否可重发，由调用者另行判断。
+// Retryable 识别响应前连接失败及允许重试的 HTTP 状态，已交付后的重试由调用方控制。
 func Retryable(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
@@ -344,6 +332,7 @@ func Retryable(err error) bool {
 		failure.status >= http.StatusInternalServerError && failure.status < 600
 }
 
+// requestError 保留请求错误链并清除认证信息，同时标记响应前的连接失败。
 func (c *Client) requestError(err error, beforeResponse bool) error {
 	cause := err
 	var request *url.Error
@@ -360,22 +349,20 @@ func (c *Client) requestError(err error, beforeResponse bool) error {
 	if request != nil && request.URL != "" {
 		message = strings.ReplaceAll(message, request.URL, redactedAPIKey)
 	}
-	if c.config.APIKey != "" {
-		message = strings.ReplaceAll(message, c.config.APIKey, redactedAPIKey)
-	}
+	message = c.redact(message)
 	return &requestFailure{message: message, cause: cause, connection: connection}
 }
 
-// describeError 从 Provider 的错误字段（{"message": ...} 对象或字符串）取出说明，
-// 替换其中回显的 API key 后以 ": 说明" 的形式返回；取不到说明时返回空串。
+// describeError 提取字符串或对象形式的 Provider 错误说明并复用凭据脱敏。
 func (c *Client) describeError(raw json.RawMessage) string {
 	message := providerErrorMessage(raw)
 	if message == "" {
 		return ""
 	}
-	return ": " + strings.ReplaceAll(message, c.config.APIKey, redactedAPIKey)
+	return ": " + c.redact(message)
 }
 
+// providerErrorMessage 从字符串或对象形式的上游错误字段读取说明。
 func providerErrorMessage(raw json.RawMessage) string {
 	var message string
 	if json.Unmarshal(raw, &message) != nil {
@@ -388,21 +375,22 @@ func providerErrorMessage(raw json.RawMessage) string {
 	return message
 }
 
-func validateRequest(req Request) error {
-	if req.MaxTokens <= 0 || len(req.Messages) == 0 {
+// validateRequest 校验外部请求的角色、工具参数对象与输出上限。
+func validateRequest(request Request) error {
+	if request.MaxTokens <= 0 || len(request.Messages) == 0 {
 		return errors.New("messages and positive max tokens are required")
 	}
-	for _, m := range req.Messages {
-		if m.Role != roleSystem && m.Role != roleUser && m.Role != roleAssistant {
+	for _, m := range request.Messages {
+		if m.Role != RoleSystem && m.Role != RoleUser && m.Role != RoleAssistant {
 			return fmt.Errorf("invalid message role %q", m.Role)
 		}
-		if len(m.ToolCalls) > 0 && m.Role != roleAssistant {
+		if len(m.ToolCalls) > 0 && m.Role != RoleAssistant {
 			return errors.New("tool calls require assistant role")
 		}
-		if len(m.ToolResults) > 0 && m.Role != roleUser {
+		if len(m.ToolResults) > 0 && m.Role != RoleUser {
 			return errors.New("tool results require user role")
 		}
-		if len(m.Images) > 0 && m.Role != roleUser {
+		if len(m.Images) > 0 && m.Role != RoleUser {
 			return errors.New("images require user role")
 		}
 		for _, image := range m.Images {
@@ -421,8 +409,8 @@ func validateRequest(req Request) error {
 			}
 		}
 	}
-	names := make(map[string]bool, len(req.Tools))
-	for _, tool := range req.Tools {
+	names := make(map[string]bool, len(request.Tools))
+	for _, tool := range request.Tools {
 		if tool.Name == "" || names[tool.Name] {
 			return errors.New("tool names must be non-empty and unique")
 		}
@@ -434,13 +422,13 @@ func validateRequest(req Request) error {
 	return nil
 }
 
+// isJSONObject 判断输入是否包含一个完整 JSON 对象。
 func isJSONObject(raw []byte) bool {
 	var object map[string]json.RawMessage
 	return json.Unmarshal(raw, &object) == nil && object != nil
 }
 
-// readSSE 按 SSE 格式读取 r，每遇到一个空行就把累积的 event 名和 data 交给 handle。
-// 流在两个事件之间结束时返回 nil，在事件中途结束时返回错误。
+// readSSE 逐事件读取 SSE 名称与正文，在不完整事件处返回读取错误。
 func readSSE(r io.Reader, handle func(event, data string) error) error {
 	reader := bufio.NewReader(r)
 	event := ""
@@ -479,7 +467,7 @@ func readSSE(r io.Reader, handle func(event, data string) error) error {
 	}
 }
 
-// sdkError 保留 HTTP 状态与脱敏说明；流错误中的说明按协议报告。
+// sdkError 转换上游 SDK 错误并保留 HTTP 状态、脱敏说明和原始错误链。
 func (c *Client) sdkError(err error, response *http.Response) error {
 	var openAIError *openai.Error
 	if errors.As(err, &openAIError) {
@@ -517,14 +505,15 @@ func (c *Client) sdkError(err error, response *http.Response) error {
 	return fmt.Errorf("provider stream: %w", c.requestError(err, response == nil))
 }
 
+// errorMessage 为非空上游错误说明添加分隔符并清除连接凭据。
 func (c *Client) errorMessage(message string) string {
 	if message == "" {
 		return ""
 	}
-	return ": " + strings.ReplaceAll(message, c.config.APIKey, redactedAPIKey)
+	return ": " + c.redact(message)
 }
 
-// sdkFieldsValid 核对 SDK 解码状态与原值类型；SDK 会把部分标量强转标为有效。
+// sdkFieldsValid 同时核对 SDK 解码有效性与原始标量类型。
 func sdkFieldsValid[T any](fields ...interface {
 	Valid() bool
 	Raw() string

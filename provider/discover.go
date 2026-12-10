@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Discover 从连接配置读取模型 ID；列表端点不受支持时返回空列表和说明。
+// Discover 读取上游模型 ID，端点未支持发现时返回说明与可用部分结果。
 func Discover(ctx context.Context, config Config, httpClient *http.Client) ([]string, string, error) {
 	if !supportedProtocol(config.Protocol) {
 		return nil, "", errors.New("unsupported provider protocol")
@@ -66,13 +66,14 @@ func Discover(ctx context.Context, config Config, httpClient *http.Client) ([]st
 	}
 }
 
+// decodeModelPage 解码当前协议的模型分页结果，保留响应失败与格式错误。
 func (c *Client) decodeModelPage(response *http.Response) ([]string, string, error) {
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, "", c.singleStatusError(response)
 	}
 	var list struct {
-		Data          []struct{ ID string }
+		Entries       []struct{ ID string } `json:"data"`
 		Models        []struct{ Name, Model string }
 		HasMore       bool   `json:"has_more"`
 		LastID        string `json:"last_id"`
@@ -102,10 +103,10 @@ func (c *Client) decodeModelPage(response *http.Response) ([]string, string, err
 			next = list.NextPageToken
 		}
 	default:
-		if list.Data == nil {
+		if list.Entries == nil {
 			return nil, "", errors.New("provider response is missing the model list")
 		}
-		for _, item := range list.Data {
+		for _, item := range list.Entries {
 			ids = append(ids, item.ID)
 		}
 		if c.config.Protocol == AnthropicMessages && list.HasMore {

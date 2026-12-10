@@ -18,6 +18,7 @@ type arguments struct {
 	Fail bool   `json:"fail,omitempty"`
 }
 
+// main 启动命令入口，运行失败时记录原因并以非零状态退出。
 func main() {
 	pidFile := flag.String("pid-file", "", "write process ID")
 	ignoreEOF := flag.Bool("ignore-eof", false, "wait after stdin closes")

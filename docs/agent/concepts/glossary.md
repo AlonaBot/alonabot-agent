@@ -1,0 +1,20 @@
+# Agent 术语表
+
+| 名称 | 含义与代码所有者 |
+| --- | --- |
+| Built-in Tool（内置工具） | Shell、Memory、SendMessage、GetMessageFormat、Skill、ScheduleTask、ListTasks、CancelTask。可用时采用 `VisibilityAlways`。 |
+| Deferred Tool（延迟工具） | Core 插件及 MCP 提供的外部工具，采用 `VisibilityDeferred`；搜索开启时按需加载。 |
+| Tool Catalog（工具目录） | `tools.Catalog` 保存本轮有效工具、可读名称、策略与加载状态。 |
+| Tool Operation Key（工具操作键） | Core 权限与确认使用的稳定键，如 `agent/shell`、`alonabot-agent-official/memory`、`mcp/server/tool`。 |
+| ToolSearch | 按 `select:` 精确名称、英文或中文关键词、`*` 或空查询分页浏览加载延迟工具的元工具。 |
+| Readable Tool Name（可读工具名） | 模型使用的 `plugin__builtin__commands_list` 或 `mcp__server__tool` 名称。过长或碰撞时才追加八位确定性短哈希。 |
+| Round（轮次） | 一次输入引发的模型请求、工具执行与投递过程，已加载工具持续到该轮结束。 |
+| Body Stream（正文流） | 一段直接回复正文。执行任意工具前结束当前流并取得回执，后续正文开启新流。 |
+| Tool Call Record（工具调用记录） | `memory.ToolCallRecord` 保存工具名、操作键、状态、耗时及脱敏摘要，JSON 字段为 `tool_calls`。 |
+| Conversation Entry（会话条目） | `memory.Entry` 保存正文、图片引用、压缩检查点或冻结笔记，Go 字段 `Category` 沿用 `kind` JSON 键。 |
+| Reset Generation（重置代次） | 会话 reset 时递增的状态；追加前核对它，避免已清空的历史重新出现。 |
+| Compression Checkpoint（压缩检查点） | 记录同一模式已覆盖的历史序号，后续请求使用其后的历史及滚动摘要。 |
+| EMA（指数移动平均） | 按实际用量校准估算，观测比值限制在 0.5～4，权重 0.2；正常样本可降低高估。 |
+| MCP Connection（MCP 连接） | `mcp.Peer` 拥有单服务器生命周期，配置收敛到组件数据目录的 `mcp.json`。 |
+| Managed Skill（托管技能） | 管理页维护的持久技能目录，与外部技能合并为本轮快照。 |
+| Persona（人格） | 用户配置的系统提示词，基础排版规则以独立运行时段落注入。 |

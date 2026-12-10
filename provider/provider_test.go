@@ -130,23 +130,23 @@ func TestStream(t *testing.T) {
 
 			var text strings.Builder
 			var calls []ToolCall
-			req := testRequest()
+			request := testRequest()
 			if tc.images {
 				png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==")
 				if err != nil {
 					t.Fatal(err)
 				}
-				req.Messages[2].Images = []Image{{MediaType: "image/png", Data: png}}
+				request.Messages[2].Images = []Image{{MediaType: "image/png", Data: png}}
 			}
 			if tc.protocol == OpenAIResponses {
-				req.Messages[3].ToolCalls[0].Replay = json.RawMessage(`[{"type":"reasoning","encrypted_content":"history","summary":[]}]`)
-				req.Messages[3].ToolCalls[0].replayProtocol = tc.protocol
+				request.Messages[3].ToolCalls[0].Replay = json.RawMessage(`[{"type":"reasoning","encrypted_content":"history","summary":[]}]`)
+				request.Messages[3].ToolCalls[0].replayProtocol = tc.protocol
 			}
 			if tc.protocol == GeminiGenerateContent {
-				req.Messages[3].ToolCalls[0].Replay = json.RawMessage(`"history-signature"`)
-				req.Messages[3].ToolCalls[0].replayProtocol = tc.protocol
+				request.Messages[3].ToolCalls[0].Replay = json.RawMessage(`"history-signature"`)
+				request.Messages[3].ToolCalls[0].replayProtocol = tc.protocol
 			}
-			result, err := client.Stream(ctx, req, func(e Event) error {
+			result, err := client.Stream(ctx, request, func(e Event) error {
 				if e.ToolCall != nil {
 					calls = append(calls, *e.ToolCall)
 				}
@@ -410,6 +410,7 @@ func blockTypes(message map[string]any) string {
 	return strings.Join(types, ",")
 }
 
+// testRequest 构造 Provider 协议集成测试共用的完整请求。
 func testRequest() Request {
 	return Request{
 		Messages: []Message{

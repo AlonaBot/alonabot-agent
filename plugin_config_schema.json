@@ -410,7 +410,7 @@
   "tool_search": {
     "type": "bool",
     "description": "Tool search",
-    "hint": "Search tool names and descriptions and load matching tools as needed. Turn off to provide every tool definition at once.",
+    "hint": "Keep built-in tools directly available and load external tools with ToolSearch using exact names, English or Chinese keywords, or paginated browsing. Turn off to provide all tool schemas at once.",
     "default": true,
     "profile": true
   },

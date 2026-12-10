@@ -5,14 +5,15 @@ import (
 	"errors"
 )
 
+// newToolCallID 为缺少调用编号的协议生成本轮唯一标识。
 func newToolCallID() string {
 	return rand.Text()
 }
 
-// toolCallName 从结果消息之前的历史中查找最近一次匹配的 assistant 调用。
+// toolCallName 从结果之前的 assistant 消息中查找最近匹配的工具调用名称。
 func toolCallName(messages []Message, id string) (string, error) {
 	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role != roleAssistant {
+		if messages[i].Role != RoleAssistant {
 			continue
 		}
 		for _, call := range messages[i].ToolCalls {

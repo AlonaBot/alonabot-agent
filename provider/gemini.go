@@ -10,24 +10,26 @@ import (
 	"strings"
 )
 
+// geminiURL 在已校验的基础地址上构造 Gemini 流式请求地址。
 func (c *Client) geminiURL() *url.URL {
 	target := c.baseURL.JoinPath("models", url.PathEscape(c.config.Model)+":streamGenerateContent")
 	target.RawQuery = "alt=sse"
 	return target
 }
 
-func geminiBody(req Request) (map[string]any, error) {
+// geminiBody 构造 Gemini 消息与函数声明，沿用当前轮次的工具调用签名。
+func geminiBody(request Request) (map[string]any, error) {
 	// 1. 保持历史顺序，将工具结果关联到此前的调用。
 	contents := []map[string]any{}
 	systems := []string{}
-	for i, message := range req.Messages {
-		if message.Role == roleSystem {
+	for i, message := range request.Messages {
+		if message.Role == RoleSystem {
 			systems = append(systems, message.Content)
 			continue
 		}
 		parts := []map[string]any{}
 		for _, result := range message.ToolResults {
-			name, err := toolCallName(req.Messages[:i], result.ToolCallID)
+			name, err := toolCallName(request.Messages[:i], result.ToolCallID)
 			if err != nil {
 				return nil, err
 			}
@@ -51,20 +53,20 @@ func geminiBody(req Request) (map[string]any, error) {
 			parts = append(parts, part)
 		}
 		role := message.Role
-		if role == roleAssistant {
+		if role == RoleAssistant {
 			role = "model"
 		}
 		contents = append(contents, map[string]any{"role": role, "parts": parts})
 	}
 
 	// 2. 加入独立的 system 指令、工具声明与调用方给出的输出上限。
-	body := map[string]any{"contents": contents, "generationConfig": map[string]any{"maxOutputTokens": req.MaxTokens}}
+	body := map[string]any{"contents": contents, "generationConfig": map[string]any{"maxOutputTokens": request.MaxTokens}}
 	if len(systems) > 0 {
 		body["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": strings.Join(systems, "\n\n")}}}
 	}
-	if len(req.Tools) > 0 {
+	if len(request.Tools) > 0 {
 		declarations := []map[string]any{}
-		for _, tool := range req.Tools {
+		for _, tool := range request.Tools {
 			declarations = append(declarations, map[string]any{
 				"name": tool.Name, "description": tool.Description, "parametersJsonSchema": tool.InputSchema,
 			})
@@ -102,6 +104,7 @@ type geminiChunk struct {
 	Error json.RawMessage `json:"error"`
 }
 
+// streamGemini 解析 Gemini 流式块并交付文本及工具调用，保留部分用量和上游错误。
 func (c *Client) streamGemini(r io.Reader, emit func(Event) error) (Result, error) {
 	var result Result
 	var finishReason string

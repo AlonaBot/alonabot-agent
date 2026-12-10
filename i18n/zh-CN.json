@@ -5,7 +5,7 @@
   },
   "messages": {
     "agent.send_message.confirm": "向会话 {target} 发送消息",
-    "agent.skills.header": "可用技能（使用 load_skill 读取技能）：",
+    "agent.skills.header": "可用技能（使用 Skill 读取技能）：",
     "agent.memory_error": "会话记忆暂时无法读取，请稍后再试。",
     "agent.error.interrupted": "回复中途中断，请稍后重试。",
     "agent.error.config": "对话服务配置异常，请联系管理员检查。",
@@ -124,7 +124,7 @@
     "pages.description": "简介",
     "pages.skill_body": "技能说明正文 (Markdown)",
     "pages.skill_name_hint": "仅支持小写字母、数字、连字符和下划线（1-64 字符）",
-    "pages.skill_body_placeholder": "编写模型在调用 load_skill 后读取的详细操作指南…",
+    "pages.skill_body_placeholder": "编写模型在调用 Skill 后读取的详细操作指南…",
     "pages.archive_file": "技能压缩包 (.zip / .tar.gz)",
     "pages.archive_drop_hint": "点击或拖入包含 SKILL.md 的 .zip / .tar.gz 压缩包",
     "pages.overwrite_existing": "如存在同名托管技能则覆盖",
@@ -168,6 +168,14 @@
     "pages.trigger_at": "指定时间 (RFC 3339)",
     "pages.timezone": "时区（可选，IANA）",
     "pages.task_prompt": "任务提示词",
+    "pages.tool_calls": "工具调用",
+    "pages.tool_status_ok": "成功",
+    "pages.tool_status_error": "失败",
+    "pages.tool_status_denied": "已拒绝",
+    "pages.tool_original_name": "原始键名",
+    "pages.tool_args": "参数摘要",
+    "pages.tool_result": "结果摘要",
+    "pages.tool_empty_value": "无",
     "agent.hook_error": "AI 钩子执行失败（{code}）。"
   },
   "commands": {
@@ -398,7 +406,7 @@
     },
     "tool_search": {
       "description": "工具搜索",
-      "hint": "搜索工具名称和描述，按需加载匹配工具。关闭后一次提供全部工具定义。"
+      "hint": "内置工具始终直接提供；ToolSearch 可按精确名称、中英文关键词或分页浏览加载外部工具。关闭后一次提供全部工具定义。"
     },
     "max_attempts": {
       "description": "每个对话模型的最大尝试次数",

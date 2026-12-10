@@ -8,16 +8,17 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
+	anthropic "github.com/anthropics/anthropic-sdk-go/v2"
 	anthropicoption "github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 )
 
-func anthropicParams(model string, req Request) anthropic.MessageNewParams {
-	params := anthropic.MessageNewParams{Model: anthropic.Model(model), MaxTokens: int64(req.MaxTokens)}
+// anthropicParams 构造 Anthropic 消息与工具参数，保留当前轮次的协议重放信息。
+func anthropicParams(model string, request Request) anthropic.MessageNewParams {
+	params := anthropic.MessageNewParams{Model: anthropic.Model(model), MaxTokens: int64(request.MaxTokens)}
 	var systems []string
-	for _, message := range req.Messages {
-		if message.Role == roleSystem {
+	for _, message := range request.Messages {
+		if message.Role == RoleSystem {
 			systems = append(systems, message.Content)
 			continue
 		}
@@ -38,7 +39,7 @@ func anthropicParams(model string, req Request) anthropic.MessageNewParams {
 			blocks = append(blocks, anthropic.NewToolUseBlock(call.ID, call.Arguments, call.Name))
 		}
 		encoded := anthropic.NewUserMessage(blocks...)
-		if message.Role == roleAssistant {
+		if message.Role == RoleAssistant {
 			encoded = anthropic.NewAssistantMessage(blocks...)
 		}
 		if len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 && len(message.Images) == 0 {
@@ -55,7 +56,7 @@ func anthropicParams(model string, req Request) anthropic.MessageNewParams {
 		// SDK system 类型只提供 block 数组，保留协议现有的合并字符串。
 		params.SetExtraFields(map[string]any{"system": strings.Join(systems, "\n\n")})
 	}
-	for _, tool := range req.Tools {
+	for _, tool := range request.Tools {
 		params.Tools = append(params.Tools, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 			Name: tool.Name, Description: anthropic.String(tool.Description),
 			InputSchema: param.Override[anthropic.ToolInputSchemaParam](json.RawMessage(tool.InputSchema)),
@@ -64,10 +65,11 @@ func anthropicParams(model string, req Request) anthropic.MessageNewParams {
 	return params
 }
 
-func (c *Client) streamAnthropic(ctx context.Context, req Request, emit func(Event) error) (Result, error) {
+// streamAnthropic 按 Anthropic 事件顺序交付文本与完整工具调用，核对终止原因并汇总用量。
+func (c *Client) streamAnthropic(ctx context.Context, request Request, emit func(Event) error) (Result, error) {
 	// 1. 按 content block 索引累积工具参数，结束 block 时交出。
 	var response *http.Response
-	stream := c.messages.NewStreaming(ctx, anthropicParams(c.config.Model, req), anthropicoption.WithResponseInto(&response))
+	stream := c.messages.NewStreaming(ctx, anthropicParams(c.config.Model, request), anthropicoption.WithResponseInto(&response))
 	defer stream.Close()
 	if response != nil && (response.StatusCode < 200 || response.StatusCode >= 300) {
 		return Result{}, c.sdkError(stream.Err(), response)
@@ -191,6 +193,7 @@ func (c *Client) streamAnthropic(ctx context.Context, req Request, emit func(Eve
 	return result, nil
 }
 
+// anthropicStopReason 将 Anthropic 停止标记映射为公开 Provider 停止原因。
 func anthropicStopReason(reason string) StopReason {
 	switch reason {
 	case "end_turn", "stop_sequence":

@@ -4,149 +4,283 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	agent "github.com/AlonaBot/alonabot-agent"
+	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/modelservicecaller"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// TestToolSearch 经真实 Core、Agent 和 MCP 验证搜索加载、执行回传及新轮次重置。
+// TestToolSearch 经真实 Core、MCP 和会话存储验证常驻工具、三种搜索方式、分段与历史。
 func TestToolSearch(t *testing.T) {
-	// 1. MCP 提供一个可真实调用的工具，Core 工具复用 Agent 已注册的记忆服务。
-	var mcpCalls atomic.Int32
-	server := mcp.NewServer(&mcp.Implementation{Name: "search-test", Version: "1.0.0"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "echo", Description: "MCP search echo", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(_ context.Context, _ *mcp.CallToolRequest, input struct {
-		Text string `json:"text"`
-	}) (*mcp.CallToolResult, any, error) {
-		mcpCalls.Add(1)
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: input.Text}}}, nil, nil
-	})
-	mcpHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
-	t.Cleanup(mcpHTTP.Close)
-
-	// 2. Provider 检查每次实际请求，并依次搜索、调用命中的两种工具和读取新轮次。
-	var requests atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Tools []struct {
-				Function struct {
-					Name        string          `json:"name"`
-					Description string          `json:"description"`
-					Parameters  json.RawMessage `json:"parameters"`
-				} `json:"function"`
-			} `json:"tools"`
-			Messages []struct {
-				Role       string `json:"role"`
-				Content    string `json:"content"`
-				ToolCallID string `json:"tool_call_id"`
-			} `json:"messages"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Error(err)
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		step := requests.Add(1)
-		definitions := make(map[string]json.RawMessage)
-		for _, tool := range request.Tools {
-			definitions[tool.Function.Name] = tool.Function.Parameters
-			if (step == 1 || step == 4) && (tool.Function.Description == "MCP search echo" || strings.HasPrefix(tool.Function.Description, "Update chat notes")) {
-				t.Errorf("external tool leaked into initial request: %s", tool.Function.Name)
+	for _, search := range []bool{true, false} {
+		t.Run(fmt.Sprintf("search_%t", search), func(t *testing.T) {
+			// 1. 提供真实外部工具和技能，Schema 标记帮助识别延迟定义的意外泄露。
+			var mcpCalls atomic.Int32
+			server := mcp.NewServer(&mcp.Implementation{Name: "search-test", Version: "1.0.0"}, nil)
+			mcp.AddTool(server, &mcp.Tool{Name: "echo", Description: "Echo text from an external tool.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(_ context.Context, _ *mcp.CallToolRequest, input struct {
+				Text string `json:"external_schema_marker"`
+			}) (*mcp.CallToolResult, any, error) {
+				mcpCalls.Add(1)
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: input.Text}}}, nil, nil
+			})
+			mcp.AddTool(server, &mcp.Tool{Name: "weather", Description: "查询实时天气 forecast", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+				return &mcp.CallToolResult{}, nil, nil
+			})
+			mcpHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+			t.Cleanup(mcpHTTP.Close)
+			skillDir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(skillDir, "example"), 0700); err != nil {
+				t.Fatal(err)
 			}
-		}
-		if _, ok := definitions["search_tools"]; !ok {
-			t.Error("default tool search is missing")
-		}
-		call := func(index int, id, name, arguments string) map[string]any {
-			return map[string]any{"index": index, "id": id, "type": "function", "function": map[string]string{"name": name, "arguments": arguments}}
-		}
-		delta := map[string]any{"content": "done"}
-		finish := "stop"
-		switch step {
-		case 1:
-			delta = map[string]any{"tool_calls": []any{call(0, "search-1", "search_tools", `{"query":"notes echo"}`)}}
-			finish = "tool_calls"
-		case 2:
-			var found struct {
-				Tools []struct {
-					Name         string `json:"name"`
-					OriginalName string `json:"original_name"`
-					Description  string `json:"description"`
-				} `json:"tools"`
+			if err := os.WriteFile(filepath.Join(skillDir, "example", "SKILL.md"), []byte("---\nname: example\ndescription: Read the example skill.\n---\nExample instructions."), 0600); err != nil {
+				t.Fatal(err)
 			}
-			for _, message := range request.Messages {
-				if message.ToolCallID == "search-1" {
-					if err := json.Unmarshal([]byte(message.Content), &found); err != nil {
-						t.Error(err)
+			const external = "plugin__model_service_caller__inspect"
+			const echo = "mcp__echo__echo"
+			const weather = "mcp__echo__weather"
+			const secret = "integration-provider-credential"
+			var requests atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request struct {
+					Tools []struct {
+						Function struct {
+							Name       string          `json:"name"`
+							Parameters json.RawMessage `json:"parameters"`
+						} `json:"function"`
+					} `json:"tools"`
+					Messages []struct {
+						Role       string `json:"role"`
+						Content    string `json:"content"`
+						ToolCallID string `json:"tool_call_id"`
+					} `json:"messages"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Error(err)
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				step := requests.Add(1)
+				definitions := map[string]json.RawMessage{}
+				for _, tool := range request.Tools {
+					definitions[tool.Function.Name] = tool.Function.Parameters
+				}
+				var system strings.Builder
+				for _, entry := range request.Messages {
+					if entry.Role == "system" {
+						system.WriteString(entry.Content)
 					}
 				}
-			}
-			if len(found.Tools) != 2 {
-				t.Errorf("search tools = %+v, want Core memory and MCP echo", found.Tools)
-			}
-			var calls []any
-			for index, tool := range found.Tools {
-				if len(definitions[tool.Name]) == 0 || tool.Description == "" {
-					t.Errorf("loaded definition or description missing: %+v", tool)
+				for _, name := range []string{"Shell", "Memory", "SendMessage", "GetMessageFormat", "Skill", "ScheduleTask", "ListTasks", "CancelTask"} {
+					if _, ok := definitions[name]; !ok {
+						t.Errorf("builtin %s is missing at step %d", name, step)
+					}
 				}
-				switch tool.OriginalName {
-				case "alonabot-agent-official/memory":
-					calls = append(calls, call(index, "memory-1", tool.Name, `{"operations":[{"op":"add","target":"user","text":"remembered via search"}]}`))
-				case "mcp/echo/echo":
-					calls = append(calls, call(index, "echo-1", tool.Name, `{"text":"echo via search"}`))
-				default:
-					t.Errorf("unexpected search match: %+v", tool)
+				if search {
+					if _, ok := definitions["ToolSearch"]; !ok {
+						t.Error("ToolSearch is missing")
+					}
+					if !strings.Contains(system.String(), "<available-deferred-tools>") || !strings.Contains(system.String(), echo) || !strings.Contains(system.String(), external) {
+						t.Errorf("deferred directory = %s", system.String())
+					}
+					if strings.Contains(system.String(), "external_schema_marker") {
+						t.Error("deferred schema leaked into the system prompt")
+					}
+					if step == 1 || step == 9 {
+						for _, name := range []string{echo, weather, external} {
+							if definitions[name] != nil {
+								t.Errorf("deferred tool %s is initially loaded", name)
+							}
+						}
+					}
+				} else {
+					if definitions["ToolSearch"] != nil || strings.Contains(system.String(), "<available-deferred-tools>") {
+						t.Error("search disabled but search metadata was injected")
+					}
+					for _, name := range []string{echo, weather, external} {
+						if definitions[name] == nil {
+							t.Errorf("external definition %s is missing", name)
+						}
+					}
+				}
+				if !strings.Contains(system.String(), "actual newline") {
+					t.Error("runtime newline instructions are missing")
+				}
+				call := func(index int, id, name, args string) map[string]any {
+					return map[string]any{"index": index, "id": id, "type": "function", "function": map[string]string{"name": name, "arguments": args}}
+				}
+				delta := map[string]any{"content": "done"}
+				finish := "stop"
+				if search {
+					var calls []any
+					switch step {
+					case 1:
+						delta["content"] = "before"
+						calls = []any{call(0, "select", "ToolSearch", `{"query":"select:mcp__echo__echo"}`)}
+					case 2:
+						if definitions[echo] == nil {
+							t.Error("exact readable selection did not load echo")
+						}
+						delta["content"] = "between"
+						calls = []any{call(0, "chinese", "ToolSearch", `{"query":"+查询天气 +"}`)}
+					case 3:
+						if definitions[weather] == nil {
+							t.Error("Chinese fragment query did not load weather")
+						}
+						calls = []any{call(0, "english", "ToolSearch", `{"query":"+weather forecast"}`)}
+					case 4:
+						calls = []any{call(0, "browse", "ToolSearch", `{"query":"*","max_results":1}`)}
+					case 5:
+						var page struct {
+							Tools []json.RawMessage `json:"tools"`
+							Next  string            `json:"next_cursor"`
+						}
+						for _, entry := range request.Messages {
+							if entry.ToolCallID == "browse" {
+								if err := json.Unmarshal([]byte(entry.Content), &page); err != nil {
+									t.Error(err)
+								}
+							}
+						}
+						if len(page.Tools) != 1 || page.Next != "1" {
+							t.Errorf("browse page = %+v", page)
+						}
+						calls = []any{call(0, "next", "ToolSearch", `{"query":"*","cursor":"1","max_results":1}`)}
+					case 6:
+						calls = []any{call(0, "original", "ToolSearch", `{"query":"select:model-service-caller/inspect,mcp/echo/echo"}`)}
+					case 7:
+						if definitions[external] == nil || definitions[echo] == nil || definitions[weather] == nil {
+							t.Error("definitions did not remain loaded")
+						}
+						delta["content"] = "running"
+						calls = []any{call(0, "remember", "Memory", `{"operations":[{"op":"add","target":"user","text":"remembered through Core"}]}`), call(1, "echo", "mcp__echo__echo", `{"external_schema_marker":"`+secret+`"}`), call(2, "failure", external, `{}`)}
+					case 9:
+						raw, _ := json.Marshal(request.Messages)
+						text := string(raw)
+						for _, fragment := range []string{"remembered through Core", "[Tool mcp__echo__echo", "[Tool " + external, "fixture inspection failed", "error,"} {
+							if !strings.Contains(text, fragment) {
+								t.Errorf("history is missing %q: %s", fragment, text)
+							}
+						}
+						if strings.Contains(text, secret) {
+							t.Error("history leaked the provider credential")
+						}
+					}
+					if len(calls) > 0 {
+						delta["tool_calls"] = calls
+						finish = "tool_calls"
+						if step != 1 && step != 2 && step != 7 {
+							delete(delta, "content")
+						}
+					}
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}}})
+				end, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": finish}}})
+				if _, err := fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: [DONE]\n\n", chunk, end); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			// 2. 默认搜索模式通过省略配置启用，关闭模式显式覆盖。
+			p := agent.New()
+			caller := modelservicecaller.New()
+			modelservicecaller.RegisterInspectionTool(caller)
+
+			settings := map[string]any{"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": secret}}}, "models": []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat", "skills_dir": skillDir, "mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}}}
+			if !search {
+				settings["tool_search"] = false
+			}
+			configuration, _ := json.Marshal(settings)
+			harness := plugintest.New(t).Plugin(p).Plugin(caller).Config(p, string(configuration)).Admin("owner").AllowedInstances(p).Start()
+			chat, user := plugintest.Group("search"), plugintest.User{ID: "owner"}
+			first := harness.Text(chat, user, "/ask use the tools")
+			if !search {
+				first.RequireReply(t, "done")
+				return
+			}
+			if len(first.Sends) != 4 {
+				t.Fatalf("body segments = %+v", first.Sends)
+			}
+			for index, want := range []string{"before", "between", "running", "done"} {
+				if first.Sends[index].Text() != want {
+					t.Errorf("body %d = %q, want %q", index, first.Sends[index].Text(), want)
 				}
 			}
-			delta = map[string]any{"tool_calls": calls}
-			finish = "tool_calls"
-		case 3:
-			results := make(map[string]string)
-			for _, message := range request.Messages {
-				if message.Role == "tool" {
-					results[message.ToolCallID] = message.Content
+			harness.Text(chat, user, "/ask next turn").RequireReply(t, "done")
+
+			// 3. 通过真实管理接口读取原始持久条目，核对 tool_calls 序列化与脱敏。
+			client := harness.DebugClient()
+			get := func(path string) []byte {
+				t.Helper()
+				request, err := http.NewRequest(http.MethodGet, client.URL+path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				request.Host = client.Host
+				request.Header.Set("Authorization", "Bearer "+client.Token)
+				response, err := http.DefaultClient.Do(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, readError := io.ReadAll(response.Body)
+				closeError := response.Body.Close()
+				if readError != nil || closeError != nil || response.StatusCode != http.StatusOK {
+					t.Fatalf("page response: status=%d read=%v close=%v body=%s", response.StatusCode, readError, closeError, raw)
+				}
+				return raw
+			}
+			const historyPath = "/plugins/alonabot-agent-official/pages/conversations"
+			var directory struct {
+				Conversations []struct {
+					Key string `json:"key"`
+				} `json:"conversations"`
+			}
+			if err := json.Unmarshal(get(historyPath), &directory); err != nil {
+				t.Fatal(err)
+			}
+			if len(directory.Conversations) != 1 {
+				t.Fatalf("directory=%+v", directory)
+			}
+			raw := get(historyPath + "?key=" + url.QueryEscape(directory.Conversations[0].Key))
+			if !strings.Contains(string(raw), `"tool_calls"`) || strings.Contains(string(raw), secret) {
+				t.Fatalf("persisted tool history=%s", raw)
+			}
+			var history struct {
+				Entries []struct {
+					Entry memory.Entry `json:"entry"`
+				} `json:"entries"`
+			}
+			if err := json.Unmarshal(raw, &history); err != nil {
+				t.Fatal(err)
+			}
+			var records []memory.ToolCallRecord
+			for _, entry := range history.Entries {
+				records = append(records, entry.Entry.ToolCalls...)
+			}
+
+			if len(records) != 9 || records[6].Name != "Memory" || records[7].Name != echo || records[8].Status != "error" {
+				t.Fatalf("ordered tool records = %+v", records)
+			}
+			for _, record := range records {
+				if len([]rune(record.ArgsSummary)) > 200 || len([]rune(record.ResultSummary)) > 300 {
+					t.Fatalf("summary exceeded contract: %+v", record)
 				}
 			}
-			if results["memory-1"] != "{}" || !strings.Contains(results["echo-1"], "echo via search") {
-				t.Errorf("tool execution results = %+v", results)
+			if requests.Load() != 9 || mcpCalls.Load() != 1 {
+				t.Fatalf("requests=%d MCP calls=%d", requests.Load(), mcpCalls.Load())
 			}
-			if len(definitions) != 8 {
-				t.Errorf("loaded tools = %d, want 6 builtins and 2 matches", len(definitions))
-			}
-		case 4:
-			messages, _ := json.Marshal(request.Messages)
-			if !strings.Contains(string(messages), "remembered via search") {
-				t.Error("Core memory invocation did not persist the note")
-			}
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}}})
-		end, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": finish}}})
-		if _, err := fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: [DONE]\n\n", chunk, end); err != nil {
-			t.Error(err)
-		}
-	}))
-	t.Cleanup(upstream.Close)
-	p := agent.New()
-	configuration, _ := json.Marshal(map[string]any{
-		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
-		"models":    []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat",
-		"mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}},
-	})
-	h := plugintest.New(t).
-		Plugin(p).
-		Config(p, string(configuration)).
-		AllowedInstances(p).
-		Start()
-	chat, user := plugintest.Group("search"), plugintest.User{ID: "reader"}
-	h.Text(chat, user, "/ask use the tools").RequireReply(t, "done")
-	h.Text(chat, user, "/ask next turn").RequireReply(t, "done")
-	if requests.Load() != 4 || mcpCalls.Load() != 1 {
-		t.Fatalf("requests = %d, MCP calls = %d", requests.Load(), mcpCalls.Load())
+		})
 	}
 }

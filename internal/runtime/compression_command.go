@@ -1,0 +1,142 @@
+package runtime
+
+import (
+	"log/slog"
+
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
+	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
+	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
+	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/provider"
+)
+
+// compressionFailure 记录上下文压缩原因并回复用户，返回实际回复结果。
+func compressionFailure(c *sdk.ContinuationContext, err error) error {
+	slog.Error("Agent could not process conversation context", "error", err)
+	return c.Reply(agentconfig.FormatErrorSummary(c, "agent.compression_error", err))
+}
+
+// compact 用当前 Profile 的系统段落和搜索模式估算固定开销，再强制压缩当前会话。
+func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
+	c.StopPropagation()
+	return c.Continue(func(c *sdk.ContinuationContext) error {
+		// 1. 校验聊天模型；持会话锁读取设置、历史和图片后立即解锁，再建立压缩上下文。
+		// focus 在 truncate 模式下被拒绝，summary 模式下追加到摘要提示。
+		model := a.Configuration.Model(c.Config().String("chat_model"))
+		if model == nil || model.ModelType != agentconfig.ModelChat {
+			return c.Reply(c.T("agent.no_model"))
+		}
+
+		db, err := gormdb.Open(c)
+		if err != nil {
+			return agentmemory.MemoryError(c, err)
+		}
+
+		key, err := agentmemory.ConversationKey(c)
+		if err != nil {
+			return compressionFailure(c, err)
+		}
+
+		lock := a.Memory.SessionLock(key)
+		lock.Lock()
+		settings, err := a.Memory.Settings(c, key, db)
+		var entries []agentmemory.Entry
+		var images map[uint64]agentmemory.Image
+		if err == nil {
+			entries, err = agentmemory.ReadConversation(c, key)
+		}
+		if err == nil {
+			images, err = agentmemory.StoredImages(c, db, key, settings.ImageCount)
+		}
+		lock.Unlock()
+		if err != nil {
+			return compressionFailure(c, err)
+		}
+
+		state, err := agentcompression.NewCompressionContext(a.Compression, c, db, key, settings.ResetGeneration, c.Config(), entries, images)
+		if err != nil {
+			return compressionFailure(c, err)
+		}
+
+		if focus != "" {
+			if state.Policy.Mode == agentconfig.CompressionTruncate {
+				return c.Reply(c.T("agent.compact_focus"))
+			}
+			state.Policy.Prompt += "\nFor this manual compaction, preserve: " + focus
+		}
+
+		// 2. 按正常请求的方式组装 system 区和工具定义，使它们计入预算；命令本身不写入聊天历史。
+		prompt, err := a.Personas.PersonaPrompt(c, c.Config().String("default_persona"))
+		if err != nil {
+			return err
+		}
+
+		skills, _ := a.Skills.SkillSnapshotFor(c)
+		skillText := ""
+		if len(skills) > 0 {
+			skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
+		}
+
+		profile := ""
+		if c.Config().Bool("memory_enabled") {
+			profile, err = agentmemory.MemoryText(c, db, c, agentmemory.UserTarget)
+			if err != nil {
+				return agentmemory.MemoryError(c, err)
+			}
+		}
+
+		// 手动压缩复用正常请求的 Agent 段落顺序，快照只从已冻结历史读取。
+		memory := ""
+		if state.Snapshot != nil {
+			memory = state.Snapshot.Content
+		}
+
+		injections, err := agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
+		if err != nil {
+			return err
+		}
+
+		view := hook.RequestInput{Request: hook.RequestView{Persona: prompt}, Injections: injections}
+		var prefix []provider.Message
+		var suffix []provider.Message
+
+		catalog, err := a.listTools(c, agenttasks.Actor{Creator: agenttasks.Creator{Instance: c.Instance(), User: c.User()}, Target: agentmessaging.Target{SID: c.Session()}, Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
+		if err != nil {
+			return compressionFailure(c, err)
+		}
+
+		round, err := agentmessaging.NewMessageRound(c, agentmessaging.Target{SID: c.Session()}, c, nil)
+		if err != nil {
+			return compressionFailure(c, err)
+		}
+		round.AddTools(&catalog)
+		injections = runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search"))
+		view.Injections = injections
+		prefix = []provider.Message{{Role: provider.RoleSystem, Content: view.SystemText()}}
+		if c.Config().Bool("tool_search") {
+			catalog.EnableSearch()
+		}
+
+		// 3. 以 force 调用 prepare 至少压缩一次，回复压缩前后的估算值；估算不变时回复无变化。
+		request := provider.Request{MaxTokens: model.MaxTokens, Tools: catalog.Definitions}
+		before := a.Compression.Estimate(model, state.Build(model, prefix, suffix, request, false))
+
+		prepared, err := state.Prepare(model, prefix, suffix, request, true)
+		if err != nil {
+			return compressionFailure(c, err)
+		}
+		after := a.Compression.Estimate(model, prepared)
+
+		if after == before {
+			return c.Reply(c.T("agent.compact_unchanged"))
+		}
+		return c.Reply(c.T("agent.compacted", "mode", c.T("agent.compression_"+state.Policy.Mode), "before", before, "after", after))
+	})
+}

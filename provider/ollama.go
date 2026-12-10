@@ -15,18 +15,19 @@ const (
 	ollamaAccept   = "application/x-ndjson"
 )
 
-func ollamaBody(model string, req Request) (map[string]any, error) {
+// ollamaBody 构造 Ollama 聊天消息、工具声明和输出上限。
+func ollamaBody(model string, request Request) (map[string]any, error) {
 	// 1. 保持消息顺序，将工具结果关联到此前的调用名称。
 	messages := []map[string]any{}
-	for i, message := range req.Messages {
+	for i, message := range request.Messages {
 		for _, result := range message.ToolResults {
-			name, err := toolCallName(req.Messages[:i], result.ToolCallID)
+			name, err := toolCallName(request.Messages[:i], result.ToolCallID)
 			if err != nil {
 				return nil, err
 			}
 			messages = append(messages, map[string]any{"role": "tool", "content": result.Content, "tool_name": name})
 		}
-		if message.Role == roleUser && message.Content == "" && len(message.Images) == 0 {
+		if message.Role == RoleUser && message.Content == "" && len(message.Images) == 0 {
 			continue
 		}
 		encoded := map[string]any{"role": message.Role, "content": message.Content}
@@ -48,10 +49,10 @@ func ollamaBody(model string, req Request) (map[string]any, error) {
 	}
 
 	// 2. 加入工具声明与调用方指定的输出上限。
-	body := map[string]any{"model": model, "stream": true, "options": map[string]any{"num_predict": req.MaxTokens}, "messages": messages}
-	if len(req.Tools) > 0 {
+	body := map[string]any{"model": model, "stream": true, "options": map[string]any{"num_predict": request.MaxTokens}, "messages": messages}
+	if len(request.Tools) > 0 {
 		tools := []map[string]any{}
-		for _, tool := range req.Tools {
+		for _, tool := range request.Tools {
 			tools = append(tools, map[string]any{"type": "function", "function": map[string]any{
 				"name": tool.Name, "description": tool.Description, "parameters": tool.InputSchema,
 			}})
@@ -78,6 +79,7 @@ type ollamaChunk struct {
 	Error           json.RawMessage `json:"error"`
 }
 
+// streamOllama 逐行读取 NDJSON，交付完整内容并要求收到终止标记。
 func (c *Client) streamOllama(r io.Reader, emit func(Event) error) (Result, error) {
 	reader := bufio.NewReader(r)
 	toolUsed := false
@@ -96,7 +98,7 @@ func (c *Client) streamOllama(r io.Reader, emit func(Event) error) (Result, erro
 				return Result{}, errors.New("Ollama stream line must be a JSON object")
 			}
 			if len(chunk.Error) > 0 {
-				return Result{}, fmt.Errorf("Ollama provider reported an error%s", c.describeOllamaError(chunk.Error))
+				return Result{}, fmt.Errorf("ollama provider reported an error%s", c.describeError(chunk.Error))
 			}
 
 			// 2. 先交出本行内容，再处理终止标记，避免丢失终止行的输出。
@@ -137,16 +139,4 @@ func (c *Client) streamOllama(r io.Reader, emit func(Event) error) (Result, erro
 			return Result{}, errors.New("Ollama stream ended without done")
 		}
 	}
-}
-
-// describeOllamaError 在本地服务未配置 key 时保留说明，避免用空字符串执行脱敏替换。
-func (c *Client) describeOllamaError(raw json.RawMessage) string {
-	if c.config.APIKey != "" {
-		return c.describeError(raw)
-	}
-	var message string
-	if json.Unmarshal(raw, &message) != nil || message == "" {
-		return ""
-	}
-	return ": " + message
 }

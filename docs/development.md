@@ -35,10 +35,13 @@ These source interfaces require Core SDK and `alonabot` CLI version `v0.6.0-dev.
 
 The root [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) runs `gofmt -w` and Core's [comment check](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go) on staged Go files at commit time (`-fix` corrects blank lines around step comments and reports numbering and doc-comment wording problems), then `golangci-lint run`. After installing [pre-commit](https://pre-commit.com/) and golangci-lint, run `pre-commit install` once in the repository root. When a hook modifies files the commit stops; review the changes, stage them and commit again. CI runs the same checks.
 
+Replace `/path/to/AlonaBot` with the local Core checkout; passing `main.go` runs its checker from the component module.
+
 Select checks by the affected behavior. CI runs the following Go checks for Go, dependency, and CI gate changes; component resources and checking workflows also trigger `alonabot check .`.
 
 ```fish
-gofmt -l (git ls-files '*.go')
+gofmt -l .
+go run /path/to/AlonaBot/scripts/commentcheck/main.go .
 go vet ./...
 golangci-lint run
 go test -race ./...
@@ -58,7 +61,8 @@ For documentation and GitHub metadata, check the changed links, YAML and scripts
 ## Source map
 
 - `agent.go`: public construction entry
-- `internal/agent/`: component implementation
+- `internal/handler/`: component assembly; see the [module map](agent/architecture/modules.md) for domain packages
+- `docs/agent/`: maintenance entry, glossary, module dependencies and coding standards
 - `plugin.yaml`: component identity and packaging
 - `provider/`, `mcptest/`: provider protocols and MCP simulator
 
