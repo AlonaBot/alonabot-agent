@@ -1,0 +1,4 @@
+#!/bin/sh
+# 与 CI 使用同一 Core 提交消息校验器，不改写编辑稿。
+set -eu
+exec go run github.com/AlonaBot/AlonaBot/scripts/commitcheck --commit-msg "$1"
