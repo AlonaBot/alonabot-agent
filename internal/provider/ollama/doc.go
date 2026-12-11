@@ -2,6 +2,6 @@
 //
 // # 包的组成
 //
-// `ollama.go` 定义 [Chat]，管理可选认证的 HTTP 连接、NDJSON 流和模型发现。
+// `ollama.go` 定义 [OllamaProvider]，管理可选认证的 HTTP 连接、NDJSON 流和模型发现。
 // `convert.go` 编码聊天请求，并定义 NDJSON 响应行的线格式。
 package ollama

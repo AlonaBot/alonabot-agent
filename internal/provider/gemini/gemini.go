@@ -20,24 +20,26 @@ const (
 	finishReasonMaxTokens = "MAX_TOKENS"
 )
 
-// GenerateContent 复用 Gemini 流式生成与模型列表的连接。
-type GenerateContent struct {
+// GeminiProvider 复用 Gemini 流式生成与模型列表的连接。
+type GeminiProvider struct {
+	provider.Provider
+
 	connection *transport.Connection
 }
 
-// NewGenerateContent 构造 Gemini 策略，连接无效时返回校验错误。
-func NewGenerateContent(connection provider.Connection, httpClient *http.Client) (*GenerateContent, error) {
+// NewGeminiProvider 构造 Gemini 策略，连接无效时返回校验错误。
+func NewGeminiProvider(connection provider.Connection, httpClient *http.Client) (*GeminiProvider, error) {
 	headers := http.Header{"X-Goog-Api-Key": {connection.APIKey}}
 	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, headers, httpClient)
 	if err != nil {
 		return nil, err
 	}
 
-	return &GenerateContent{connection: httpConnection}, nil
+	return &GeminiProvider{connection: httpConnection}, nil
 }
 
 // Stream 提交 Gemini 生成请求，并按事件顺序交付正文与工具调用。
-func (c *GenerateContent) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+func (c *GeminiProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
 	// 1. 校验消息并编码 Gemini 请求，模型 ID 写入请求地址。
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
@@ -57,7 +59,7 @@ func (c *GenerateContent) Stream(ctx context.Context, request provider.Request, 
 }
 
 // ListModels 逐页读取 Gemini 模型 ID，并移除资源名称的 models/ 前缀。
-func (c *GenerateContent) ListModels(ctx context.Context) ([]string, string, error) {
+func (c *GeminiProvider) ListModels(ctx context.Context) ([]string, string, error) {
 	return c.connection.ListModels(ctx, "models", "pageToken", func(list transport.ModelPage) ([]string, string, error) {
 		if list.Models == nil {
 			return nil, "", transport.ErrMissingModelList
@@ -72,14 +74,14 @@ func (c *GenerateContent) ListModels(ctx context.Context) ([]string, string, err
 }
 
 // geminiURL 在已校验的基础地址上构造 Gemini 流式请求地址。
-func (c *GenerateContent) geminiURL(model string) *url.URL {
+func (c *GeminiProvider) geminiURL(model string) *url.URL {
 	target := c.connection.Endpoint("models", url.PathEscape(model)+":streamGenerateContent")
 	target.RawQuery = "alt=sse"
 	return target
 }
 
 // streamGemini 解析 Gemini 流式块并交付文本及工具调用，保留部分用量和上游错误。
-func (c *GenerateContent) streamGemini(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
+func (c *GeminiProvider) streamGemini(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
 	var result provider.Result
 	var finishReason string
 	hasToolCall := false

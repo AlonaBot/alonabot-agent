@@ -40,39 +40,48 @@ const (
 	binaryMediaType      = "application/octet-stream"
 )
 
-// ChatCompletions 复用 Chat Completions 连接，兼顾该协议的单次模型能力。
-type ChatCompletions struct {
+// OpenAIProvider 复用 Chat Completions 连接，兼顾该协议的单次模型能力。
+type OpenAIProvider struct {
+	provider.Provider
+	provider.Transcriber
+	provider.Synthesizer
+	provider.Embedder
+	provider.Reranker
+	provider.Decider
+
 	connection *transport.Connection
 	service    openai.ChatCompletionService
 	official   bool // 官方模式使用 max_completion_tokens 并请求流式用量。
 }
 
-// Responses 复用 Responses 协议连接。
-type Responses struct {
+// OpenAIResponsesProvider 复用 Responses 协议连接。
+type OpenAIResponsesProvider struct {
+	provider.Provider
+
 	connection *transport.Connection
 	service    responses.ResponseService
 }
 
-// NewChatCompletions 构造官方或兼容策略，连接无效时返回校验错误。
-func NewChatCompletions(connection provider.Connection, httpClient *http.Client, official bool) (*ChatCompletions, error) {
+// NewOpenAIProvider 构造官方或兼容策略，连接无效时返回校验错误。
+func NewOpenAIProvider(connection provider.Connection, httpClient *http.Client, official bool) (*OpenAIProvider, error) {
 	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, transport.BearerHeaders(connection.APIKey), httpClient)
 	if err != nil {
 		return nil, err
 	}
 
 	service := openai.NewChatCompletionService(streamOptions(connection, httpClient)...)
-	return &ChatCompletions{connection: httpConnection, service: service, official: official}, nil
+	return &OpenAIProvider{connection: httpConnection, service: service, official: official}, nil
 }
 
-// NewResponses 构造 Responses 策略，连接无效时返回校验错误。
-func NewResponses(connection provider.Connection, httpClient *http.Client) (*Responses, error) {
+// NewOpenAIResponsesProvider 构造 Responses 策略，连接无效时返回校验错误。
+func NewOpenAIResponsesProvider(connection provider.Connection, httpClient *http.Client) (*OpenAIResponsesProvider, error) {
 	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, transport.BearerHeaders(connection.APIKey), httpClient)
 	if err != nil {
 		return nil, err
 	}
 
 	service := responses.NewResponseService(streamOptions(connection, httpClient)...)
-	return &Responses{connection: httpConnection, service: service}, nil
+	return &OpenAIResponsesProvider{connection: httpConnection, service: service}, nil
 }
 
 // streamOptions 配置显式 SDK 连接与流式请求头，重试交由模型目录管理。
@@ -85,12 +94,12 @@ func streamOptions(connection provider.Connection, httpClient *http.Client) []op
 }
 
 // ListModels 读取 Chat Completions 连接的模型 ID 与可选的端点说明。
-func (c *ChatCompletions) ListModels(ctx context.Context) ([]string, string, error) {
+func (c *OpenAIProvider) ListModels(ctx context.Context) ([]string, string, error) {
 	return listModels(ctx, c.connection)
 }
 
 // ListModels 读取 Responses 连接的模型 ID 与可选的端点说明。
-func (c *Responses) ListModels(ctx context.Context) ([]string, string, error) {
+func (c *OpenAIResponsesProvider) ListModels(ctx context.Context) ([]string, string, error) {
 	return listModels(ctx, c.connection)
 }
 
@@ -134,7 +143,7 @@ func sdkError(connection *transport.Connection, err error, response *http.Respon
 }
 
 // Stream 消费 Chat Completions 增量，按调用索引组装参数并验证完成原因。
-func (c *ChatCompletions) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+func (c *OpenAIProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
 	}
@@ -221,7 +230,7 @@ func (c *ChatCompletions) Stream(ctx context.Context, request provider.Request, 
 }
 
 // Stream 按 Responses 事件交付文本和工具调用，验证响应完成并汇总用量。
-func (c *Responses) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+func (c *OpenAIResponsesProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
 	}
@@ -346,7 +355,7 @@ func (c *Responses) Stream(ctx context.Context, request provider.Request, emit f
 }
 
 // Transcribe 向当前模型提交 WAV 音频并返回转写正文。
-func (c *ChatCompletions) Transcribe(ctx context.Context, model string, audio []byte) (string, error) {
+func (c *OpenAIProvider) Transcribe(ctx context.Context, model string, audio []byte) (string, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("model", model); err != nil {
@@ -373,7 +382,7 @@ func (c *ChatCompletions) Transcribe(ctx context.Context, model string, audio []
 }
 
 // Synthesize 提交待合成文本并返回原始音频及媒体类型。
-func (c *ChatCompletions) Synthesize(ctx context.Context, model string, text string) ([]byte, string, error) {
+func (c *OpenAIProvider) Synthesize(ctx context.Context, model string, text string) ([]byte, string, error) {
 	const testVoice = "alloy" // OpenAI 的语音请求要求 voice；接口固定使用一种声音。
 	request := map[string]string{"model": model, "input": text, "voice": testVoice}
 	response, err := c.singleRequest(ctx, "audio/speech", transport.JSON, jsonBody(request))
@@ -393,7 +402,7 @@ func (c *ChatCompletions) Synthesize(ctx context.Context, model string, text str
 }
 
 // Embed 发起一次向量请求，校验序号后返回与输入同序的向量及可选用量。
-func (c *ChatCompletions) Embed(ctx context.Context, model string, texts []string) ([][]float32, *provider.Usage, error) {
+func (c *OpenAIProvider) Embed(ctx context.Context, model string, texts []string) ([][]float32, *provider.Usage, error) {
 	request := map[string]any{"model": model, "input": texts, "encoding_format": "float"}
 	var result struct {
 		Vectors []struct {
@@ -425,7 +434,7 @@ func (c *ChatCompletions) Embed(ctx context.Context, model string, texts []strin
 }
 
 // Rerank 返回上游按相关性排列的输入序号与分数。
-func (c *ChatCompletions) Rerank(ctx context.Context, model string, query string, texts []string) ([]provider.RankedText, error) {
+func (c *OpenAIProvider) Rerank(ctx context.Context, model string, query string, texts []string) ([]provider.RankedText, error) {
 	request := map[string]any{"model": model, "query": query, "documents": texts}
 	var result struct {
 		Results []struct {
@@ -452,7 +461,7 @@ func (c *ChatCompletions) Rerank(ctx context.Context, model string, query string
 }
 
 // Decide 返回肯定答案概率，并校验其落在闭区间 0 到 1。
-func (c *ChatCompletions) Decide(ctx context.Context, model string, prompt string) (float64, error) {
+func (c *OpenAIProvider) Decide(ctx context.Context, model string, prompt string) (float64, error) {
 	request := map[string]any{
 		"model": model,
 		"messages": []map[string]string{
@@ -476,7 +485,7 @@ func (c *ChatCompletions) Decide(ctx context.Context, model string, prompt strin
 }
 
 // singleJSON 发起一次 JSON 模型请求并完整解码响应，失败时保留原始原因。
-func (c *ChatCompletions) singleJSON(ctx context.Context, path, contentType string, body io.Reader, result any) error {
+func (c *OpenAIProvider) singleJSON(ctx context.Context, path, contentType string, body io.Reader, result any) error {
 	response, err := c.singleRequest(ctx, path, contentType, body)
 	if err != nil {
 		return err
@@ -486,7 +495,7 @@ func (c *ChatCompletions) singleJSON(ctx context.Context, path, contentType stri
 }
 
 // singleRequest 按请求路径构造端点并执行一次模型调用。
-func (c *ChatCompletions) singleRequest(ctx context.Context, path, contentType string, body io.Reader) (*http.Response, error) {
+func (c *OpenAIProvider) singleRequest(ctx context.Context, path, contentType string, body io.Reader) (*http.Response, error) {
 	response, err := c.connection.RequestOnce(ctx, http.MethodPost, c.connection.Endpoint(path), contentType, body)
 	if err != nil {
 		return nil, err

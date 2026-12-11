@@ -25,23 +25,25 @@ const (
 	ollamaAccept   = "application/x-ndjson"
 )
 
-// Chat 复用 Ollama 聊天与模型列表的连接，认证密钥可省略。
-type Chat struct {
+// OllamaProvider 复用 Ollama 聊天与模型列表的连接，认证密钥可省略。
+type OllamaProvider struct {
+	provider.Provider
+
 	connection *transport.Connection
 }
 
-// NewChat 构造 Ollama 策略，地址无效时返回校验错误。
-func NewChat(connection provider.Connection, httpClient *http.Client) (*Chat, error) {
+// NewOllamaProvider 构造 Ollama 策略，地址无效时返回校验错误。
+func NewOllamaProvider(connection provider.Connection, httpClient *http.Client) (*OllamaProvider, error) {
 	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, false, transport.BearerHeaders(connection.APIKey), httpClient)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Chat{connection: httpConnection}, nil
+	return &OllamaProvider{connection: httpConnection}, nil
 }
 
 // Stream 提交 Ollama 聊天请求，逐行交付正文与完整工具调用。
-func (c *Chat) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+func (c *OllamaProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
 	// 1. 校验消息并编码 Ollama 请求。
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
@@ -61,7 +63,7 @@ func (c *Chat) Stream(ctx context.Context, request provider.Request, emit func(p
 }
 
 // ListModels 读取 Ollama 模型，优先用 model 字段作为 ID。
-func (c *Chat) ListModels(ctx context.Context) ([]string, string, error) {
+func (c *OllamaProvider) ListModels(ctx context.Context) ([]string, string, error) {
 	return c.connection.ListModels(ctx, "api/tags", "", func(list transport.ModelPage) ([]string, string, error) {
 		if list.Models == nil {
 			return nil, "", transport.ErrMissingModelList
@@ -80,7 +82,7 @@ func (c *Chat) ListModels(ctx context.Context) ([]string, string, error) {
 }
 
 // streamOllama 逐行读取 NDJSON，交付完整内容并要求收到终止标记。
-func (c *Chat) streamOllama(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
+func (c *OllamaProvider) streamOllama(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
 	reader := bufio.NewReader(r)
 	toolUsed := false
 	for {

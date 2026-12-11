@@ -19,7 +19,7 @@
 | `pages` | 管理页路由及 `assets/`，JSON 操作交给领域所有者；Conversations 返回包含 `tool_calls` 的原始条目。 |
 | `httpapi` | 严格单 JSON 值解码及响应编码，统一工具、页面和模型管理的解码机制。 |
 | `provider` | 共享策略接口、请求与结果类型、请求校验和错误分类。 |
-| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；OpenAI Chat Completions 另提供五种单次模型能力。 |
+| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；`openai.OpenAIProvider` 另提供五种单次模型能力。 |
 | `provider/internal/transport` | 共享的 HTTP、SSE、模型分页和凭据脱敏。 |
 | `modelservicecaller`、`mcptest` | 集成测试的真实 SDK 调用方与最小 MCP 协作方。 |
 

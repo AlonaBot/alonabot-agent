@@ -28,14 +28,16 @@ const (
 // anthropicVersion 固定 Messages 与模型列表使用的 API 版本。
 const anthropicVersion = "2023-06-01"
 
-// Messages 复用 Anthropic Messages 连接。
-type Messages struct {
+// AnthropicProvider 复用 Anthropic Messages 连接。
+type AnthropicProvider struct {
+	provider.Provider
+
 	connection *transport.Connection
 	service    anthropic.MessageService
 }
 
-// NewMessages 构造 Messages 策略，连接无效时返回校验错误。
-func NewMessages(connection provider.Connection, httpClient *http.Client) (*Messages, error) {
+// NewAnthropicProvider 构造 Messages 策略，连接无效时返回校验错误。
+func NewAnthropicProvider(connection provider.Connection, httpClient *http.Client) (*AnthropicProvider, error) {
 	headers := http.Header{"X-Api-Key": {connection.APIKey}, "Anthropic-Version": {anthropicVersion}}
 	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, headers, httpClient)
 	if err != nil {
@@ -51,11 +53,11 @@ func NewMessages(connection provider.Connection, httpClient *http.Client) (*Mess
 		anthropicoption.WithHeader("anthropic-version", anthropicVersion),
 		anthropicoption.WithHeader("Accept", transport.SSE),
 	).Messages
-	return &Messages{connection: httpConnection, service: service}, nil
+	return &AnthropicProvider{connection: httpConnection, service: service}, nil
 }
 
 // Stream 按 Anthropic 事件顺序交付文本与完整工具调用，核对终止原因并汇总用量。
-func (c *Messages) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+func (c *AnthropicProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
 	}
@@ -188,7 +190,7 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 }
 
 // ListModels 读取 Anthropic 模型并用上一页最后一个 ID 继续分页。
-func (c *Messages) ListModels(ctx context.Context) ([]string, string, error) {
+func (c *AnthropicProvider) ListModels(ctx context.Context) ([]string, string, error) {
 	return c.connection.ListModels(ctx, "v1/models", "after_id", func(list transport.ModelPage) ([]string, string, error) {
 		if list.Entries == nil {
 			return nil, "", transport.ErrMissingModelList
@@ -209,7 +211,7 @@ func (c *Messages) ListModels(ctx context.Context) ([]string, string, error) {
 }
 
 // sdkError 保留 Anthropic SDK 的状态和事件错误，并为可读说明清除凭据。
-func (c *Messages) sdkError(err error, response *http.Response) error {
+func (c *AnthropicProvider) sdkError(err error, response *http.Response) error {
 	var apiError *anthropic.Error
 	if errors.As(err, &apiError) {
 		var envelope struct {

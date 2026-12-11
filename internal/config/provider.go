@@ -21,15 +21,15 @@ var (
 func newProviderStrategy(protocol provider.Protocol, connection provider.Connection, httpClient *http.Client) (provider.Provider, error) {
 	switch protocol {
 	case provider.OpenAI, provider.OpenAICompatible:
-		return openai.NewChatCompletions(connection, httpClient, protocol == provider.OpenAI)
+		return openai.NewOpenAIProvider(connection, httpClient, protocol == provider.OpenAI)
 	case provider.OpenAIResponses:
-		return openai.NewResponses(connection, httpClient)
+		return openai.NewOpenAIResponsesProvider(connection, httpClient)
 	case provider.AnthropicMessages:
-		return anthropic.NewMessages(connection, httpClient)
+		return anthropic.NewAnthropicProvider(connection, httpClient)
 	case provider.GeminiGenerateContent:
-		return gemini.NewGenerateContent(connection, httpClient)
+		return gemini.NewGeminiProvider(connection, httpClient)
 	case provider.OllamaChat:
-		return ollama.NewChat(connection, httpClient)
+		return ollama.NewOllamaProvider(connection, httpClient)
 	default:
 		return nil, fmt.Errorf("%w %q", errUnsupportedProtocol, protocol)
 	}
