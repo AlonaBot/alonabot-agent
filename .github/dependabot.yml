@@ -1,4 +1,4 @@
-# Dependabot 只升级 AlonaBot SDK，每天检查一次；PR 标题前缀符合 type/scope 规范。
+# Dependabot 只升级 AlonaBot SDK，每天检查一次；PR 标题前缀符合 type(scope) 规范。
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -8,4 +8,4 @@ updates:
     allow:
       - dependency-name: github.com/AlonaBot/AlonaBot
     commit-message:
-      prefix: build/deps
+      prefix: 'build(deps): 升级 AlonaBot SDK'

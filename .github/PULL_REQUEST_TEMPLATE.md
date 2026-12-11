@@ -1,4 +1,6 @@
 <!--
+PR 标题采用 type(scope): 中文摘要；破坏性变更采用 type(scope)!: 中文摘要，并在下方兼容性段落写独立的 BREAKING CHANGE: 说明。
+PR titles use type(scope): 中文摘要; breaking titles use type(scope)!: 中文摘要 with a separate BREAKING CHANGE: explanation in the compatibility section below.
 提交前确认：不含凭据、真实用户数据、私有地址或本地临时文件。
 Before submitting: no credentials, real user data, private URLs, or local temporary files.
 -->
@@ -17,8 +19,8 @@ What changed and why. Link an issue with `Closes #123` (closes on merge).
 ## 验证 / Verification
 
 <!--
-实际运行的命令、平台和结果。未运行的检查说明原因；跳过、fixture 和交叉编译分别标注。写明提交的测试新增了多少行，以及本地跑过但未提交的测试。
-Commands, platform, and results actually run. Explain any check not run; mark skips, fixtures, and cross-compiles separately. State how many lines of committed tests were added, and which local tests ran without being committed.
+实际运行的命令、平台和结果。未运行的检查说明原因；跳过、fixture 和交叉编译分别标注。写明提交的测试新增了多少行，以及本地跑过但未提交的测试。规范审查列出实际覆盖的文件和关键接口、字段或并发约定。
+Commands, platform, and results actually run. Explain any check not run; mark skips, fixtures, and cross-compiles separately. State how many lines of committed tests were added, and which local tests ran without being committed. For standards review, identify the files and key API, field, or concurrency contracts checked.
 -->
 
 ## 兼容性与风险 / Compatibility and risks

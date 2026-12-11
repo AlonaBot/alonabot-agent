@@ -35,6 +35,8 @@
 
 ## 开发入口
 
+
+- 提交消息、PR 标题和 squash 消息采用 `type(scope): 中文摘要`；破坏性变更用 `!` 与独立 `BREAKING CHANGE:` 说明。按 [贡献指南](CONTRIBUTING.zh-CN.md)运行提交校验并完成 PR 模板。
 - 贡献、编码与测试提交规则：[本仓指南](CONTRIBUTING.zh-CN.md)及其引用的 Core 现行贡献指南。
 - 改实现前读受影响代码、调用方和当前 diff，保留其他维护者改动；Git 写操作在独立 worktree，提交与远端操作按明确授权执行。
 - 使用与能力：[使用指南](docs/usage.zh-CN.md)；环境、生成器和检查：[开发指南](docs/development.zh-CN.md)；打包：[发布指南](docs/releasing.zh-CN.md)。
