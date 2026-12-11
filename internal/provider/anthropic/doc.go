@@ -2,5 +2,6 @@
 //
 // # 包的组成
 //
-// [Messages] 复用 Anthropic SDK 服务，按内容块交付文本和完成的工具调用。
+// `anthropic.go` 定义 [Messages]，管理 Anthropic SDK 连接、流式调用和模型发现。
+// `convert.go` 编码消息与工具参数，并映射停止原因。
 package anthropic

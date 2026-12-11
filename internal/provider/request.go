@@ -7,6 +7,18 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
 
+// Provider 请求与入站图片共用的媒体类型。
+const (
+	// ImageJPEG 标识 JPEG 图片。
+	ImageJPEG = "image/jpeg"
+	// ImagePNG 标识 PNG 图片。
+	ImagePNG = "image/png"
+	// ImageGIF 标识 GIF 图片。
+	ImageGIF = "image/gif"
+	// ImageWebP 标识 WebP 图片。
+	ImageWebP = "image/webp"
+)
+
 // ValidateRequest 校验远端模型 ID、消息角色、工具参数对象与输出上限。
 func ValidateRequest(request Request) error {
 	if err := ValidateModel(request.Model); err != nil {
@@ -31,7 +43,7 @@ func ValidateRequest(request Request) error {
 		}
 		for _, image := range m.Images {
 			switch image.MediaType {
-			case "image/jpeg", "image/png", "image/gif", "image/webp":
+			case ImageJPEG, ImagePNG, ImageGIF, ImageWebP:
 			default:
 				return fmt.Errorf("unsupported image media type %q", image.MediaType)
 			}

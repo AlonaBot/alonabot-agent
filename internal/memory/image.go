@@ -87,12 +87,12 @@ func ReadImage(ctx context.Context, source message.MediaSource) (provider.Image,
 
 // normalizeImage 将 GIF 转换为 PNG，其余已支持的格式保留原始字节。
 func normalizeImage(mediaType string, content []byte) (provider.Image, error) {
-	if mediaType == "image/gif" {
+	if mediaType == provider.ImageGIF {
 		converted, err := gifPNG(content)
 		if err != nil {
 			return provider.Image{}, fmt.Errorf("convert gif image: %w", err)
 		}
-		return provider.Image{MediaType: "image/png", Data: converted}, nil
+		return provider.Image{MediaType: provider.ImagePNG, Data: converted}, nil
 	}
 	return provider.Image{MediaType: mediaType, Data: content}, nil
 }
@@ -100,7 +100,7 @@ func normalizeImage(mediaType string, content []byte) (provider.Image, error) {
 // supportedImageMIME 接受当前 Provider 支持的 JPEG、PNG、GIF 和 WebP 媒体类别。
 func supportedImageMIME(mime string) bool {
 	switch mime {
-	case "image/jpeg", "image/png", "image/gif", "image/webp":
+	case provider.ImageJPEG, provider.ImagePNG, provider.ImageGIF, provider.ImageWebP:
 		return true
 	default:
 		return false

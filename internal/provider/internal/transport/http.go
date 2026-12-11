@@ -12,10 +12,19 @@ import (
 	"net/url"
 )
 
+// Provider 连接允许使用的 HTTP URL scheme。
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
+// jsonNull 是 JSON 的空值字面量。
+const jsonNull = "null"
+
 // connectionURL 在连接信任边界校验 HTTP 地址并拒绝凭据、查询和片段。
 func connectionURL(raw string) (*url.URL, error) {
 	baseURL, err := url.Parse(raw)
-	if err != nil || baseURL.Host == "" || (baseURL.Scheme != "http" && baseURL.Scheme != "https") ||
+	if err != nil || baseURL.Host == "" || (baseURL.Scheme != schemeHTTP && baseURL.Scheme != schemeHTTPS) ||
 		baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
 		return nil, errors.New("provider base URL must be HTTP(S) without credentials, query, or fragment")
 	}
@@ -58,7 +67,7 @@ func (c *Connection) DecodeJSON(body io.Reader, result any) error {
 	if err := json.Unmarshal(payload, &envelope); err != nil {
 		return fmt.Errorf("decode provider response: %w", c.SafeRequestError(err))
 	}
-	if raw := envelope.Error; len(raw) > 0 && string(raw) != "null" {
+	if raw := envelope.Error; len(raw) > 0 && string(raw) != jsonNull {
 		if message := providerErrorMessage(raw); message != "" {
 			return fmt.Errorf("provider reported an error: %s", c.redact(message))
 		}

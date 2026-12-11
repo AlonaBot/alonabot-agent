@@ -2,6 +2,6 @@
 //
 // # 包的组成
 //
-// [ChatCompletions] 支持官方与兼容请求格式，并提供音频、向量、重排及判定能力。
-// [Responses] 解析 Responses 流并保留当前轮次的推理重放内容。
+// `openai.go` 定义 [ChatCompletions] 与 [Responses]，实现流式调用、模型发现和单次模型能力。
+// `convert.go` 编码请求参数与 JSON 正文，并映射 Chat Completions 停止原因。
 package openai

@@ -2,69 +2,56 @@ package anthropic
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 	anthropic "github.com/anthropics/anthropic-sdk-go/v2"
 	anthropicoption "github.com/anthropics/anthropic-sdk-go/v2/option"
-	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 )
 
-// anthropicParams 构造 Anthropic 消息与工具参数，保留当前轮次的协议重放信息。
-func anthropicParams(model string, request provider.Request) anthropic.MessageNewParams {
-	params := anthropic.MessageNewParams{Model: anthropic.Model(model), MaxTokens: int64(request.MaxTokens)}
-	var systems []string
-	for _, message := range request.Messages {
-		if message.Role == provider.RoleSystem {
-			systems = append(systems, message.Content)
-			continue
-		}
-		var blocks []anthropic.ContentBlockParamUnion
-		for _, result := range message.ToolResults {
-			block := anthropic.NewToolResultBlock(result.ToolCallID, result.Content, false)
-			// 保留已有 tool_result 请求体，不额外发送 is_error。
-			block.OfToolResult.IsError = param.Opt[bool]{}
-			blocks = append(blocks, block)
-		}
-		for _, image := range message.Images {
-			blocks = append(blocks, anthropic.NewImageBlockBase64(image.MediaType, base64.StdEncoding.EncodeToString(image.Data)))
-		}
-		if message.Content != "" || (len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 && len(message.Images) == 0) {
-			blocks = append(blocks, anthropic.NewTextBlock(message.Content))
-		}
-		for _, call := range message.ToolCalls {
-			blocks = append(blocks, anthropic.NewToolUseBlock(call.ID, call.Arguments, call.Name))
-		}
-		encoded := anthropic.NewUserMessage(blocks...)
-		if message.Role == provider.RoleAssistant {
-			encoded = anthropic.NewAssistantMessage(blocks...)
-		}
-		if len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 && len(message.Images) == 0 {
-			// 纯文本历史沿用字符串 content；SDK 类型只提供 block 数组。
-			if encoded.OfUser != nil {
-				encoded.OfUser.SetExtraFields(map[string]any{"content": message.Content})
-			} else {
-				encoded.OfAssistant.SetExtraFields(map[string]any{"content": message.Content})
-			}
-		}
-		params.Messages = append(params.Messages, encoded)
+// Anthropic Messages 的 SSE 事件、内容块与增量类型。
+const (
+	eventMessageStart      = "message_start"
+	eventMessageDelta      = "message_delta"
+	eventMessageStop       = "message_stop"
+	eventContentBlockStart = "content_block_start"
+	eventContentBlockDelta = "content_block_delta"
+	eventContentBlockStop  = "content_block_stop"
+	contentBlockToolUse    = "tool_use"
+	deltaText              = "text_delta"
+	deltaInputJSON         = "input_json_delta"
+)
+
+// anthropicVersion 固定 Messages 与模型列表使用的 API 版本。
+const anthropicVersion = "2023-06-01"
+
+// Messages 复用 Anthropic Messages 连接。
+type Messages struct {
+	connection *transport.Connection
+	service    anthropic.MessageService
+}
+
+// NewMessages 构造 Messages 策略，连接无效时返回校验错误。
+func NewMessages(connection provider.Connection, httpClient *http.Client) (*Messages, error) {
+	headers := http.Header{"X-Api-Key": {connection.APIKey}, "Anthropic-Version": {anthropicVersion}}
+	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, headers, httpClient)
+	if err != nil {
+		return nil, err
 	}
-	if len(systems) > 0 {
-		// SDK system 类型只提供 block 数组，保留协议现有的合并字符串。
-		params.SetExtraFields(map[string]any{"system": strings.Join(systems, "\n\n")})
-	}
-	for _, tool := range request.Tools {
-		params.Tools = append(params.Tools, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
-			Name: tool.Name, Description: anthropic.String(tool.Description),
-			InputSchema: param.Override[anthropic.ToolInputSchemaParam](json.RawMessage(tool.InputSchema)),
-		}})
-	}
-	return params
+
+	service := anthropic.NewClient(
+		anthropicoption.WithoutEnvironmentDefaults(),
+		anthropicoption.WithHTTPClient(httpClient), anthropicoption.WithBaseURL(connection.BaseURL),
+		anthropicoption.WithAPIKey(connection.APIKey), anthropicoption.WithMaxRetries(0),
+		anthropicoption.WithHeaderDel("Authorization"),
+		anthropicoption.WithHeader("x-api-key", connection.APIKey),
+		anthropicoption.WithHeader("anthropic-version", anthropicVersion),
+		anthropicoption.WithHeader("Accept", transport.SSE),
+	).Messages
+	return &Messages{connection: httpConnection, service: service}, nil
 }
 
 // Stream 按 Anthropic 事件顺序交付文本与完整工具调用，核对终止原因并汇总用量。
@@ -94,7 +81,7 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 		}
 
 		switch event.Type {
-		case "message_start":
+		case eventMessageStart:
 			if !transport.SDKFieldsValid[struct{}](event.JSON.Message, event.Message.JSON.Usage) {
 				return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 			}
@@ -108,13 +95,13 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 					OutputTokens: int(usage.OutputTokens),
 				}
 			}
-		case "message_delta":
+		case eventMessageDelta:
 			if !transport.SDKFieldsValid[struct{}](event.JSON.Delta, event.JSON.Usage) || !transport.SDKFieldsValid[string](event.Delta.JSON.StopReason) {
 				return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 			}
 
 			if event.Delta.StopReason != "" {
-				result.StopReason = anthropicStopReason(string(event.Delta.StopReason))
+				result.StopReason = anthropicStopReason(event.Delta.StopReason)
 			}
 			if event.JSON.Usage.Valid() {
 				if !transport.SDKFieldsValid[int64](event.Usage.JSON.OutputTokens) {
@@ -126,25 +113,25 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 				}
 				result.Usage.OutputTokens = int(event.Usage.OutputTokens)
 			}
-		case "content_block_start":
+		case eventContentBlockStart:
 			if !transport.SDKFieldsValid[struct{}](event.JSON.ContentBlock) || !transport.SDKFieldsValid[string](event.ContentBlock.JSON.Type) {
 				return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 			}
 
-			if event.ContentBlock.Type == "tool_use" {
+			if event.ContentBlock.Type == contentBlockToolUse {
 				if !transport.SDKFieldsValid[int64](event.JSON.Index) || !transport.SDKFieldsValid[string](event.ContentBlock.JSON.ID, event.ContentBlock.JSON.Name) {
 					return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 				}
 
 				toolUses[event.Index] = &provider.ToolCall{ID: event.ContentBlock.ID, Name: event.ContentBlock.Name}
 			}
-		case "content_block_delta":
+		case eventContentBlockDelta:
 			if !transport.SDKFieldsValid[struct{}](event.JSON.Delta) || !transport.SDKFieldsValid[string](event.Delta.JSON.Type) {
 				return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 			}
 
 			switch event.Delta.Type {
-			case "text_delta":
+			case deltaText:
 				if !transport.SDKFieldsValid[string](event.Delta.JSON.Text) {
 					return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 				}
@@ -154,7 +141,7 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 						return provider.Result{}, err
 					}
 				}
-			case "input_json_delta":
+			case deltaInputJSON:
 				if !transport.SDKFieldsValid[int64](event.JSON.Index) || !transport.SDKFieldsValid[string](event.Delta.JSON.PartialJSON) {
 					return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 				}
@@ -165,7 +152,7 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 				}
 				call.Arguments = append(call.Arguments, event.Delta.PartialJSON...)
 			}
-		case "content_block_stop":
+		case eventContentBlockStop:
 			if !transport.SDKFieldsValid[int64](event.JSON.Index) {
 				return provider.Result{}, errors.New("invalid field type in Anthropic stream")
 			}
@@ -181,7 +168,7 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 			if err := emit(provider.Event{ToolCall: call}); err != nil {
 				return provider.Result{}, err
 			}
-		case "message_stop":
+		case eventMessageStop:
 			stopped = true
 		}
 		if stopped {
@@ -198,48 +185,6 @@ func (c *Messages) Stream(ctx context.Context, request provider.Request, emit fu
 		return provider.Result{}, errors.New("anthropic stream has unfinished tool_use blocks")
 	}
 	return result, nil
-}
-
-// anthropicStopReason 将 Anthropic 停止标记映射为公开 Provider 停止原因。
-func anthropicStopReason(reason string) provider.StopReason {
-	switch reason {
-	case "end_turn", "stop_sequence":
-		return provider.StopEnd
-	case "max_tokens":
-		return provider.StopMaxTokens
-	case "tool_use":
-		return provider.StopToolUse
-	}
-	return provider.StopReason(reason)
-}
-
-// anthropicVersion 固定 Messages 与模型列表使用的 API 版本。
-const anthropicVersion = "2023-06-01"
-
-// Messages 复用 Anthropic Messages 连接。
-type Messages struct {
-	connection *transport.Connection
-	service    anthropic.MessageService
-}
-
-// NewMessages 构造 Messages 策略，连接无效时返回校验错误。
-func NewMessages(connection provider.Connection, httpClient *http.Client) (*Messages, error) {
-	headers := http.Header{"X-Api-Key": {connection.APIKey}, "Anthropic-Version": {anthropicVersion}}
-	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, headers, httpClient)
-	if err != nil {
-		return nil, err
-	}
-
-	service := anthropic.NewClient(
-		anthropicoption.WithoutEnvironmentDefaults(),
-		anthropicoption.WithHTTPClient(httpClient), anthropicoption.WithBaseURL(connection.BaseURL),
-		anthropicoption.WithAPIKey(connection.APIKey), anthropicoption.WithMaxRetries(0),
-		anthropicoption.WithHeaderDel("Authorization"),
-		anthropicoption.WithHeader("x-api-key", connection.APIKey),
-		anthropicoption.WithHeader("anthropic-version", anthropicVersion),
-		anthropicoption.WithHeader("Accept", transport.SSE),
-	).Messages
-	return &Messages{connection: httpConnection, service: service}, nil
 }
 
 // ListModels 读取 Anthropic 模型并用上一页最后一个 ID 继续分页。

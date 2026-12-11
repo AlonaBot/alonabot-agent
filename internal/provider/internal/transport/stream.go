@@ -10,6 +10,12 @@ import (
 	"strings"
 )
 
+// SSE 帧中承载事件名称与正文的字段。
+const (
+	sseFieldEvent = "event"
+	sseFieldData  = "data"
+)
+
 // ReadSSE 逐事件读取 SSE 名称与正文，在不完整事件处返回读取错误。
 func ReadSSE(r io.Reader, handle func(event, data string) error) error {
 	reader := bufio.NewReader(r)
@@ -30,9 +36,9 @@ func ReadSSE(r io.Reader, handle func(event, data string) error) error {
 			}
 			event = ""
 			data.Reset()
-		case field == "event":
+		case field == sseFieldEvent:
 			event = value
-		case field == "data":
+		case field == sseFieldData:
 			data.WriteString(value)
 			data.WriteByte('\n')
 		}
@@ -56,7 +62,7 @@ func SDKFieldsValid[T any](fields ...interface {
 }) bool {
 	for _, field := range fields {
 		raw := field.Raw()
-		if raw == "" || raw == "null" {
+		if raw == "" || raw == jsonNull {
 			continue
 		}
 		var value T

@@ -2,5 +2,6 @@
 //
 // # 包的组成
 //
-// [GenerateContent] 解析 SSE，并将工具调用签名留在当前轮次供同协议重放。
+// `gemini.go` 定义 [GenerateContent]，管理流式调用、模型发现和工具调用签名。
+// `convert.go` 编码消息与函数声明，并定义流块的线格式。
 package gemini
