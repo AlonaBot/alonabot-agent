@@ -84,61 +84,103 @@ func (c *OllamaProvider) ListModels(ctx context.Context) ([]string, string, erro
 // streamOllama 逐行读取 NDJSON，交付完整内容并要求收到终止标记。
 func (c *OllamaProvider) streamOllama(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
 	reader := bufio.NewReader(r)
-	toolUsed := false
+	state := ollamaStream{emit: emit, connection: c.connection}
 	for {
-		// 1. 按行读取；末行即使没有换行也参与解析。
+		// 1. 读取下一行，非 EOF 读取失败立即返回。
 		line, readErr := reader.ReadBytes('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return provider.Result{}, fmt.Errorf("read Ollama stream: %w", readErr)
 		}
-		if len(bytes.TrimSpace(line)) > 0 {
-			var chunk *ollamaChunk
-			if err := json.Unmarshal(line, &chunk); err != nil {
-				return provider.Result{}, fmt.Errorf("decode Ollama stream line: %w", err)
-			}
-			if chunk == nil {
-				return provider.Result{}, errors.New("ollama stream line must be a JSON object")
-			}
-			if len(chunk.Error) > 0 {
-				return provider.Result{}, fmt.Errorf("ollama provider reported an error%s", c.connection.DescribeError(chunk.Error))
-			}
 
-			// 2. 先交出本行内容，再处理终止标记，避免丢失终止行的输出。
-			if chunk.Message.Content != "" {
-				if err := emit(provider.Event{Text: chunk.Message.Content}); err != nil {
-					return provider.Result{}, err
-				}
-			}
-			for _, item := range chunk.Message.ToolCalls {
-				function := item.Function
-				if function.Name == "" || !transport.IsJSONObject(function.Arguments) {
-					return provider.Result{}, errors.New("invalid tool call in Ollama stream")
-				}
-				call := &provider.ToolCall{ID: provider.NewToolCallID(), Name: function.Name, Arguments: function.Arguments}
-				if err := emit(provider.Event{ToolCall: call}); err != nil {
-					return provider.Result{}, err
-				}
-				toolUsed = true
-			}
-			if chunk.Done {
-				result := provider.Result{StopReason: provider.StopReason(chunk.DoneReason)}
-				switch chunk.DoneReason {
-				case doneReasonStop:
-					result.StopReason = provider.StopEnd
-					if toolUsed {
-						result.StopReason = provider.StopToolUse
-					}
-				case doneReasonLength:
-					result.StopReason = provider.StopMaxTokens
-				}
-				if chunk.EvalCount != nil {
-					result.Usage = &provider.Usage{InputTokens: chunk.PromptEvalCount, OutputTokens: *chunk.EvalCount}
-				}
-				return result, nil
+		// 2. 末行即使没有换行也参与解析，先交付内容再判断是否结束。
+		if len(bytes.TrimSpace(line)) > 0 {
+			if err := state.chunk(line); err != nil {
+				return provider.Result{}, err
 			}
 		}
-		if errors.Is(readErr, io.EOF) {
-			return provider.Result{}, errors.New("ollama stream ended without done")
+		if state.done || errors.Is(readErr, io.EOF) {
+			return state.finish()
 		}
 	}
+}
+
+// ollamaStream 保存一次 Ollama 流的工具状态和终止行结果。
+type ollamaStream struct {
+	emit       func(provider.Event) error
+	connection *transport.Connection
+	result     provider.Result
+	toolUsed   bool
+	done       bool
+}
+
+// chunk 解码一行 NDJSON，先交付内容再记录终止结果。
+func (s *ollamaStream) chunk(line []byte) error {
+	// 1. 解码对象并识别上游错误。
+	var chunk *ollamaChunk
+	if err := json.Unmarshal(line, &chunk); err != nil {
+		return fmt.Errorf("decode Ollama stream line: %w", err)
+	}
+	if chunk == nil {
+		return errors.New("ollama stream line must be a JSON object")
+	}
+	if len(chunk.Error) > 0 {
+		return fmt.Errorf("ollama provider reported an error%s", s.connection.DescribeError(chunk.Error))
+	}
+
+	// 2. 先交出本行内容，再处理终止标记，避免丢失终止行的输出。
+	if chunk.Message.Content != "" {
+		if err := s.emit(provider.Event{Text: chunk.Message.Content}); err != nil {
+			return err
+		}
+	}
+	for _, item := range chunk.Message.ToolCalls {
+		if err := s.toolCall(item.Function.Name, item.Function.Arguments); err != nil {
+			return err
+		}
+	}
+	if chunk.Done {
+		s.complete(chunk)
+	}
+	return nil
+}
+
+// toolCall 校验并交付本行的一个完整工具调用。
+func (s *ollamaStream) toolCall(name string, arguments json.RawMessage) error {
+	if name == "" || !transport.IsJSONObject(arguments) {
+		return errors.New("invalid tool call in Ollama stream")
+	}
+
+	call := &provider.ToolCall{ID: provider.NewToolCallID(), Name: name, Arguments: arguments}
+	if err := s.emit(provider.Event{ToolCall: call}); err != nil {
+		return err
+	}
+	s.toolUsed = true
+	return nil
+}
+
+// complete 按工具状态映射终止行的结束原因，并保留上游返回的用量。
+func (s *ollamaStream) complete(chunk *ollamaChunk) {
+	s.result.StopReason = provider.StopReason(chunk.DoneReason)
+	switch chunk.DoneReason {
+	case doneReasonStop:
+		s.result.StopReason = provider.StopEnd
+		if s.toolUsed {
+			s.result.StopReason = provider.StopToolUse
+		}
+	case doneReasonLength:
+		s.result.StopReason = provider.StopMaxTokens
+	}
+	if chunk.EvalCount != nil {
+		s.result.Usage = &provider.Usage{InputTokens: chunk.PromptEvalCount, OutputTokens: *chunk.EvalCount}
+	}
+	s.done = true
+}
+
+// finish 在收到终止行后返回结果，提前 EOF 时报告错误。
+func (s *ollamaStream) finish() (provider.Result, error) {
+	if !s.done {
+		return provider.Result{}, errors.New("ollama stream ended without done")
+	}
+
+	return s.result, nil
 }

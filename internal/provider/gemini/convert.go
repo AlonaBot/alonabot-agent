@@ -71,16 +71,7 @@ func geminiBody(request provider.Request) (map[string]any, error) {
 type geminiChunk struct {
 	Candidates []struct {
 		Content struct {
-			Parts []struct {
-				Text             string `json:"text"`
-				Thought          bool   `json:"thought"`
-				ThoughtSignature string `json:"thoughtSignature"`
-				FunctionCall     *struct {
-					ID   string          `json:"id"`
-					Name string          `json:"name"`
-					Args json.RawMessage `json:"args"`
-				} `json:"functionCall"`
-			} `json:"parts"`
+			Parts []geminiPart `json:"parts"`
 		} `json:"content"`
 		FinishReason string `json:"finishReason"`
 	} `json:"candidates"`
@@ -93,4 +84,16 @@ type geminiChunk struct {
 		BlockReason string `json:"blockReason"`
 	} `json:"promptFeedback"`
 	Error json.RawMessage `json:"error"`
+}
+
+// geminiPart 保存候选项里的文本、工具调用和协议签名。
+type geminiPart struct {
+	Text             string `json:"text"`
+	Thought          bool   `json:"thought"`
+	ThoughtSignature string `json:"thoughtSignature"`
+	FunctionCall     *struct {
+		ID   string          `json:"id"`
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
+	} `json:"functionCall"`
 }

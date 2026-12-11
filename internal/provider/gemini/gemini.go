@@ -80,86 +80,119 @@ func (c *GeminiProvider) geminiURL(model string) *url.URL {
 	return target
 }
 
-// streamGemini 解析 Gemini 流式块并交付文本及工具调用，保留部分用量和上游错误。
+// streamGemini 逐个读取 SSE 数据块，完整读取流后核对候选项的结束原因。
 func (c *GeminiProvider) streamGemini(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
-	var result provider.Result
-	var finishReason string
-	hasToolCall := false
-	err := transport.ReadSSE(r, func(_, data string) error {
-		// 1. 读取事件级错误与用量；结束原因之后仍可能收到最终用量。
-		var chunk geminiChunk
-		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			return fmt.Errorf("decode Gemini stream event: %w", err)
-		}
-		if len(chunk.Error) > 0 {
-			return fmt.Errorf("gemini provider reported an error%s", c.connection.DescribeError(chunk.Error))
-		}
-		if usage := chunk.UsageMetadata; usage != nil {
-			result.Usage = &provider.Usage{InputTokens: usage.PromptTokenCount, OutputTokens: usage.CandidatesTokenCount + usage.ThoughtsTokenCount}
-		}
-		if len(chunk.Candidates) == 0 {
-			if reason := chunk.PromptFeedback.BlockReason; reason != "" {
-				raw, _ := json.Marshal(reason) // 字符串编码不会失败。
-				return fmt.Errorf("gemini provider blocked the prompt%s", c.connection.DescribeError(raw))
-			}
-			return nil
-		}
-
-		// 2. 按首个候选的 part 顺序交出文本和完整调用，签名随对应调用一起保存。
-		candidate := chunk.Candidates[0]
-		for _, part := range candidate.Content.Parts {
-			if part.Thought {
-				continue
-			}
-			if part.Text != "" {
-				if err := emit(provider.Event{Text: part.Text}); err != nil {
-					return err
-				}
-			}
-			if function := part.FunctionCall; function != nil {
-				call := &provider.ToolCall{ID: function.ID, Name: function.Name, Arguments: function.Args}
-				if len(call.Arguments) == 0 {
-					call.Arguments = json.RawMessage(`{}`)
-				}
-				if call.Name == "" || !transport.IsJSONObject(call.Arguments) {
-					return errors.New("invalid tool call in Gemini stream")
-				}
-				if call.ID == "" {
-					call.ID = provider.NewToolCallID()
-				}
-				if part.ThoughtSignature != "" {
-					call.Replay, _ = json.Marshal(part.ThoughtSignature) // 字符串编码不会失败。
-					call.ReplayProtocol = provider.GeminiGenerateContent
-				}
-				if err := emit(provider.Event{ToolCall: call}); err != nil {
-					return err
-				}
-				hasToolCall = true
-			}
-		}
-		if candidate.FinishReason != "" {
-			finishReason = candidate.FinishReason
-		}
-		return nil
-	})
-	if err != nil {
+	state := geminiStream{emit: emit, connection: c.connection}
+	if err := transport.ReadSSE(r, state.chunk); err != nil {
 		return provider.Result{}, err
 	}
-	if finishReason == "" {
+
+	return state.finish()
+}
+
+// geminiStream 保存一次 Gemini 流的累计用量、候选项结束原因和工具状态。
+type geminiStream struct {
+	emit         func(provider.Event) error
+	connection   *transport.Connection
+	result       provider.Result
+	finishReason string
+	hasToolCall  bool
+}
+
+// chunk 处理一个 SSE 数据块，按顺序记录错误、用量及首个候选项。
+func (s *geminiStream) chunk(_, data string) error {
+	// 1. 读取事件级错误与用量；结束原因之后仍可能收到最终用量。
+	var chunk geminiChunk
+	if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+		return fmt.Errorf("decode Gemini stream event: %w", err)
+	}
+	if len(chunk.Error) > 0 {
+		return fmt.Errorf("gemini provider reported an error%s", s.connection.DescribeError(chunk.Error))
+	}
+	if usage := chunk.UsageMetadata; usage != nil {
+		s.result.Usage = &provider.Usage{InputTokens: usage.PromptTokenCount, OutputTokens: usage.CandidatesTokenCount + usage.ThoughtsTokenCount}
+	}
+	if len(chunk.Candidates) == 0 {
+		if reason := chunk.PromptFeedback.BlockReason; reason != "" {
+			raw, _ := json.Marshal(reason) // 字符串编码不会失败。
+			return fmt.Errorf("gemini provider blocked the prompt%s", s.connection.DescribeError(raw))
+		}
+		return nil
+	}
+
+	// 2. 按首个候选的 part 顺序交付内容，再保存本次结束原因。
+	candidate := chunk.Candidates[0]
+	for _, part := range candidate.Content.Parts {
+		if err := s.part(part); err != nil {
+			return err
+		}
+	}
+	if candidate.FinishReason != "" {
+		s.finishReason = candidate.FinishReason
+	}
+	return nil
+}
+
+// part 跳过内部推理内容，再按文本和工具调用的顺序交付片段。
+func (s *geminiStream) part(part geminiPart) error {
+	if part.Thought {
+		return nil
+	}
+
+	if part.Text != "" {
+		if err := s.emit(provider.Event{Text: part.Text}); err != nil {
+			return err
+		}
+	}
+	if part.FunctionCall != nil {
+		return s.toolCall(part)
+	}
+	return nil
+}
+
+// toolCall 校验并交付完整工具调用，附上同协议重放签名。
+func (s *geminiStream) toolCall(part geminiPart) error {
+	// 1. 校验工具参数并生成缺失的调用编号。
+	function := part.FunctionCall
+	call := &provider.ToolCall{ID: function.ID, Name: function.Name, Arguments: function.Args}
+	if len(call.Arguments) == 0 {
+		call.Arguments = json.RawMessage(`{}`)
+	}
+	if call.Name == "" || !transport.IsJSONObject(call.Arguments) {
+		return errors.New("invalid tool call in Gemini stream")
+	}
+	if call.ID == "" {
+		call.ID = provider.NewToolCallID()
+	}
+
+	// 2. 签名随对应调用交付，回调成功后记录工具状态。
+	if part.ThoughtSignature != "" {
+		call.Replay, _ = json.Marshal(part.ThoughtSignature) // 字符串编码不会失败。
+		call.ReplayProtocol = provider.GeminiGenerateContent
+	}
+	if err := s.emit(provider.Event{ToolCall: call}); err != nil {
+		return err
+	}
+	s.hasToolCall = true
+	return nil
+}
+
+// finish 在完整读取 SSE 后映射结束原因，缺少结束原因时报告错误。
+func (s *geminiStream) finish() (provider.Result, error) {
+	if s.finishReason == "" {
 		return provider.Result{}, errors.New("gemini stream ended without finishReason")
 	}
 
-	// 3. 正常 EOF 后统一结束原因，只有完整读完流才算成功。
-	switch finishReason {
+	switch s.finishReason {
 	case finishReasonStop:
-		result.StopReason = provider.StopEnd
-		if hasToolCall {
-			result.StopReason = provider.StopToolUse
+		s.result.StopReason = provider.StopEnd
+		if s.hasToolCall {
+			s.result.StopReason = provider.StopToolUse
 		}
 	case finishReasonMaxTokens:
-		result.StopReason = provider.StopMaxTokens
+		s.result.StopReason = provider.StopMaxTokens
 	default:
-		result.StopReason = provider.StopReason(finishReason)
+		s.result.StopReason = provider.StopReason(s.finishReason)
 	}
-	return result, nil
+	return s.result, nil
 }

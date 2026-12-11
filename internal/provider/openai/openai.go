@@ -144,101 +144,134 @@ func sdkError(connection *transport.Connection, err error, response *http.Respon
 
 // Stream 消费 Chat Completions 增量，按调用索引组装参数并验证完成原因。
 func (c *OpenAIProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+	// 1. 校验请求并建立 SDK 流，先处理请求阶段的 HTTP 失败。
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
 	}
-	emit = transport.CancelableEmit(ctx, emit)
-
-	// 1. 逐个读取 SDK chunk，自行按工具索引累积参数。
 	var response *http.Response
 	stream := c.service.NewStreaming(ctx, chatParams(c.official, request), openaioption.WithResponseInto(&response))
 	defer func() { _ = stream.Close() }()
-	if response != nil && (transport.FailedStatus(response.StatusCode)) {
+	if response != nil && transport.FailedStatus(response.StatusCode) {
 		return provider.Result{}, sdkError(c.connection, stream.Err(), response)
 	}
-	calls := map[int64]*provider.ToolCall{}
-	done := false
-	var result provider.Result
+
+	// 2. 消费全部数据块，再按调用索引交付完成的工具参数。
+	state := chatStream{emit: transport.CancelableEmit(ctx, emit), calls: make(map[int64]*provider.ToolCall)}
 	for stream.Next() {
 		if err := ctx.Err(); err != nil {
 			return provider.Result{}, err
 		}
-		chunk := stream.Current()
-		if !transport.SDKFieldsValid[[]struct{}](chunk.JSON.Choices) || !transport.SDKFieldsValid[struct{}](chunk.JSON.Usage) {
-			return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
-		}
-
-		if chunk.JSON.Usage.Valid() {
-			if !transport.SDKFieldsValid[int64](chunk.Usage.JSON.PromptTokens, chunk.Usage.JSON.CompletionTokens) {
-				return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
-			}
-			result.Usage = &provider.Usage{InputTokens: int(chunk.Usage.PromptTokens), OutputTokens: int(chunk.Usage.CompletionTokens)}
-		}
-		for _, choice := range chunk.Choices {
-			if !transport.SDKFieldsValid[string](choice.JSON.FinishReason, choice.Delta.JSON.Content) || !transport.SDKFieldsValid[struct{}](choice.JSON.Delta) || !transport.SDKFieldsValid[[]struct{}](choice.Delta.JSON.ToolCalls) {
-				return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
-			}
-
-			if choice.FinishReason != "" {
-				done = true
-				result.StopReason = openAIStopReason(choice.FinishReason)
-			}
-			if choice.Delta.Content != "" {
-				if err := emit(provider.Event{Text: choice.Delta.Content}); err != nil {
-					return provider.Result{}, err
-				}
-			}
-			for _, part := range choice.Delta.ToolCalls {
-				if !transport.SDKFieldsValid[int64](part.JSON.Index) || !transport.SDKFieldsValid[string](part.JSON.ID, part.Function.JSON.Name, part.Function.JSON.Arguments) || !transport.SDKFieldsValid[struct{}](part.JSON.Function) {
-					return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
-				}
-
-				call := calls[part.Index]
-				if call == nil {
-					call = &provider.ToolCall{}
-					calls[part.Index] = call
-				}
-				// id 与 name 按规范只在首个分段出现；有的兼容实现在每个分段重复它们，所以取值而不拼接。
-				if part.ID != "" {
-					call.ID = part.ID
-				}
-				if part.Function.Name != "" {
-					call.Name = part.Function.Name
-				}
-				call.Arguments = append(call.Arguments, part.Function.Arguments...)
-			}
+		if err := state.chunk(stream.Current()); err != nil {
+			return provider.Result{}, err
 		}
 	}
 	if err := stream.Err(); err != nil {
 		return provider.Result{}, sdkError(c.connection, err, response)
 	}
-	if !done {
+
+	return state.finish()
+}
+
+// invalidChatField 保留 Chat Completions 流字段类型校验失败的错误文本。
+const invalidChatField = "invalid field type in OpenAI-compatible stream"
+
+// chatStream 保存一次 Chat Completions 流的用量、完成原因和分段工具参数。
+type chatStream struct {
+	emit   func(provider.Event) error
+	result provider.Result
+	calls  map[int64]*provider.ToolCall
+	done   bool
+}
+
+// chunk 校验并记录累计用量，再按顺序处理该块的候选输出。
+func (s *chatStream) chunk(chunk openai.ChatCompletionChunk) error {
+	if !transport.SDKFieldsValid[[]struct{}](chunk.JSON.Choices) || !transport.SDKFieldsValid[struct{}](chunk.JSON.Usage) {
+		return errors.New(invalidChatField)
+	}
+
+	if chunk.JSON.Usage.Valid() {
+		if !transport.SDKFieldsValid[int64](chunk.Usage.JSON.PromptTokens, chunk.Usage.JSON.CompletionTokens) {
+			return errors.New(invalidChatField)
+		}
+		s.result.Usage = &provider.Usage{InputTokens: int(chunk.Usage.PromptTokens), OutputTokens: int(chunk.Usage.CompletionTokens)}
+	}
+	for _, choice := range chunk.Choices {
+		if err := s.choice(choice); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// choice 依次记录候选结束原因、交付文本并累积工具片段。
+func (s *chatStream) choice(choice openai.ChatCompletionChunkChoice) error {
+	if !transport.SDKFieldsValid[string](choice.JSON.FinishReason, choice.Delta.JSON.Content) || !transport.SDKFieldsValid[struct{}](choice.JSON.Delta) || !transport.SDKFieldsValid[[]struct{}](choice.Delta.JSON.ToolCalls) {
+		return errors.New(invalidChatField)
+	}
+
+	if choice.FinishReason != "" {
+		s.done = true
+		s.result.StopReason = openAIStopReason(choice.FinishReason)
+	}
+	if choice.Delta.Content != "" {
+		if err := s.emit(provider.Event{Text: choice.Delta.Content}); err != nil {
+			return err
+		}
+	}
+	for _, part := range choice.Delta.ToolCalls {
+		if err := s.toolCall(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// toolCall 按索引累积参数片段，兼容重复发送编号和名称的端点。
+func (s *chatStream) toolCall(part openai.ChatCompletionChunkChoiceDeltaToolCall) error {
+	if !transport.SDKFieldsValid[int64](part.JSON.Index) || !transport.SDKFieldsValid[string](part.JSON.ID, part.Function.JSON.Name, part.Function.JSON.Arguments) || !transport.SDKFieldsValid[struct{}](part.JSON.Function) {
+		return errors.New(invalidChatField)
+	}
+
+	call := s.calls[part.Index]
+	if call == nil {
+		call = &provider.ToolCall{}
+		s.calls[part.Index] = call
+	}
+	// id 与 name 按规范只在首个分段出现；有的兼容实现在每个分段重复它们，所以取值而不拼接。
+	if part.ID != "" {
+		call.ID = part.ID
+	}
+	if part.Function.Name != "" {
+		call.Name = part.Function.Name
+	}
+	call.Arguments = append(call.Arguments, part.Function.Arguments...)
+	return nil
+}
+
+// finish 要求收到完成原因，并按索引交付已校验的工具调用。
+func (s *chatStream) finish() (provider.Result, error) {
+	if !s.done {
 		return provider.Result{}, errors.New("openai-compatible stream ended without finish_reason")
 	}
 
-	// 2. 流无错误且收到 finish_reason 后，按索引交出完整工具调用。
-	for _, index := range slices.Sorted(maps.Keys(calls)) {
-		call := calls[index]
+	for _, index := range slices.Sorted(maps.Keys(s.calls)) {
+		call := s.calls[index]
 		if call.ID == "" || call.Name == "" || !transport.IsJSONObject(call.Arguments) {
 			return provider.Result{}, errors.New("invalid tool call in OpenAI-compatible stream")
 		}
-		if err := emit(provider.Event{ToolCall: call}); err != nil {
+		if err := s.emit(provider.Event{ToolCall: call}); err != nil {
 			return provider.Result{}, err
 		}
 	}
-	return result, nil
+	return s.result, nil
 }
 
 // Stream 按 Responses 事件交付文本和工具调用，验证响应完成并汇总用量。
 func (c *OpenAIResponsesProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+	// 1. 校验请求并编码协议载荷，再建立 SDK 流。
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
 	}
-	emit = transport.CancelableEmit(ctx, emit)
-
-	var result provider.Result
-	var reasoning []json.RawMessage
-	hasToolCall := false
 	params, err := responsesParams(request.Model, request)
 	if err != nil {
 		return provider.Result{}, err
@@ -246,112 +279,210 @@ func (c *OpenAIResponsesProvider) Stream(ctx context.Context, request provider.R
 	var response *http.Response
 	stream := c.service.NewStreaming(ctx, params, openaioption.WithResponseInto(&response))
 	defer func() { _ = stream.Close() }()
-	if response != nil && (transport.FailedStatus(response.StatusCode)) {
+	if response != nil && transport.FailedStatus(response.StatusCode) {
 		return provider.Result{}, sdkError(c.connection, stream.Err(), response)
 	}
+
+	// 2. 分派 SDK 事件，收到成功或未完成的终止事件后立即返回。
+	state := responseStream{emit: transport.CancelableEmit(ctx, emit), connection: c.connection}
 	for stream.Next() {
 		if err := ctx.Err(); err != nil {
 			return provider.Result{}, err
 		}
-		event := stream.Current()
-		if !transport.SDKFieldsValid[string](event.JSON.Type) {
-			return provider.Result{}, errors.New("invalid field type in Responses stream")
+		if err := state.dispatch(stream.Current()); err != nil {
+			return provider.Result{}, err
 		}
-
-		switch event.Type {
-		case eventOutputTextDelta:
-			if !transport.SDKFieldsValid[string](event.JSON.Delta) {
-				return provider.Result{}, errors.New("invalid field type in Responses stream")
-			}
-
-			if event.Delta != "" {
-				if err := emit(provider.Event{Text: event.Delta}); err != nil {
-					return provider.Result{}, err
-				}
-			}
-		case eventOutputItemDone:
-			if !transport.SDKFieldsValid[struct{}](event.JSON.Item) || !transport.SDKFieldsValid[string](event.Item.JSON.Type) {
-				return provider.Result{}, errors.New("invalid field type in Responses stream")
-			}
-
-			switch event.Item.Type {
-			case outputItemReasoning:
-				var fields map[string]json.RawMessage
-				if err := json.Unmarshal([]byte(event.Item.RawJSON()), &fields); err != nil {
-					return provider.Result{}, fmt.Errorf("decode Responses reasoning item: %w", err)
-				}
-				delete(fields, "id")
-				raw, err := json.Marshal(fields)
-				if err != nil {
-					return provider.Result{}, fmt.Errorf("encode Responses reasoning replay: %w", err)
-				}
-				reasoning = append(reasoning, raw)
-			case functionCall:
-				item := event.Item.AsFunctionCall()
-				if !transport.SDKFieldsValid[string](item.JSON.CallID, item.JSON.Name, item.JSON.Arguments) {
-					return provider.Result{}, errors.New("invalid field type in Responses stream")
-				}
-				call := &provider.ToolCall{ID: item.CallID, Name: item.Name, Arguments: json.RawMessage(item.Arguments)}
-				if call.ID == "" || call.Name == "" || !transport.IsJSONObject(call.Arguments) {
-					return provider.Result{}, errors.New("invalid tool call in Responses stream")
-				}
-				if len(reasoning) > 0 {
-					var err error
-					call.Replay, err = json.Marshal(reasoning)
-					if err != nil {
-						return provider.Result{}, fmt.Errorf("encode Responses tool replay: %w", err)
-					}
-					call.ReplayProtocol = provider.OpenAIResponses
-					reasoning = nil
-				}
-				if err := emit(provider.Event{ToolCall: call}); err != nil {
-					return provider.Result{}, err
-				}
-				hasToolCall = true
-			}
-		case eventResponseCompleted, eventResponseIncomplete:
-			if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Usage) {
-				return provider.Result{}, errors.New("invalid field type in Responses stream")
-			}
-
-			result.StopReason = provider.StopEnd
-			if hasToolCall {
-				result.StopReason = provider.StopToolUse
-			}
-			if event.Type == eventResponseIncomplete {
-				if !transport.SDKFieldsValid[struct{}](event.Response.JSON.IncompleteDetails) || !transport.SDKFieldsValid[string](event.Response.IncompleteDetails.JSON.Reason) {
-					return provider.Result{}, errors.New("invalid field type in Responses stream")
-				}
-				result.StopReason = provider.StopReason(event.Response.IncompleteDetails.Reason)
-				if result.StopReason == incompleteReasonMaxOutputTokens {
-					result.StopReason = provider.StopMaxTokens
-				}
-			}
-			if usage := event.Response.Usage; event.Response.JSON.Usage.Valid() {
-				if !transport.SDKFieldsValid[int64](usage.JSON.InputTokens, usage.JSON.OutputTokens) {
-					return provider.Result{}, errors.New("invalid field type in Responses stream")
-				}
-				result.Usage = &provider.Usage{InputTokens: int(usage.InputTokens), OutputTokens: int(usage.OutputTokens)}
-			}
-			return result, nil
-		case eventResponseFailed:
-			if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Error) || !transport.SDKFieldsValid[string](event.Response.Error.JSON.Message) {
-				return provider.Result{}, errors.New("invalid field type in Responses stream")
-			}
-
-			return provider.Result{}, fmt.Errorf("responses provider reported a failure%s", c.connection.ErrorMessage(event.Response.Error.Message))
-		case eventError:
-			if !transport.SDKFieldsValid[string](event.JSON.Message) {
-				return provider.Result{}, errors.New("invalid field type in Responses stream")
-			}
-
-			return provider.Result{}, fmt.Errorf("responses provider reported an error%s", c.connection.ErrorMessage(event.Message))
+		if state.stopped {
+			return state.finish()
 		}
 	}
 	if err := stream.Err(); err != nil {
 		return provider.Result{}, sdkError(c.connection, err, response)
 	}
-	return provider.Result{}, errors.New("responses stream ended without a terminal event")
+
+	return state.finish()
+}
+
+// invalidResponseField 保留 Responses 流字段类型校验失败的错误文本。
+const invalidResponseField = "invalid field type in Responses stream"
+
+// responseStream 保存一次 Responses 流的推理重放、工具状态和结果。
+type responseStream struct {
+	emit        func(provider.Event) error
+	connection  *transport.Connection
+	result      provider.Result
+	reasoning   []json.RawMessage
+	hasToolCall bool
+	stopped     bool
+}
+
+// responseEvents 将 Responses SSE 事件交给独立的流状态方法。
+var responseEvents = map[string]func(*responseStream, responses.ResponseStreamEventUnion) error{
+	eventOutputTextDelta:    (*responseStream).outputTextDelta,
+	eventOutputItemDone:     (*responseStream).outputItemDone,
+	eventResponseCompleted:  (*responseStream).responseCompleted,
+	eventResponseIncomplete: (*responseStream).responseIncomplete,
+	eventResponseFailed:     (*responseStream).responseFailed,
+	eventError:              (*responseStream).errorEvent,
+}
+
+// dispatch 校验事件类型字段并调用对应的方法，未知事件被忽略。
+func (s *responseStream) dispatch(event responses.ResponseStreamEventUnion) error {
+	if !transport.SDKFieldsValid[string](event.JSON.Type) {
+		return errors.New(invalidResponseField)
+	}
+
+	if handle := responseEvents[event.Type]; handle != nil {
+		return handle(s, event)
+	}
+	return nil
+}
+
+// outputTextDelta 校验并交付非空文本，保留回调错误。
+func (s *responseStream) outputTextDelta(event responses.ResponseStreamEventUnion) error {
+	if !transport.SDKFieldsValid[string](event.JSON.Delta) {
+		return errors.New(invalidResponseField)
+	}
+
+	if event.Delta != "" {
+		return s.emit(provider.Event{Text: event.Delta})
+	}
+	return nil
+}
+
+// outputItemDone 根据输出项类型保存推理片段或交付工具调用。
+func (s *responseStream) outputItemDone(event responses.ResponseStreamEventUnion) error {
+	if !transport.SDKFieldsValid[struct{}](event.JSON.Item) || !transport.SDKFieldsValid[string](event.Item.JSON.Type) {
+		return errors.New(invalidResponseField)
+	}
+
+	switch event.Item.Type {
+	case outputItemReasoning:
+		return s.reasoningItem(event.Item)
+	case functionCall:
+		return s.functionCallItem(event.Item)
+	}
+	return nil
+}
+
+// reasoningItem 去掉推理项的响应编号，并保存重放载荷直到下一次工具调用。
+func (s *responseStream) reasoningItem(item responses.ResponseOutputItemUnion) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(item.RawJSON()), &fields); err != nil {
+		return fmt.Errorf("decode Responses reasoning item: %w", err)
+	}
+	delete(fields, "id")
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("encode Responses reasoning replay: %w", err)
+	}
+
+	s.reasoning = append(s.reasoning, raw)
+	return nil
+}
+
+// functionCallItem 校验工具调用，附带先前的推理项并交付回调。
+func (s *responseStream) functionCallItem(output responses.ResponseOutputItemUnion) error {
+	// 1. 校验完整工具调用及其参数对象。
+	item := output.AsFunctionCall()
+	if !transport.SDKFieldsValid[string](item.JSON.CallID, item.JSON.Name, item.JSON.Arguments) {
+		return errors.New(invalidResponseField)
+	}
+	call := &provider.ToolCall{ID: item.CallID, Name: item.Name, Arguments: json.RawMessage(item.Arguments)}
+	if call.ID == "" || call.Name == "" || !transport.IsJSONObject(call.Arguments) {
+		return errors.New("invalid tool call in Responses stream")
+	}
+
+	// 2. 推理项仅跟随下一次工具调用，成功交付后记录工具状态。
+	if len(s.reasoning) > 0 {
+		var err error
+		call.Replay, err = json.Marshal(s.reasoning)
+		if err != nil {
+			return fmt.Errorf("encode Responses tool replay: %w", err)
+		}
+		call.ReplayProtocol = provider.OpenAIResponses
+		s.reasoning = nil
+	}
+	if err := s.emit(provider.Event{ToolCall: call}); err != nil {
+		return err
+	}
+	s.hasToolCall = true
+	return nil
+}
+
+// responseCompleted 收集已完成响应的结束原因和最终用量。
+func (s *responseStream) responseCompleted(event responses.ResponseStreamEventUnion) error {
+	return s.terminalResponse(event, false)
+}
+
+// responseIncomplete 收集未完成响应的结束原因和最终用量。
+func (s *responseStream) responseIncomplete(event responses.ResponseStreamEventUnion) error {
+	return s.terminalResponse(event, true)
+}
+
+// terminalResponse 校验终止事件，并记录结束原因、用量和终止状态。
+func (s *responseStream) terminalResponse(event responses.ResponseStreamEventUnion, incomplete bool) error {
+	if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Usage) {
+		return errors.New(invalidResponseField)
+	}
+
+	s.result.StopReason = provider.StopEnd
+	if s.hasToolCall {
+		s.result.StopReason = provider.StopToolUse
+	}
+	if incomplete {
+		if err := s.incompleteReason(event); err != nil {
+			return err
+		}
+	}
+	if usage := event.Response.Usage; event.Response.JSON.Usage.Valid() {
+		if !transport.SDKFieldsValid[int64](usage.JSON.InputTokens, usage.JSON.OutputTokens) {
+			return errors.New(invalidResponseField)
+		}
+		s.result.Usage = &provider.Usage{InputTokens: int(usage.InputTokens), OutputTokens: int(usage.OutputTokens)}
+	}
+	s.stopped = true
+	return nil
+}
+
+// incompleteReason 校验并映射未完成原因，保留上游未知值。
+func (s *responseStream) incompleteReason(event responses.ResponseStreamEventUnion) error {
+	if !transport.SDKFieldsValid[struct{}](event.Response.JSON.IncompleteDetails) || !transport.SDKFieldsValid[string](event.Response.IncompleteDetails.JSON.Reason) {
+		return errors.New(invalidResponseField)
+	}
+
+	s.result.StopReason = provider.StopReason(event.Response.IncompleteDetails.Reason)
+	if s.result.StopReason == incompleteReasonMaxOutputTokens {
+		s.result.StopReason = provider.StopMaxTokens
+	}
+	return nil
+}
+
+// responseFailed 返回响应失败事件的脱敏说明。
+func (s *responseStream) responseFailed(event responses.ResponseStreamEventUnion) error {
+	if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Error) || !transport.SDKFieldsValid[string](event.Response.Error.JSON.Message) {
+		return errors.New(invalidResponseField)
+	}
+
+	return fmt.Errorf("responses provider reported a failure%s", s.connection.ErrorMessage(event.Response.Error.Message))
+}
+
+// errorEvent 返回流级错误事件的脱敏说明。
+func (s *responseStream) errorEvent(event responses.ResponseStreamEventUnion) error {
+	if !transport.SDKFieldsValid[string](event.JSON.Message) {
+		return errors.New(invalidResponseField)
+	}
+
+	return fmt.Errorf("responses provider reported an error%s", s.connection.ErrorMessage(event.Message))
+}
+
+// finish 返回终止事件的结果，缺少终止事件时报告流提前结束。
+func (s *responseStream) finish() (provider.Result, error) {
+	if !s.stopped {
+		return provider.Result{}, errors.New("responses stream ended without a terminal event")
+	}
+
+	return s.result, nil
 }
 
 // Transcribe 向当前模型提交 WAV 音频并返回转写正文。
