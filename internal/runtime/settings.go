@@ -1,0 +1,82 @@
+package runtime
+
+import (
+	"errors"
+	"sort"
+	"strings"
+
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	agentpersonas "github.com/AlonaBot/alonabot-agent/internal/personas"
+	"gorm.io/gorm"
+)
+
+// RegisterCommands 登记压缩、重置与 Profile 命令，并设置相应用户或管理员权限。
+func (a *Engine) RegisterCommands(p *sdk.Plugin) {
+	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(permissionapi.User).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
+	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
+		c.StopPropagation()
+		return agentpersonas.SetProfile(c, "triggers", []string{"mention", "wake_word", "private"})
+	})
+	p.Command("agent", "off").Permission(permissionapi.Admin).Description("Disable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
+		c.StopPropagation()
+		return agentpersonas.SetProfile(c, "triggers", []string{})
+	})
+	p.Command("persona").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
+	p.Command("provider").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
+	p.Command("profile").Args("name").Optional("name").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
+	p.Command("new").Alias("reset").Permission(permissionapi.User).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
+		c.StopPropagation()
+		if err := a.Memory.ResetConversation(c); err != nil {
+			return err
+		}
+		return c.Reply(c.T("agent.reset"))
+	})
+}
+
+// selectPersona 列出可用人格或校验并更新当前 Profile 的人格引用。
+func (a *Engine) selectPersona(c *sdk.CommandContext, name string) error {
+	c.StopPropagation()
+	db, err := gormdb.Open(c)
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		var rows []agentpersonas.Persona
+		if err := db.WithContext(c).Find(&rows).Error; err != nil {
+			return err
+		}
+		names := make([]string, len(rows))
+		for i, row := range rows {
+			names[i] = row.Name
+		}
+		sort.Strings(names)
+		return c.Reply(c.T("agent.personas", "names", strings.Join(names, ", ")))
+	}
+	if _, err := a.Personas.ReadPersona(c, name); errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Reply(c.T("agent.unknown_persona", "name", name))
+	} else if err != nil {
+		return err
+	}
+	return agentpersonas.SetProfile(c, "default_persona", name)
+}
+
+// selectModel 列出聊天模型或更新当前 Profile 的有效聊天模型。
+func (a *Engine) selectModel(c *sdk.CommandContext, name string) error {
+	c.StopPropagation()
+	if name == "" {
+		var names []string
+		for _, model := range a.Configuration.Catalog {
+			if model.ModelType == agentconfig.ModelChat {
+				names = append(names, model.Name)
+			}
+		}
+		return c.Reply(c.T("agent.models", "names", strings.Join(names, ", ")))
+	}
+	if selected := a.Configuration.Model(name); selected == nil || selected.ModelType != agentconfig.ModelChat {
+		return c.Reply(c.T("agent.unknown_model", "name", name))
+	}
+	return agentpersonas.SetProfile(c, "chat_model", name)
+}

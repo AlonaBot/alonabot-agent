@@ -20,6 +20,7 @@ func TestContextCompression(t *testing.T) {
 	// 1. 小容量摘要模型逐批归纳；对话模型保持正常回复。
 	var mu sync.Mutex
 	var requests []map[string]any
+	var smallInputTokens int
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -27,14 +28,23 @@ func TestContextCompression(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		// 按实际消息和工具定义每两字节约一 token 回报用量，保持校准与输入规模一致。
+		input, err := json.Marshal(map[string]any{"messages": request["messages"], "tools": request["tools"]})
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		promptTokens := (len(input) + 1) / 2
+		content := "answer"
 		mu.Lock()
 		requests = append(requests, request)
-		mu.Unlock()
-		content := "answer"
 		if request["model"] == "small" {
 			content = "Earlier context: preserve marker-0 and continue the original task."
+			smallInputTokens += promptTokens
 		}
-		chunk, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": content}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 50, "completion_tokens": 5}})
+		mu.Unlock()
+		chunk, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": content}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": promptTokens, "completion_tokens": 5}})
 		if err != nil {
 			t.Error(err)
 			return
@@ -91,6 +101,7 @@ func TestContextCompression(t *testing.T) {
 			focused = focused || strings.Contains(string(body), "retain marker-0")
 		}
 	}
+	expectedSmallInputTokens := smallInputTokens
 	mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -139,14 +150,18 @@ func TestContextCompression(t *testing.T) {
 	}
 	var history struct {
 		Entries []struct {
-			Entry struct{ Role, Kind, Content string }
+			Entry struct {
+				Role     string
+				Category string `json:"kind,omitempty"`
+				Content  string
+			}
 		} `json:"entries"`
 	}
 	get(historyPath+"?key="+url.QueryEscape(directory.Conversations[0].Key), &history)
 	foundOriginal, checkpoints := false, 0
 	for _, entry := range history.Entries {
 		foundOriginal = foundOriginal || entry.Entry.Content == original
-		if entry.Entry.Kind == "context_compaction" {
+		if entry.Entry.Category == "context_compaction" {
 			checkpoints++
 		}
 	}
@@ -162,7 +177,7 @@ func TestContextCompression(t *testing.T) {
 	get("/plugins/alonabot-agent-official/models/usage", &usage)
 	usedSmall := false
 	for _, model := range usage.Models {
-		usedSmall = usedSmall || model.Model == "small" && model.InputTokens == smallCalls*50
+		usedSmall = usedSmall || model.Model == "small" && model.InputTokens == expectedSmallInputTokens
 	}
 	if !usedSmall {
 		t.Fatalf("compression usage missing: %+v", usage)

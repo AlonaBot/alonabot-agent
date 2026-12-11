@@ -1,0 +1,106 @@
+package provider
+
+import (
+	"encoding/json"
+)
+
+// Protocol 标识 Provider 的 HTTP API 协议。
+type Protocol string
+
+// 支持的 Provider 协议。
+const (
+	// OpenAI 选择 OpenAI 官方 Chat Completions 协议。
+	OpenAI Protocol = "openai"
+	// OpenAICompatible 选择兼容 Chat Completions 的请求参数。
+	OpenAICompatible Protocol = "openai-compatible"
+	// AnthropicMessages 选择 Anthropic Messages 协议。
+	AnthropicMessages Protocol = "anthropic-messages"
+	// OpenAIResponses 选择 OpenAI Responses 协议。
+	OpenAIResponses Protocol = "openai-responses"
+	// GeminiGenerateContent 选择 Gemini GenerateContent 协议。
+	GeminiGenerateContent Protocol = "gemini-generate-content"
+	// OllamaChat 选择 Ollama Chat 协议。
+	OllamaChat Protocol = "ollama-chat"
+)
+
+// Image 保留输入图片的原始内容及其归属信息。
+type Image struct {
+	MediaType string // image/jpeg、image/png、image/gif 或 image/webp
+	Data      []byte // 图片的原始字节，编码时转为 base64
+}
+
+// Message 保存统一角色、正文、图片和当前轮次工具活动。
+type Message struct {
+	Role        string // system、user 或 assistant
+	Content     string
+	ToolCalls   []ToolCall   // 只出现在 assistant 消息中
+	ToolResults []ToolResult // 只出现在 user 消息中
+	Images      []Image      // 只出现在 user 消息中
+}
+
+// Tool 声明当前模型可调用的名称、说明和完整参数 Schema。
+type Tool struct {
+	Name        string // 同一 Request 中唯一
+	Description string
+	InputSchema json.RawMessage // JSON Schema，必须是 JSON 对象
+}
+
+// Request 携带一次流式模型请求的消息、工具声明和明确输出上限。
+type Request struct {
+	Model     string // 本次请求使用的远端模型 ID。
+	Messages  []Message
+	Tools     []Tool
+	MaxTokens int // 必须大于 0；由调用方显式给出，不猜缺省值
+}
+
+// ToolCall 保存一次模型工具调用的编号、名称、完整参数和当前协议重放载荷。
+type ToolCall struct {
+	ID             string
+	Name           string
+	Arguments      json.RawMessage // 完整的 JSON 对象。
+	Replay         json.RawMessage // 由流解析写入，同协议原样回传；调用方保留整个 ToolCall，不解析。
+	ReplayProtocol Protocol        `json:"-"` // Replay 的来源协议。
+}
+
+// ToolResult 关联一次工具调用与其完整结果正文。
+type ToolResult struct {
+	ToolCallID string
+	Content    string
+}
+
+// Event 按流顺序交付正文增量或已经组装完整的工具调用。
+type Event struct {
+	Text     string
+	ToolCall *ToolCall
+}
+
+// StopReason 标识一次请求结束、等待工具或输出达到上限的原因。
+type StopReason string
+
+// 统一的停止原因。
+const (
+	// StopEnd 标记模型自然结束或命中停止序列。
+	StopEnd StopReason = "end" // 自然结束或命中停止序列
+	// StopToolUse 标记模型需要工具结果以继续本轮。
+	StopToolUse StopReason = "tool_use" // 等待工具结果
+	// StopMaxTokens 标记模型输出已达到明确上限。
+	StopMaxTokens StopReason = "max_tokens" // 达到 Request.MaxTokens，输出被截断
+)
+
+// Usage 保留上游声明的输入和输出 token，零值仍有实际含义。
+type Usage struct {
+	InputTokens  int // 计数沿用协议定义，可能包含缓存 token
+	OutputTokens int
+}
+
+// Result 汇总请求结束原因及可选用量，失败时可同时携带部分结果。
+type Result struct {
+	StopReason StopReason // Provider 未给出时为空
+	Usage      *Usage     // Provider 未返回用量时为 nil
+}
+
+// RankedText 关联重排结果的输入序号与上游相关性分数。
+type RankedText struct {
+	Index int
+	Score float64
+}

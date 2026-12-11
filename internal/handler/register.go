@@ -1,0 +1,95 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
+	"github.com/AlonaBot/alonabot-agent/internal/compression"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/hooks"
+	"github.com/AlonaBot/alonabot-agent/internal/mcp"
+	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/pages"
+	"github.com/AlonaBot/alonabot-agent/internal/personas"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime"
+	"github.com/AlonaBot/alonabot-agent/internal/skills"
+	"github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools"
+	"gorm.io/gorm"
+)
+
+// Register 装配领域状态、持久化迁移和所有 SDK 生命周期及业务入口。
+func Register(p *sdk.Plugin) {
+	// 1. 建立领域状态和单向依赖；MCP 目录变化由工具目录拥有者上报。
+	configuration := &config.Configuration{}
+	store := &memory.Store{}
+	directory := &skills.Directory{}
+	personaStore := &personas.Store{}
+	connections := &mcp.Connections{}
+	operations := &tools.Reporter{MCP: connections}
+	connections.Changed = operations.Changed
+	operations.Sanitize = func(text string) string {
+		text = configuration.Sanitize(text)
+		for _, peer := range connections.Snapshot() {
+			text = peer.Config.Sanitize(text)
+		}
+		return text
+	}
+	coordinator := &compression.Coordinator{Configuration: configuration, Memory: store}
+	dispatcher := &hooks.Dispatcher{Configuration: configuration}
+	engine := &runtime.Engine{Configuration: configuration, Memory: store, Skills: directory, Personas: personaStore, Hooks: dispatcher, Compression: coordinator, Operations: operations}
+	router := &pages.Router{Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
+
+	// 2. 保留已发布迁移编号与数据库表名。
+	gormdb.Migrations(p, []gormdb.Migration{
+		{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &config.ModelUsage{}, &personas.Persona{}, &memory.Record{})
+		}},
+		{ID: 2, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.MemoryRecord{})
+		}},
+		{ID: 3, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&mcp.ManagedMCPServer{})
+		}},
+	})
+	p.OnStart(func(ctx context.Context) error {
+		parsed, err := config.ReadConfiguration(p.Config())
+		if err != nil {
+			return err
+		}
+		*configuration = parsed
+		coordinator.Reset()
+		personaStore.SetBasePersona(p.Config().String("default_persona"))
+		if name := personaStore.GetBasePersona(); name != "" {
+			if _, err := personaStore.ReadPersona(ctx, name); err != nil {
+				return fmt.Errorf("default_persona: %w", err)
+			}
+		}
+		directory.Start(configuration.SkillsDir)
+		connections.Reset(configuration.MCPServers)
+		operations.Reset()
+		return nil
+	})
+	p.OnActivated(operations.PublishOperations)
+	p.OnStop(connections.CloseMCP)
+
+	// 3. 登记交互与后台入口，全部复用相同领域对象。
+	engine.RegisterCommands(p)
+	engine.RegisterConversation(p)
+	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(configuration.DiscoverModels))
+	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(configuration.TestModel))
+	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(configuration.ModelsUsage))
+	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
+	memory.RegisterMemory(p)
+	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Generate)
+	p.RPCStream(llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.GenerateStream)
+	p.RPC(llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Embed)
+	p.ConfigOptions(config.ModelsServiceName, configuration.Models)
+	p.ConfigOptions("personas", personaStore.PersonaOptions)
+	router.RegisterPages(p)
+}

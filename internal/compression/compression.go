@@ -1,0 +1,428 @@
+package compression
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"slices"
+	"sync"
+
+	"github.com/AlonaBot/AlonaBot/sdk/config"
+	"github.com/AlonaBot/AlonaBot/sdk/conversation"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"gorm.io/gorm"
+)
+
+const (
+	compressionEntry = "context_compaction"
+
+	estimatedTokenBytes    = 2
+	estimatedMessageTokens = 12
+	estimatedImageTokens   = 4096
+	summaryBudgetParts     = 4
+)
+
+// ErrCompression 标识上下文预算或摘要过程失败。
+var ErrCompression = errors.New("context compression failed")
+
+// Context 保存一轮的原始历史与可压缩视图；成功 Prepare 后整体替换，失败保留上一份视图。
+type Context struct {
+	agent          *Coordinator
+	ctx            context.Context
+	db             *gorm.DB
+	session        string
+	generation     uint64 // 读取历史时的 reset 代次；发布检查点前与当前代次比对
+	Policy         agentconfig.CompressionPolicy
+	History        []agentmemory.Entry          // 按序号排列的普通历史，不含记忆快照和压缩检查点；压缩不修改它
+	Snapshot       *agentmemory.Entry           // 历史首条冻结的记忆快照；由调用方作为 memory 段放入 system 区，不随历史发送。nil 表示没有快照。
+	images         map[uint64]agentmemory.Image // 按图片编号索引的已保存图片；缺失的图片以占位文本重放，nil 表示全部缺失
+	covered        uint64                       // 已被检查点覆盖的最后一条历史序号（含）；0 表示没有覆盖
+	Summary        string                       // 覆盖范围内历史的滚动摘要；truncate 模式或尚未摘要时为空
+	Working        []provider.Message           // 本轮工具循环中仍原样发送的消息，assistant 调用与 user 结果成对出现
+	WorkingCount   int                          // 调用方 request.Messages 中已并入 working 的条数；prepare 只追加其后的新消息
+	WorkingSummary string                       // 已移出 working 的工具活动摘要；truncate 模式下为空
+	warnedCapacity map[string]bool              // 已警告缺少 context_window 的模型名，每轮每个模型只警告一次
+	LastRequest    provider.Request             // 最近一次 prepare 实际发送的请求；成功响应后据此校准估算
+}
+
+// NewCompressionContext 按有效压缩策略区分历史、冻结记忆与检查点，拒绝序号无效的检查点。
+func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Values, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
+	policy, err := a.Configuration.Compression(values)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCompression, err)
+	}
+	state := &Context{agent: a, ctx: ctx, db: db, session: session, generation: generation, Policy: policy, images: images, warnedCapacity: make(map[string]bool)}
+	for _, entry := range entries {
+		switch entry.Category {
+		case agentmemory.MemorySnapshot:
+			if values.Bool("memory_enabled") {
+				state.Snapshot = new(entry)
+			}
+		case compressionEntry:
+			if entry.Compression == nil || entry.Compression.ThroughSequence >= entry.Seq {
+				return nil, fmt.Errorf("%w: invalid compression checkpoint at sequence %d", ErrCompression, entry.Seq)
+			}
+			if entry.Compression.Mode == policy.Mode && entry.Compression.ThroughSequence >= state.covered {
+				state.covered, state.Summary = entry.Compression.ThroughSequence, entry.Content
+			}
+		default:
+			state.History = append(state.History, entry)
+		}
+	}
+	return state, nil
+}
+
+// estimateRequest 累计消息、图片与工具定义的基础 token 估算，模型校准由 Estimate 统一应用。
+func estimateRequest(request provider.Request) int {
+	total := 0
+	for _, entry := range request.Messages {
+		total += estimateMessage(entry)
+	}
+
+	for _, tool := range request.Tools {
+		total += estimatedMessageTokens + estimateText(tool.Name) + estimateText(tool.Description) + estimateText(string(tool.InputSchema))
+	}
+	return total
+}
+
+// estimateText 按固定字节比例向上取整估算文本 token。
+func estimateText(text string) int {
+	return (len(text) + estimatedTokenBytes - 1) / estimatedTokenBytes
+}
+
+// estimateMessage 累计单条消息正文、图片、工具调用及结果的基础开销。
+func estimateMessage(entry provider.Message) int {
+	total := estimatedMessageTokens + estimateText(entry.Content) + len(entry.Images)*estimatedImageTokens
+	for _, call := range entry.ToolCalls {
+		total += estimatedMessageTokens + estimateText(call.ID) + estimateText(call.Name) + estimateText(string(call.Arguments)) + estimateText(string(call.Replay))
+	}
+	for _, result := range entry.ToolResults {
+		total += estimatedMessageTokens + estimateText(result.ToolCallID) + estimateText(result.Content)
+	}
+	return total
+}
+
+// Estimate 应用当前模型的 EMA 系数估算输入 token，未校准模型使用系数 1。
+func (a *Coordinator) Estimate(model *agentconfig.Model, request provider.Request) int {
+	multiplier := 1.0
+	if stored, ok := a.tokenEstimates.Load(model.Name); ok {
+		multiplier = stored.(float64)
+	}
+	return int(math.Ceil(float64(estimateRequest(request)) * multiplier))
+}
+
+// Calibrate 将一次实际输入用量并入有界 EMA，后续正常样本可降低异常高估。
+func (a *Coordinator) Calibrate(model *agentconfig.Model, request provider.Request, usage *provider.Usage) {
+	if usage == nil || usage.InputTokens <= 0 {
+		return
+	}
+	estimate := estimateRequest(request)
+	if estimate == 0 {
+		return
+	}
+	ratio := max(minimumCalibration, min(maximumCalibration, float64(usage.InputTokens)/float64(estimate)))
+	// CAS 使并发轮次的每个观测都进入移动平均。
+	for {
+		previous, _ := a.tokenEstimates.LoadOrStore(model.Name, float64(1))
+		multiplier := previous.(float64)*(1-calibrationWeight) + ratio*calibrationWeight
+		if a.tokenEstimates.CompareAndSwap(model.Name, previous, multiplier) {
+			return
+		}
+	}
+}
+
+const (
+	minimumCalibration = 0.5
+	maximumCalibration = 4.0
+	calibrationWeight  = 0.2
+)
+
+// percentOf 计算整数百分比，先拆分商和余数以保持计算范围。
+func percentOf(value, percent int) int {
+	return value/agentconfig.PercentWhole*percent + value%agentconfig.PercentWhole*percent/agentconfig.PercentWhole
+}
+
+// CloneMessages 复制消息及可被摘要改写的工具结果切片，其余载荷沿用只读引用。
+func CloneMessages(messages []provider.Message) []provider.Message {
+	cloned := slices.Clone(messages)
+	for i := range cloned {
+		cloned[i].ToolResults = slices.Clone(cloned[i].ToolResults)
+	}
+	return cloned
+}
+
+// visibleHistory 选择检查点之后的完整历史轮次，缺少容量时沿用条数上限。
+func (s *Context) visibleHistory(legacy bool) []agentmemory.Entry {
+	history := s.History
+	if !legacy {
+		start := 0
+		for start < len(history) && history[start].Seq <= s.covered {
+			start++
+		}
+		history = history[start:]
+	}
+
+	if legacy || s.Policy.Mode == agentconfig.CompressionTruncate {
+		count := s.agent.Configuration.HistoryEntries
+		if len(history) > count {
+			start := len(history) - count
+			if !legacy {
+				for start < len(history) && history[start].Role != provider.RoleUser {
+					start++
+				}
+			}
+			history = history[start:]
+		}
+	}
+
+	return history
+}
+
+// Build 按固定前缀、摘要、历史、本轮输入和工具活动顺序组装 Provider 消息。
+func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
+	messages := slices.Clone(prefix)
+	if !legacy && s.Summary != "" {
+		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier conversation summary]\n" + s.Summary})
+	}
+	for _, entry := range s.visibleHistory(legacy) {
+		messages = append(messages, agentmemory.ReplayImages(entry, s.images, model.ImageInput))
+	}
+	messages = append(messages, suffix...)
+	if s.WorkingSummary != "" {
+		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier tool activity]\n" + s.WorkingSummary})
+	}
+	request.Messages = append(messages, s.Working...)
+
+	return request
+}
+
+// Prepare 在副本上裁剪或摘要上下文，成功后整体发布模型视图及必要检查点。
+func (s *Context) Prepare(model *agentconfig.Model, prefix, suffix []provider.Message, request provider.Request, force bool) (provider.Request, error) {
+	// 1. 在候选副本上并入本轮新的工具循环消息，失败时 s 不变。模型未配置 context_window 时按条数截取历史（force 报错）；
+	// 估算未达阈值且非 force 时直接返回，都不压缩。
+	candidate := *s
+	candidate.Working = append(CloneMessages(s.Working), CloneMessages(request.Messages[s.WorkingCount:])...)
+	candidate.WorkingCount = len(request.Messages)
+	if model.ContextWindow == 0 {
+		if force {
+			return provider.Request{}, fmt.Errorf("%w: configure context_window for model %s", ErrCompression, model.Name)
+		}
+		if !s.warnedCapacity[model.Name] {
+			slog.Warn(fmt.Sprintf("Agent model %s has no context window configured; conversation history uses the entry limit", model.Name), "model", model.Name)
+			s.warnedCapacity[model.Name] = true
+		}
+		candidate.Working, candidate.WorkingSummary = CloneMessages(request.Messages), ""
+		current := candidate.Build(model, prefix, suffix, request, true)
+		candidate.LastRequest = current
+		*s = candidate
+		return current, nil
+	}
+
+	budget := model.ContextWindow - request.MaxTokens
+	current := candidate.Build(model, prefix, suffix, request, false)
+	before := s.agent.Estimate(model, current)
+
+	if !force && before < percentOf(budget, s.Policy.Threshold) {
+		candidate.LastRequest = current
+		*s = candidate
+		return current, nil
+	}
+
+	// 2. system 区、工具定义和本轮输入原样保留，只压缩历史和已完成的工具活动；固定部分已占满输入预算时报错。
+	fixed := request
+	fixed.Messages = append(slices.Clone(prefix), suffix...)
+	fixedTokens := s.agent.Estimate(model, fixed)
+	if fixedTokens >= budget {
+		return provider.Request{}, fmt.Errorf("%w: model %s input budget %d is exhausted by system instructions, tools and current input (estimated %d tokens)", ErrCompression, model.Name, budget, fixedTokens)
+	}
+
+	// 3. 目标为预算的一半，固定部分已超过一半时取固定部分与预算的中点；循环调用 reduce 直到估算不超过目标。
+	target := percentOf(budget, agentconfig.CompressionTargetPercent)
+	if fixedTokens >= target {
+		target = fixedTokens + (budget-fixedTokens)/2
+	}
+	compressed := false
+	for force || s.agent.Estimate(model, current) > target {
+		previous := estimateRequest(current)
+		estimated := s.agent.Estimate(model, current)
+		changed, err := candidate.reduce(model, target, estimated-target, force)
+		if err != nil {
+			return provider.Request{}, fmt.Errorf("%w: %w", ErrCompression, err)
+		}
+		force = false
+		if !changed {
+			if estimated > budget {
+				return provider.Request{}, fmt.Errorf("%w: model %s context still exceeds input budget %d after processing (estimated %d tokens)", ErrCompression, model.Name, budget, estimated)
+			}
+			break
+		}
+		current = candidate.Build(model, prefix, suffix, request, false)
+		if estimateRequest(current) >= previous {
+			return provider.Request{}, fmt.Errorf("%w: model %s summary did not reduce context size", ErrCompression, model.Name)
+		}
+		compressed = true
+	}
+
+	// 4. 覆盖范围或摘要有变化时追加检查点条目（不改动已有条目的位置），再替换 s 并记录压缩结果。
+	if candidate.covered != s.covered || candidate.Summary != s.Summary {
+		if err := candidate.publish(); err != nil {
+			return provider.Request{}, fmt.Errorf("%w: %w", ErrCompression, err)
+		}
+	}
+	candidate.LastRequest = current
+	*s = candidate
+	if compressed {
+		slog.Info(fmt.Sprintf("Agent compressed conversation using %s: estimated input changed from %d to %d tokens", s.Policy.Mode, before, s.agent.Estimate(model, current)),
+			"mode", s.Policy.Mode, "model", model.Name, "input_tokens_before", before, "input_tokens_after", s.agent.Estimate(model, current))
+	}
+	return current, nil
+}
+
+// historyTurnEnd 定位下一条用户消息，保持压缩按完整历史轮次进行。
+func historyTurnEnd(history []agentmemory.Entry, start int) int {
+	end := start + 1
+	for end < len(history) && history[end].Role != provider.RoleUser {
+		end++
+	}
+	return end
+}
+
+// summaryModel 优先使用配置的摘要模型，未指定时沿用当前实际模型。
+func (s *Context) summaryModel(model *agentconfig.Model) *agentconfig.Model {
+	if s.Policy.Model != nil {
+		return s.Policy.Model
+	}
+	return model
+}
+
+// reduce 逐步压缩最早历史轮次、工具活动及过长结果，保留当前输入与工具定义。
+func (s *Context) reduce(model *agentconfig.Model, target, needed int, force bool) (bool, error) {
+	// 1. 从最早的完整轮次起移除历史；summary 模式先把移除部分并入历史摘要。
+	history := s.visibleHistory(false)
+	if len(history) > 0 {
+		end, removed := 0, 0
+		for end < len(history) && (removed < max(1, needed)+target/summaryBudgetParts || end == 0) {
+			next := historyTurnEnd(history, end)
+			if force && needed <= 0 && next == len(history) {
+				break // /compact 且估算本未超出 target 时，不移除最后一个完整轮次。
+			}
+			for _, entry := range history[end:next] {
+				removed += estimateMessage(agentmemory.ReplayImages(entry, s.images, model.ImageInput))
+			}
+			end = next
+		}
+		if end == 0 {
+			return false, nil
+		}
+
+		if s.Policy.Mode == agentconfig.CompressionSummary {
+			messages := make([]provider.Message, 0, end)
+			for _, entry := range history[:end] {
+				message := agentmemory.ReplayImages(entry, s.images, s.summaryModel(model).ImageInput)
+				if entry.Speaker != "" {
+					message.Content = "[Speaker: " + entry.Speaker + "]\n" + message.Content
+				}
+				messages = append(messages, message)
+			}
+			summary, err := s.summarize(s.summaryModel(model), s.Summary, messages, target/summaryBudgetParts)
+			if err != nil {
+				return false, err
+			}
+			s.Summary = summary
+		}
+		s.covered = history[end-1].Seq
+		return true, nil
+	}
+
+	// 2. 历史用尽后处理工具活动。工具循环一次追加 assistant 调用和 user 结果，按整组处理，保留最新一组。
+	if len(s.Working) > 2 {
+		if s.Policy.Mode == agentconfig.CompressionSummary {
+			summary, err := s.summarize(s.summaryModel(model), s.WorkingSummary, s.Working[:2], target/summaryBudgetParts)
+			if err != nil {
+				return false, err
+			}
+			s.WorkingSummary = summary
+		}
+		s.Working = s.Working[2:]
+		return true, nil
+	}
+
+	// 3. 只剩最新一组工具活动时（仅 summary 模式）：优先摘要第一条超过 target/summaryBudgetParts 的工具结果；
+	// 没有这样的结果时才重新压缩历史摘要。每次调用只处理其中一处。
+	if s.Policy.Mode == agentconfig.CompressionSummary {
+		for i := range s.Working {
+			for j, result := range s.Working[i].ToolResults {
+				if estimateText(result.Content) <= max(1, target/summaryBudgetParts) {
+					continue
+				}
+				summary, err := s.summarize(s.summaryModel(model), "", []provider.Message{{Role: provider.RoleUser, ToolResults: []provider.ToolResult{result}}}, target/summaryBudgetParts)
+				if err != nil {
+					return false, err
+				}
+				s.Working[i].ToolResults[j].Content = "[Tool result summary]\n" + summary
+				return true, nil
+			}
+		}
+		if s.Summary != "" {
+			summary, err := s.summarize(s.summaryModel(model), s.Summary, nil, target/summaryBudgetParts)
+			if err != nil {
+				return false, err
+			}
+			s.Summary = summary
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// publish 持会话锁核对 reset 代次后追加检查点，已有更新检查点时保留较新的覆盖范围。
+func (s *Context) publish() error {
+	lock := s.agent.Memory.SessionLock(s.session)
+	lock.Lock()
+	defer lock.Unlock()
+	settings, err := s.agent.Memory.Settings(s.ctx, s.session, s.db)
+	if err != nil {
+		return err
+	}
+
+	if settings.ResetGeneration != s.generation {
+		return errors.New("conversation was reset during compression")
+	}
+
+	entries, err := agentmemory.ReadConversation(s.ctx, s.session)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 || entries[len(entries)-1].Seq < s.covered {
+		return errors.New("conversation history was cleared during compression")
+	}
+	for _, entry := range entries {
+		if entry.Category == compressionEntry && entry.Compression != nil && entry.Compression.Mode == s.Policy.Mode && entry.Compression.ThroughSequence > s.covered {
+			return nil // 更晚的轮次已发布覆盖范围更大的检查点。
+		}
+	}
+
+	entry, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Category: compressionEntry, Content: s.Summary, Compression: &agentmemory.Checkpoint{Mode: s.Policy.Mode, ThroughSequence: s.covered}})
+	if err != nil {
+		return fmt.Errorf("encode compression checkpoint: %w", err)
+	}
+	if _, err := conversation.Append(s.ctx, s.session, entry); err != nil {
+		return fmt.Errorf("append compression checkpoint: %w", err)
+	}
+	return nil
+}
+
+// Coordinator 拥有每个模型的 EMA 校准状态，借用配置和会话存储完成预算管理。
+type Coordinator struct {
+	Configuration  *agentconfig.Configuration
+	Memory         *agentmemory.Store
+	tokenEstimates sync.Map
+}
+
+// Reset 清空启动代次的运行快照，调用方在组件启动阶段执行。
+func (a *Coordinator) Reset() { a.tokenEstimates.Clear() }

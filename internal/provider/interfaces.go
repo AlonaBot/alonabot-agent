@@ -1,0 +1,40 @@
+package provider
+
+import "context"
+
+// Connection 保存策略使用的连接地址与认证凭据。
+type Connection struct {
+	BaseURL string
+	APIKey  string
+}
+
+// Provider 流式调用指定模型并发现当前连接可用的模型。
+type Provider interface {
+	Stream(ctx context.Context, request Request, emit func(Event) error) (Result, error)
+	ListModels(ctx context.Context) (ids []string, notice string, err error)
+}
+
+// Transcriber 将 WAV 音频提交给指定模型进行转写。
+type Transcriber interface {
+	Transcribe(ctx context.Context, model string, audio []byte) (string, error)
+}
+
+// Synthesizer 用指定模型合成语音并返回音频及媒体类型。
+type Synthesizer interface {
+	Synthesize(ctx context.Context, model, text string) ([]byte, string, error)
+}
+
+// Embedder 返回与输入同序的向量及可选用量。
+type Embedder interface {
+	Embed(ctx context.Context, model string, texts []string) ([][]float32, *Usage, error)
+}
+
+// Reranker 返回指定模型按相关性排序的输入序号与分数。
+type Reranker interface {
+	Rerank(ctx context.Context, model, query string, texts []string) ([]RankedText, error)
+}
+
+// Decider 返回指定模型对提示词给出的肯定答案概率。
+type Decider interface {
+	Decide(ctx context.Context, model, prompt string) (float64, error)
+}

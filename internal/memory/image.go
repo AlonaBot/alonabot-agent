@@ -1,0 +1,245 @@
+package memory
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strings"
+
+	"github.com/AlonaBot/AlonaBot/sdk"
+	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
+	mediaapi "github.com/AlonaBot/AlonaBot/sdk/media"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"gorm.io/gorm"
+)
+
+const (
+	imageBatchSize = 3
+	// ImagePlaceholder 标记未向当前模型提供原图的位置。
+	ImagePlaceholder = "[image]"
+)
+
+// Image 保留模型可用的图片内容及其归属信息，GIF 入站时统一转换为 PNG。
+type Image struct {
+	Session string `gorm:"primaryKey;autoIncrement:false"`
+	Number  uint64 `gorm:"primaryKey;autoIncrement:false"`
+	Seq     uint64 // 所属 Core user 条目的序号，避免本地写入失败后复用编号串图。
+	MIME    string
+	Bytes   []byte
+}
+
+// imageBoundary 计算既有分批保留规则的图片清理上界。
+func imageBoundary(count uint64) uint64 {
+	if count == 0 {
+		return 0
+	}
+	return (count - 1) / imageBatchSize * imageBatchSize
+}
+
+// PrependImages 在正文之前保留指定数量的图片占位行。
+func PrependImages(text string, count int) string {
+	return strings.Repeat(ImagePlaceholder+"\n", count) + text
+}
+
+// ReadImage 读取并识别入站图片，将 GIF 合成为单张 PNG；读取或转换失败时返回原因。
+func ReadImage(ctx context.Context, source message.MediaSource) (provider.Image, error) {
+	// 1. 核对入站媒体读取权限并完整读取内容。
+	incoming := source.Incoming
+	if incoming == nil {
+		return provider.Image{}, fmt.Errorf("image source has no incoming media")
+	}
+
+	if incoming.Readability != message.Readable {
+		return provider.Image{}, fmt.Errorf("image is not readable: %d", incoming.Readability)
+	}
+	reader, err := mediaapi.Open(ctx, source)
+	if err != nil {
+		return provider.Image{}, err
+	}
+	content, readErr := io.ReadAll(reader)
+	if err := errors.Join(readErr, reader.Close()); err != nil {
+		return provider.Image{}, err
+	}
+	if len(content) == 0 {
+		return provider.Image{}, fmt.Errorf("image is empty")
+	}
+
+	// 2. 规范化声明，优先采用可识别的字节头，修正缺失或误报的 MIME。
+	mediaType, _, parseError := mime.ParseMediaType(incoming.MIME)
+	if detected := http.DetectContentType(content); supportedImageMIME(detected) {
+		mediaType = detected
+	} else if incoming.MIME != "" && parseError != nil {
+		return provider.Image{}, fmt.Errorf("parse image MIME %q: %w", incoming.MIME, parseError)
+	}
+	if !supportedImageMIME(mediaType) {
+		return provider.Image{}, fmt.Errorf("unsupported image MIME: %q", incoming.MIME)
+	}
+
+	// 3. 每张 GIF 转换为一张 PNG，保持图片编号与附件路径的一一对应。
+	return normalizeImage(mediaType, content)
+}
+
+// normalizeImage 将 GIF 转换为 PNG，其余已支持的格式保留原始字节。
+func normalizeImage(mediaType string, content []byte) (provider.Image, error) {
+	if mediaType == provider.ImageGIF {
+		converted, err := gifPNG(content)
+		if err != nil {
+			return provider.Image{}, fmt.Errorf("convert gif image: %w", err)
+		}
+		return provider.Image{MediaType: provider.ImagePNG, Data: converted}, nil
+	}
+	return provider.Image{MediaType: mediaType, Data: content}, nil
+}
+
+// supportedImageMIME 接受当前 Provider 支持的 JPEG、PNG、GIF 和 WebP 媒体类别。
+func supportedImageMIME(mime string) bool {
+	switch mime {
+	case provider.ImageJPEG, provider.ImagePNG, provider.ImageGIF, provider.ImageWebP:
+		return true
+	default:
+		return false
+	}
+}
+
+// StoredImages 按会话图片编号读取保留批次，保持图片与历史序号的归属。
+func StoredImages(ctx context.Context, db *gorm.DB, session string, count uint64) (map[uint64]Image, error) {
+	images := make(map[uint64]Image)
+	if count == 0 {
+		return images, nil
+	}
+
+	var rows []Image
+	if err := db.WithContext(ctx).Where("session = ? AND number > ?", session, imageBoundary(count)).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		images[row.Number] = row
+	}
+	return images, nil
+}
+
+// ReplayImages 构造历史模型消息并附上安全工具摘要，按能力恢复有效原图或占位。
+func ReplayImages(entry Entry, images map[uint64]Image, enabled bool) provider.Message {
+	result := provider.Message{Role: entry.Role, Content: entry.Content + ToolCallSummary(entry.ToolCalls)}
+	attached := make([]bool, len(entry.Images))
+
+	for index, number := range entry.Images {
+		image, ok := images[number]
+		if enabled && ok && image.Seq == entry.Seq {
+			// 旧版历史可能保存原始 GIF；回放转换失败时沿用图片不可用语义并记录原因。
+			mediaType, _, err := mime.ParseMediaType(image.MIME)
+			var attachment provider.Image
+			if err == nil {
+				attachment, err = normalizeImage(mediaType, image.Bytes)
+			}
+			if err == nil {
+				result.Images = append(result.Images, attachment)
+				attached[index] = true
+				continue
+			}
+			slog.Warn("Agent could not prepare a historical image", "session", image.Session, "number", number, "error", err)
+		}
+		result.Content = PrependImages(result.Content, 1)
+	}
+
+	result.Content = ImageLegend(result.Content, entry.ImagePaths, attached)
+	return result
+}
+
+// AppendImages 核对会话代次后追加正文与工具历史，再事务保存图片；本地写入失败保留 Core 已发事实。
+func (a *Store) AppendImages(c *sdk.ContinuationContext, db *gorm.DB, session string, generation uint64, user Entry, assistants []Entry, images []provider.Image) (bool, error) {
+	// 回复已发给用户，请求取消后历史仍须写入：去掉取消信号，保留 c 携带的插件 Session 身份供会话追加使用。
+	ctx := context.WithoutCancel(c)
+	var appended bool
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 1. 以最终设置核对 reset 代次，并从最新计数分配连续编号。
+		settings, err := a.Settings(ctx, session, tx)
+		if err != nil {
+			return err
+		}
+		if settings.ResetGeneration != generation {
+			return ErrConversationReset
+		}
+		for range images {
+			settings.ImageCount++
+			user.Images = append(user.Images, settings.ImageCount)
+		}
+
+		encoded, err := json.Marshal(user)
+		if err != nil {
+			return fmt.Errorf("encode user conversation entry: %w", err)
+		}
+
+		// 2. 先取得 Core 序号；后续本地失败保留已追加的文字历史。
+		entries := []json.RawMessage{encoded}
+		for _, assistant := range assistants {
+			entry, err := json.Marshal(assistant)
+			if err != nil {
+				return fmt.Errorf("encode assistant conversation entry: %w", err)
+			}
+			entries = append(entries, entry)
+		}
+		last, err := conversationapi.Append(ctx, session, entries...)
+		if err != nil {
+			return err
+		}
+		appended = true
+
+		// 3. 写入本轮图片、保存 ImageCount，并删除编号不超过 imageBoundary(ImageCount) 的旧图片；
+		// 三者在同一事务中，任一失败整体回滚。本轮没有图片时不写入。
+		for i, image := range images {
+			// user 先于所有 assistants 追加，从最后条目的序号回推图片所属条目。
+			row := Image{Session: session, Number: user.Images[i], Seq: last - uint64(len(assistants)), MIME: image.MediaType, Bytes: image.Data}
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+		}
+		if len(images) == 0 {
+			return nil
+		}
+		if err := tx.Save(&settings).Error; err != nil {
+			return err
+		}
+		return tx.Where("session = ? AND number <= ?", session, imageBoundary(settings.ImageCount)).Delete(&Image{}).Error
+	})
+	if err != nil && appended {
+		slog.Warn("image persistence failed after conversation append", "session", session, "error", err)
+	}
+
+	if appended {
+		// 管理员可能在生成期间清空正文和目录；仍持有会话锁时恢复目录。
+		if directoryError := db.WithContext(ctx).Save(&Record{Key: session}).Error; directoryError != nil {
+			err = errors.Join(err, fmt.Errorf("register conversation: %w", directoryError))
+		}
+	}
+	return appended, err
+}
+
+// TableName 保留已发布的数据库表名，使包和类型重命名继续读取原有记录。
+func (Image) TableName() string { return "conversation_images" }
+
+// ImageLegend 把本次请求的图片顺序映射到原输入节点路径，失效图片仍保留来源。
+func ImageLegend(text string, paths []string, attached []bool) string {
+	if len(paths) == 0 {
+		return text
+	}
+	var out strings.Builder
+	out.WriteString(text)
+	out.WriteString("\n[attachments]\n")
+	number := 0
+	for index, path := range paths {
+		if attached[index] {
+			number++
+			fmt.Fprintf(&out, "image %d: %s\n", number, path)
+		} else {
+			fmt.Fprintf(&out, "image unavailable: %s\n", path)
+		}
+	}
+	return out.String()
+}
