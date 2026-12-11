@@ -79,7 +79,7 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 			if trimmed == "" {
 				continue
 			}
-			operations = append(operations, memoryOperation{Target: input.Target, Op: "add", Text: trimmed})
+			operations = append(operations, memoryOperation{Target: input.Target, Op: memoryAdd, Text: trimmed})
 		}
 		if len(operations) == 0 {
 			return nil, 0, errcode.InvalidArgument.New("at least one non-empty entry is required")

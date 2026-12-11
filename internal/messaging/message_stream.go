@@ -99,7 +99,7 @@ func (r *Round) recordBody(text string, results []*message.SendResult, err error
 // TextLimit 返回目标会话声明的文本限额。
 func (r *Round) TextLimit() *message.TextLimit {
 	for _, format := range r.description.Formats {
-		if format.Name == "text" {
+		if format.Name == string(message.StandardText) {
 			return format.TextLimit
 		}
 	}

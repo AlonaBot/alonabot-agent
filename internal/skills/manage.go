@@ -25,6 +25,23 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 )
 
+// 技能目录名与归档路径校验使用的路径语义和元数据名称。
+const (
+	currentPathSegment    = "."
+	parentPathSegment     = ".."
+	archiveSeparator      = "/"
+	invalidSkillDirChars  = archiveSeparator + "\\\x00"
+	macArchiveMetadataDir = "__MACOSX"
+	finderMetadataFile    = ".DS_Store"
+)
+
+// 技能上传支持的压缩包扩展名。
+const (
+	zipArchiveSuffix     = ".zip"
+	tarGzipArchiveSuffix = ".tar.gz"
+	tgzArchiveSuffix     = ".tgz"
+)
+
 const (
 	skillArchiveMaxBytes      = 10 << 20 // 压缩包原文上限 10 MiB。
 	skillArchiveMaxTotalBytes = 20 << 20 // 解压后总字节上限 20 MiB。
@@ -75,10 +92,10 @@ func ReadAllSkills(externalDir, managedDir string) ([]Skill, []Problem) {
 
 // validSkillDirName 拒绝空名、相对父目录及路径分隔符，保证文件操作留在选定技能根下。
 func validSkillDirName(dirName string) bool {
-	if dirName == "" || dirName == "." || dirName == ".." {
+	if dirName == "" || dirName == currentPathSegment || dirName == parentPathSegment {
 		return false
 	}
-	return !strings.ContainsAny(dirName, "/\\\x00")
+	return !strings.ContainsAny(dirName, invalidSkillDirChars)
 }
 
 // validSkillName 检查技能名是否符合规定长度及小写字母、数字、下划线和连字符规则。
@@ -278,25 +295,25 @@ type archiveEntry struct {
 
 // cleanArchiveRelPath 规范化外部压缩包路径并拒绝绝对路径及目录逃逸。
 func cleanArchiveRelPath(raw string) (string, bool) {
-	if raw == "" || strings.ContainsRune(raw, 0) || strings.ContainsRune(raw, '\\') || strings.HasPrefix(raw, "/") {
+	if raw == "" || strings.ContainsRune(raw, 0) || strings.ContainsRune(raw, '\\') || strings.HasPrefix(raw, archiveSeparator) {
 		return "", false
 	}
-	for _, seg := range strings.Split(raw, "/") {
-		if seg == ".." {
+	for _, seg := range strings.Split(raw, archiveSeparator) {
+		if seg == parentPathSegment {
 			return "", false
 		}
 	}
 	normalized := path.Clean(raw)
-	if normalized == "" || normalized == "." || strings.HasPrefix(normalized, "/") || strings.HasPrefix(normalized, "..") {
+	if normalized == "" || normalized == currentPathSegment || strings.HasPrefix(normalized, archiveSeparator) || strings.HasPrefix(normalized, parentPathSegment) {
 		return "", false
 	}
-	for _, seg := range strings.Split(normalized, "/") {
-		if seg == "" || seg == "." || seg == ".." {
+	for _, seg := range strings.Split(normalized, archiveSeparator) {
+		if seg == "" || seg == currentPathSegment || seg == parentPathSegment {
 			return "", false
 		}
 	}
 	// 忽略 macOS Finder 附带的 __MACOSX 元数据与隐藏 .DS_Store。
-	if strings.HasPrefix(normalized, "__MACOSX/") || normalized == "__MACOSX" || path.Base(normalized) == ".DS_Store" {
+	if strings.HasPrefix(normalized, macArchiveMetadataDir+archiveSeparator) || normalized == macArchiveMetadataDir || path.Base(normalized) == finderMetadataFile {
 		return "", true
 	}
 	return normalized, true
@@ -415,7 +432,7 @@ func replaceSkillDirectory(stageDir, targetDir, managedDir, skillName string, ov
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return err
 	}
-	backupDir := filepath.Join(managedDir, ".skill-backup-"+skillName+"-"+hex.EncodeToString(suffix[:]))
+	backupDir := filepath.Join(managedDir, skillBackupPrefix+skillName+"-"+hex.EncodeToString(suffix[:]))
 	if err := rename(targetDir, backupDir); err != nil {
 		return fmt.Errorf("backup existing skill directory: %w", err)
 	}
@@ -443,9 +460,9 @@ func installSkillArchive(managedDir, filename string, raw []byte, overwrite bool
 	var entries []archiveEntry
 	var err error
 	switch {
-	case strings.HasSuffix(lower, ".zip"):
+	case strings.HasSuffix(lower, zipArchiveSuffix):
 		entries, err = readZipEntries(raw)
-	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
+	case strings.HasSuffix(lower, tarGzipArchiveSuffix), strings.HasSuffix(lower, tgzArchiveSuffix):
 		entries, err = readTarGzEntries(raw)
 	default:
 		return Skill{}, errcode.InvalidArgument.New("unsupported archive format; use .zip, .tar.gz, or .tgz")
@@ -507,7 +524,7 @@ func installSkillArchive(managedDir, filename string, raw []byte, overwrite bool
 	if _, err := os.Stat(targetDir); err == nil && !overwrite {
 		return Skill{}, errcode.AlreadyExists.New("skill already exists: " + parsed.name)
 	}
-	stageDir, err := os.MkdirTemp(managedDir, ".skill-upload-*")
+	stageDir, err := os.MkdirTemp(managedDir, skillUploadPrefix+"*")
 	if err != nil {
 		return Skill{}, err
 	}
@@ -585,7 +602,7 @@ func (a *Directory) SkillsPageResponse() any {
 // skillRootForSource 将页面提交的来源转换为已经配置的技能根目录。
 func (a *Directory) skillRootForSource(managedDir, source string) (string, error) {
 	switch source {
-	case "", skillSourceManaged:
+	case skillSourceManaged, "":
 		if managedDir == "" {
 			return "", errcode.InvalidArgument.New("managed skills directory is unavailable")
 		}

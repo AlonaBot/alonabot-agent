@@ -24,6 +24,15 @@ import (
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
+// 消息工具使用的 JSON 空值与 URL 协议。
+const (
+	jsonNull    = "null"
+	schemeHTTPS = "https"
+)
+
+// receiptAccepted 是 Agent 发送回执中表示已接受的状态。
+const receiptAccepted = "accepted"
+
 // AgentChoice 固定 Agent 选项按钮的动作标识。
 var AgentChoice = button.Button[string]("agent.choice")
 
@@ -74,6 +83,9 @@ type Receipt struct {
 	Parts  []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
 	Error  string            `json:"error,omitempty"`
 }
+
+// Accepted 判断投递回执是否记录为全部接受。
+func (r Receipt) Accepted() bool { return r.Status == receiptAccepted }
 
 // messageDelivery 记录一次物理投递，片段下标沿用 SDK 回执。
 type messageDelivery struct {
@@ -183,7 +195,7 @@ func (r *Round) messageChain(parts []json.RawMessage, uploads map[string]message
 			if err := json.Unmarshal(parts[index-1], &previous); err != nil {
 				return nil, "", err
 			}
-			if part.Type == "text" && previous.Type == "text" {
+			if part.Type == string(message.StandardText) && previous.Type == string(message.StandardText) {
 				summary.WriteString(description)
 				continue
 			}
@@ -201,8 +213,20 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, "", err
 	}
-	allowed := map[string]string{"text": "text entities", "markdown": "content", "image": "source caption", "video": "source caption", "voice": "source caption", "file": "source caption filename mime", "mention": "user_id display", "quote": "message_ref", "forward": "nodes", "buttons": "rows"}
-	fieldNames, standard := allowed[part.Type]
+	standardFormat := message.StandardFormat(part.Type)
+	allowed := map[message.StandardFormat]string{
+		message.StandardText:     "text entities",
+		message.StandardMarkdown: "content",
+		message.StandardImage:    "source caption",
+		message.StandardVideo:    "source caption",
+		message.StandardVoice:    "source caption",
+		message.StandardFile:     "source caption filename mime",
+		message.StandardMention:  "user_id display",
+		message.StandardQuote:    "message_ref",
+		message.StandardForward:  "nodes",
+		message.StandardButtons:  "rows",
+	}
+	fieldNames, standard := allowed[standardFormat]
 	if !standard {
 		fieldNames = "version payload"
 	}
@@ -210,7 +234,7 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 		if field != "type" && !strings.Contains(" "+fieldNames+" ", " "+field+" ") {
 			return nil, "", errcode.InvalidArgument.Errorf("field %q is invalid for %s", field, part.Type)
 		}
-		if field != "payload" && bytes.Equal(bytes.TrimSpace(fields[field]), []byte("null")) {
+		if field != "payload" && bytes.Equal(bytes.TrimSpace(fields[field]), []byte(jsonNull)) {
 			return nil, "", errcode.InvalidArgument.Errorf("field %q must not be null", field)
 		}
 	}
@@ -221,8 +245,8 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 	}
 
 	// 2. 转换标准片段或声明的扩展；递归节点沿用同一附件和待确认路径集合。
-	switch part.Type {
-	case "text":
+	switch standardFormat {
+	case message.StandardText:
 		if part.Text == "" {
 			return nil, "", errcode.InvalidArgument.New("text is required")
 		}
@@ -237,37 +261,37 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 			entities = append(entities, message.TextEntity{Type: entity.Type, OffsetUTF16: *entity.Offset, LengthUTF16: entity.Length, URL: entity.URL, Language: entity.Language, ExternalUserID: entity.UserID})
 		}
 		return message.TextSegment{Text: part.Text, Entities: entities}, part.Text, nil
-	case "markdown":
+	case message.StandardMarkdown:
 		if part.Content == "" {
 			return nil, "", errcode.InvalidArgument.New("content is required")
 		}
 		return message.Markdown(part.Content), part.Content, nil
-	case "image", "video", "voice", "file":
+	case message.StandardImage, message.StandardVideo, message.StandardVoice, message.StandardFile:
 		source, err := r.messageSource(part.Source, uploads, paths)
 		if err != nil {
 			return nil, "", err
 		}
-		switch part.Type {
-		case "image":
+		switch standardFormat {
+		case message.StandardImage:
 			return message.ImageSegment{Source: source, Caption: part.Caption}, part.Caption, nil
-		case "video":
+		case message.StandardVideo:
 			return message.VideoSegment{Source: source, Caption: part.Caption}, part.Caption, nil
-		case "voice":
+		case message.StandardVoice:
 			return message.VoiceSegment{Source: source, Caption: part.Caption}, part.Caption, nil
 		default:
 			return message.FileSegment{Source: source, Caption: part.Caption, Filename: part.Filename, MIME: part.MIME}, part.Filename + " " + part.Caption, nil
 		}
-	case "mention":
+	case message.StandardMention:
 		if part.UserID == "" {
 			return nil, "", errcode.InvalidArgument.New("user_id is required")
 		}
 		return message.MentionSegment{ExternalUserID: part.UserID, Display: part.Display}, part.Display + " " + part.UserID, nil
-	case "quote":
+	case message.StandardQuote:
 		if _, err := r.messageReference(part.MessageRef); err != nil {
 			return nil, "", err
 		}
 		return message.Quote(part.MessageRef), part.MessageRef, nil
-	case "forward":
+	case message.StandardForward:
 		if len(part.Nodes) == 0 {
 			return nil, "", errcode.InvalidArgument.New("nodes must be non-empty")
 		}
@@ -298,7 +322,7 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 			}
 		}
 		return message.Forward(nodes...), strings.Join(summaries, "\n"), nil
-	case "buttons":
+	case message.StandardButtons:
 		if len(part.Rows) == 0 {
 			return nil, "", errcode.InvalidArgument.New("button rows must be non-empty")
 		}
@@ -357,13 +381,13 @@ func (r *Round) messageSource(source map[string]string, uploads map[string]messa
 			return message.MediaSource{}, errcode.InvalidArgument.New("media source must be non-empty")
 		}
 		switch name {
-		case "https_url":
+		case string(message.SourceHTTPSURL):
 			parsed, err := url.Parse(value)
-			if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+			if err != nil || parsed.Scheme != schemeHTTPS || parsed.Host == "" {
 				return message.MediaSource{}, errcode.InvalidArgument.New("https_url must be an absolute HTTPS URL")
 			}
 			return message.MediaSource{HTTPSURL: value}, nil
-		case "media_ref":
+		case string(message.SourceMediaRef):
 			return message.MediaSource{MediaRef: value}, nil
 		case "attachment":
 			attachment, exists := r.attachments[value]
@@ -411,9 +435,9 @@ func SendReceipt(result *message.SendResult, err error) Receipt {
 	if result == nil {
 		return receipt
 	}
-	receipt.Status = map[message.SendStatus]string{message.SendAccepted: "accepted", message.SendPartial: "partial", message.SendRejected: "rejected", message.SendUnknown: "unknown"}[result.Status]
+	receipt.Status = map[message.SendStatus]string{message.SendAccepted: receiptAccepted, message.SendPartial: "partial", message.SendRejected: "rejected", message.SendUnknown: "unknown"}[result.Status]
 	for _, part := range result.PartResults {
-		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: "accepted", message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], MessageReferences: []string{}}
+		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: receiptAccepted, message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], MessageReferences: []string{}}
 		for _, id := range part.PlatformMessageIDs {
 			delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id))
 		}

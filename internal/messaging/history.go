@@ -21,7 +21,7 @@ func (r *Round) RecordTools() {
 func (r *Round) FormattingInstructions() string {
 	text := "Use actual newline characters (\\n) directly in the response body for paragraphs and line-by-line lists. Adjacent text parts in SendMessage concatenate inline; put needed newlines inside a single text part."
 	for _, format := range r.description.Formats {
-		if format.Name == "markdown" && format.Status == message.SupportUnsupported {
+		if format.Name == string(message.StandardMarkdown) && format.Status == message.SupportUnsupported {
 			return text + " This target declares markdown=unsupported. Write plain text with actual newlines; avoid Markdown syntax."
 		}
 	}

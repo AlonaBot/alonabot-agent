@@ -13,6 +13,9 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 )
 
+// telegramChannelType 标识 Telegram get_chat 的频道类型。
+const telegramChannelType = "channel"
+
 const telegramGetChat = "telegram.get_chat"
 
 // legacyTaskSID 还原旧任务地址，负数 Telegram 会话保留待确认的类型状态。
@@ -81,7 +84,7 @@ func ResolveTelegramTaskSID(ctx context.Context, sid string) (string, error) {
 		return "", fmt.Errorf("telegram get_chat response has no type")
 	}
 	chatType := message.ChatGroup
-	if reply.Type == "channel" {
+	if reply.Type == telegramChannelType {
 		chatType = message.ChatChannel
 	}
 	return message.SID(instance, chatType, chat, thread), nil

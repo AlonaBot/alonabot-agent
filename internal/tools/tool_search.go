@@ -12,6 +12,13 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
+// ToolSearch 查询语法中的选择、浏览及必选词标记。
+const (
+	searchSelectPrefix   = "select:"
+	searchBrowseAll      = "*"
+	searchRequiredPrefix = "+"
+)
+
 const (
 	// SearchToolsName 固定模型可见的 ToolSearch 名称。
 	SearchToolsName    = "ToolSearch"
@@ -98,7 +105,7 @@ func (c *Catalog) search(arguments json.RawMessage) (string, error) {
 	var matches []toolMatch
 
 	// 1. 精确选择先验证全部名称，避免错误查询留下部分加载的工具。
-	if selection, ok := strings.CutPrefix(query, "select:"); ok {
+	if selection, ok := strings.CutPrefix(query, searchSelectPrefix); ok {
 		seen := map[string]bool{}
 		for _, name := range strings.Split(selection, ",") {
 			name = strings.TrimSpace(name)
@@ -120,7 +127,7 @@ func (c *Catalog) search(arguments json.RawMessage) (string, error) {
 		limit = len(matches)
 	} else {
 		terms := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '+' && r != '_' })
-		browse := query == "" || query == "*"
+		browse := query == "" || query == searchBrowseAll
 		for _, tool := range c.ByName {
 			if tool.Visibility != VisibilityDeferred {
 				continue
@@ -130,7 +137,7 @@ func (c *Catalog) search(arguments json.RawMessage) (string, error) {
 			name := strings.ToLower(tool.Definition.Name + " " + tool.original)
 			description := strings.ToLower(tool.Definition.Description)
 			for _, term := range terms {
-				word, mustMatch := strings.CutPrefix(term, "+")
+				word, mustMatch := strings.CutPrefix(term, searchRequiredPrefix)
 				if word == "" {
 					continue
 				}

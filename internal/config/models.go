@@ -14,6 +14,14 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
+// 从远端模型 ID 推断能力时使用的名称片段。
+const (
+	embeddingModelKeyword     = "embed"
+	whisperModelKeyword       = "whisper"
+	transcriptionModelKeyword = "transcribe"
+	synthesisModelKeyword     = "tts"
+)
+
 //go:embed testdata/model_test.wav
 var modelTestWAV []byte
 
@@ -87,13 +95,13 @@ func (a *Configuration) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 func inferModelType(id string) string {
 	id = strings.ToLower(id)
 	switch {
-	case strings.Contains(id, "embed"):
+	case strings.Contains(id, embeddingModelKeyword):
 		return ModelEmbedding
-	case strings.Contains(id, "rerank"):
+	case strings.Contains(id, modelRerank):
 		return modelRerank
-	case strings.Contains(id, "whisper"), strings.Contains(id, "transcribe"):
+	case strings.Contains(id, whisperModelKeyword), strings.Contains(id, transcriptionModelKeyword):
 		return modelSpeechToText
-	case strings.Contains(id, "tts"):
+	case strings.Contains(id, synthesisModelKeyword):
 		return modelTextToSpeech
 	default:
 		return ModelChat
@@ -209,11 +217,11 @@ func (a *Configuration) ModelsUsage(w http.ResponseWriter, r *http.Request) {
 // modelProbeError 将模型探测错误映射为固定提示，避免上游说明回显凭据或正文。
 func modelProbeError(err error, operation string) string {
 	switch ProviderErrorCategory(err) {
-	case "canceled":
+	case providerCanceled:
 		return operation + " was canceled."
-	case "timeout":
+	case providerTimeout:
 		return operation + " timed out."
-	case "network_error":
+	case providerNetworkError:
 		return operation + " failed to reach the provider."
 	default:
 		return operation + " failed. Check the provider connection and model settings."

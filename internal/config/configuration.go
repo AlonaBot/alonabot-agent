@@ -10,6 +10,12 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
+// Provider 配置允许的 URL 协议。
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
 // Provider 保存具名连接与目录中同一连接的模型共用的策略。
 type Provider struct {
 	Name       string
@@ -162,7 +168,7 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 // validProviderBaseURL 检查 Provider 地址的 HTTP 协议、主机及凭据和查询约束。
 func validProviderBaseURL(raw string) bool {
 	address, err := url.Parse(raw)
-	return err == nil && address.Host != "" && (address.Scheme == "http" || address.Scheme == "https") &&
+	return err == nil && address.Host != "" && (address.Scheme == schemeHTTP || address.Scheme == schemeHTTPS) &&
 		address.User == nil && address.RawQuery == "" && address.Fragment == ""
 }
 

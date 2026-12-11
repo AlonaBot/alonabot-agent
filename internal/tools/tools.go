@@ -25,6 +25,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// 工具可读名称省略的组件标记及 Shell 的平台选择值。
+const (
+	toolPluginPrefix   = "alonabot-plugin-"
+	toolOfficialSuffix = "-official"
+	windowsGOOS        = "windows"
+)
+
 const (
 	toolNameLimit  = 64 // 六种 Provider 的共同命名范围。
 	toolNamePrefix = "_"
@@ -167,7 +174,7 @@ func mapTools(entries []Tool) Catalog {
 			continue
 		}
 		plugin, _, _ := strings.Cut(tool.original, "/")
-		short := normalizedToolName(strings.TrimSuffix(strings.TrimPrefix(plugin, "alonabot-plugin-"), "-official"))
+		short := normalizedToolName(strings.TrimSuffix(strings.TrimPrefix(plugin, toolPluginPrefix), toolOfficialSuffix))
 		if shortOwners[short] == nil {
 			shortOwners[short] = map[string]bool{}
 		}
@@ -186,7 +193,7 @@ func mapTools(entries []Tool) Catalog {
 			name = "mcp__" + normalizedToolName(tool.peer.Config.Name) + "__" + normalizedToolName(tool.mcpName)
 		default:
 			plugin, operation, _ := strings.Cut(tool.original, "/")
-			short := normalizedToolName(strings.TrimSuffix(strings.TrimPrefix(plugin, "alonabot-plugin-"), "-official"))
+			short := normalizedToolName(strings.TrimSuffix(strings.TrimPrefix(plugin, toolPluginPrefix), toolOfficialSuffix))
 			if len(shortOwners[short]) > 1 {
 				short = normalizedToolName(plugin)
 			}
@@ -327,7 +334,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 		return "", err
 	}
 	command := exec.CommandContext(ctx, "sh", "-c", *input.Command)
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsGOOS {
 		command = exec.CommandContext(ctx, "cmd", "/C", *input.Command)
 	}
 	command.Dir = componentapi.DataDir(ctx)

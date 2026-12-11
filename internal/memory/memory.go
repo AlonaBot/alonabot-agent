@@ -22,6 +22,13 @@ import (
 	"gorm.io/gorm"
 )
 
+// Agent 记忆工具和管理页共用的操作值。
+const (
+	memoryAdd    = "add"
+	memoryPatch  = "patch"
+	memoryRemove = "remove"
+)
+
 const (
 	memoryTarget = "memory"
 	// MemoryTool 保留内置记忆的 Core 策略键和既有 RPC 名称。
@@ -175,12 +182,12 @@ func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []memo
 		for _, operation := range operations {
 			record := records[operation.Target]
 			switch operation.Op {
-			case "add":
+			case memoryAdd:
 				if operation.Text == "" {
 					return errcode.InvalidArgument.New("memory text must not be empty")
 				}
 				record.Entries = append(record.Entries, operation.Text)
-			case "patch", "remove":
+			case memoryPatch, memoryRemove:
 				if operation.OldText == "" {
 					return errcode.InvalidArgument.New("old_text must not be empty")
 				}
@@ -196,7 +203,7 @@ func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []memo
 				if found == -1 {
 					return errcode.InvalidArgument.New("old_text does not match an entry")
 				}
-				if operation.Op == "patch" {
+				if operation.Op == memoryPatch {
 					if operation.Text == "" {
 						return errcode.InvalidArgument.New("memory text must not be empty")
 					}

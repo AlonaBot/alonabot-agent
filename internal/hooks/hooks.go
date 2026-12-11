@@ -31,6 +31,9 @@ import (
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
+// allHookPlugins 表示钩子配置允许所有插件。
+const allHookPlugins = "*"
+
 // Run 固定轮次服务快照并保存注入、模型步骤、工具步骤和实际投递结果。
 type Run struct {
 	agent             *Dispatcher        // agent 指向本轮使用的组件及配置。
@@ -388,7 +391,7 @@ func (h *Run) Delivery(text string, receipts []agentmessaging.Receipt) {
 		for _, part := range r.Parts {
 			d.Messages = append(d.Messages, part.MessageReferences...)
 		}
-		if r.Status != "accepted" || r.Error != "" {
+		if !r.Accepted() || r.Error != "" {
 			d.Failure = &agentapi.Failure{Code: errcode.Unavailable.String(), Message: r.Error}
 		}
 	}
@@ -624,7 +627,7 @@ func (h *Run) applyRequestPatch(r rpc.Descriptor, p hook.RequestPatch, view *hoo
 func allowedHookRoutes(routes []rpc.Descriptor, allowed []string) []rpc.Descriptor {
 	var selected []rpc.Descriptor
 	for _, r := range routes {
-		if slices.Contains(allowed, "*") || slices.Contains(allowed, r.PluginID) {
+		if slices.Contains(allowed, allHookPlugins) || slices.Contains(allowed, r.PluginID) {
 			selected = append(selected, r)
 		}
 	}

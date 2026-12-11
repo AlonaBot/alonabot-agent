@@ -22,6 +22,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// HTTP 请求头名称允许的符号及凭据头名称。
+const (
+	headerTokenSymbols       = "!#$%&'*+-.^_`|~"
+	authorizationHeader      = "Authorization"
+	proxyAuthorizationHeader = "Proxy-Authorization"
+)
+
 const (
 	mcpStdio = "stdio"
 	mcpHTTP  = "streamable-http"
@@ -90,7 +97,7 @@ func validHeaderName(name string) bool {
 		return false
 	}
 	for _, ch := range name {
-		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') && !strings.ContainsRune("!#$%&'*+-.^_`|~", ch) {
+		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') && !strings.ContainsRune(headerTokenSymbols, ch) {
 			return false
 		}
 	}
@@ -382,7 +389,7 @@ func (s Server) Sanitize(text string) string {
 		secrets = append(secrets, pair.Value)
 	}
 	for _, header := range s.Headers {
-		if strings.EqualFold(header.Name, "Authorization") || strings.EqualFold(header.Name, "Proxy-Authorization") {
+		if strings.EqualFold(header.Name, authorizationHeader) || strings.EqualFold(header.Name, proxyAuthorizationHeader) {
 			if _, credential, ok := strings.Cut(header.Value, " "); ok {
 				secrets = append(secrets, strings.TrimSpace(credential))
 			}

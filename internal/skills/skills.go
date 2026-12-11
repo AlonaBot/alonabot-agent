@@ -24,6 +24,13 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 )
 
+// 技能安装临时目录前缀与 SKILL.md YAML 字符串标签。
+const (
+	skillUploadPrefix = ".skill-upload-"
+	skillBackupPrefix = ".skill-backup-"
+	yamlStringTag     = "!!str"
+)
+
 const (
 	skillFileName         = "SKILL.md"
 	skillFileLimit        = 256 << 10
@@ -80,7 +87,7 @@ func readSkillsWithSource(directory, source string) (skills []Skill, problems []
 	}
 	names := make(map[string]bool)
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".skill-upload-") || strings.HasPrefix(entry.Name(), ".skill-backup-") {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), skillUploadPrefix) || strings.HasPrefix(entry.Name(), skillBackupPrefix) {
 			continue
 		}
 		path := filepath.Join(directory, entry.Name(), skillFileName)
@@ -217,13 +224,13 @@ func parseSkill(content []byte) (Skill, error) {
 	// 2. 展开别名后保留 YAML 类型，避免数字和布尔值被自动转成字符串。
 	nameNode := resolveSkillAlias(&metadata.Name)
 	name := nameNode.Value
-	if nameNode.Tag != "!!str" || !validSkillName(name) {
+	if nameNode.Tag != yamlStringTag || !validSkillName(name) {
 		return Skill{}, fmt.Errorf("name must match [a-z0-9_-]{1,%d}", skillNameLimit)
 	}
 
 	descriptionNode := resolveSkillAlias(&metadata.Description)
 	description := descriptionNode.Value
-	if descriptionNode.Tag != "!!str" || strings.TrimSpace(description) == "" || utf8.RuneCountInString(description) > skillDescriptionLimit {
+	if descriptionNode.Tag != yamlStringTag || strings.TrimSpace(description) == "" || utf8.RuneCountInString(description) > skillDescriptionLimit {
 		return Skill{}, fmt.Errorf("description must contain 1 to %d characters", skillDescriptionLimit)
 	}
 	return Skill{name: name, description: description, body: string(frontmatter[end+1+len(skillDelimiter):])}, nil

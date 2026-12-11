@@ -16,6 +16,9 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
+// allModelServicePlugins 表示独立模型服务配置允许所有插件。
+const allModelServicePlugins = "*"
+
 // Generate 应用请求级钩子并生成一次文本，失败时保留实际模型和部分正文。
 func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Response, generationError error) {
 	// 1. 校验独立生成的准入、模型与消息。
@@ -78,7 +81,7 @@ func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Re
 func (a *Engine) allowModelService(c *sdk.RPCContext) error {
 	caller := c.Caller()
 	allowed := a.Configuration.LLMServiceAllowedPlugins
-	if caller == "" || !slices.Contains(allowed, "*") && !slices.Contains(allowed, caller) {
+	if caller == "" || !slices.Contains(allowed, allModelServicePlugins) && !slices.Contains(allowed, caller) {
 		return errcode.PermissionDenied.New("text generation access denied")
 	}
 	return nil

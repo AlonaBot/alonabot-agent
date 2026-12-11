@@ -8,12 +8,18 @@ import (
 	agentpersonas "github.com/AlonaBot/alonabot-agent/internal/personas"
 )
 
+// Profile 命令接受的默认配置名称。
+const (
+	defaultProfileName  = "默认"
+	defaultProfileAlias = "default"
+)
+
 // selectProfile 按名称选择当前会话 Profile，省略名称时显示当前配置。
 func (a *Engine) selectProfile(c *sdk.CommandContext, name string) error {
 	c.StopPropagation()
 	if name != "" {
 		id := ""
-		if name != "默认" && name != "default" {
+		if name != defaultProfileName && name != defaultProfileAlias {
 			response, err := agentpersonas.ProfileList.Call(c, &pb.ProfileListRequest{})
 			if err != nil {
 				return err

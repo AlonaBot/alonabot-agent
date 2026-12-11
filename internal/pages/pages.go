@@ -19,6 +19,22 @@ import (
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 )
 
+// Agent 管理页面及 JSON 接口的注册路径与分派键。
+const (
+	personasRoute           = "personas"
+	mcpRoute                = "mcp"
+	mcpReconnectRoute       = "mcp/reconnect"
+	mcpReloadRoute          = "mcp/reload"
+	skillsRoute             = "skills"
+	skillsUploadRoute       = "skills/upload"
+	skillsReloadRoute       = "skills/reload"
+	memoryRoute             = "memory"
+	conversationRoute       = "conversation"
+	conversationDisplayPath = "/pages/conversations"
+	tasksRoute              = "tasks"
+	pageAPIPrefix           = "/pages/api/"
+)
+
 //go:embed assets
 var pageFiles embed.FS
 
@@ -26,7 +42,7 @@ var pageFiles embed.FS
 func (a *Router) RegisterPages(p *sdk.Plugin) {
 	// 1. 登记管理页及其公开静态资源。
 	for _, declaration := range []struct{ path, title string }{
-		{"personas", "Personas"}, {"mcp", "MCP"}, {"skills", "Skills"}, {"memory", "Memory"}, {"tasks", "User tasks"},
+		{personasRoute, "Personas"}, {mcpRoute, "MCP"}, {skillsRoute, "Skills"}, {memoryRoute, "Memory"}, {tasksRoute, "User tasks"},
 	} {
 		p.HTTP(http.MethodGet, "/pages/"+declaration.path).PageTitle(declaration.title).Handle(http.HandlerFunc(a.servePage))
 	}
@@ -37,16 +53,16 @@ func (a *Router) RegisterPages(p *sdk.Plugin) {
 	p.HTTP(http.MethodGet, "/pages/assets/").Auth(web.AuthStatic).Handle(http.StripPrefix("/pages/assets/", http.FileServerFS(assets)))
 
 	// 2. 以管理会话认证登记页面的业务接口。
-	p.HTTP(http.MethodGet, "/pages/conversations").Handle(http.HandlerFunc(a.serveResponse))
+	p.HTTP(http.MethodGet, conversationDisplayPath).Handle(http.HandlerFunc(a.serveResponse))
 	for _, route := range []struct{ method, path string }{
-		{"GET", "personas"}, {"POST", "personas"}, {"PUT", "personas"}, {"DELETE", "personas"},
-		{"GET", "mcp"}, {"POST", "mcp"}, {"PUT", "mcp"}, {"DELETE", "mcp"}, {"POST", "mcp/reconnect"}, {"POST", "mcp/reload"},
-		{"GET", "skills"}, {"POST", "skills"}, {"PUT", "skills"}, {"DELETE", "skills"}, {"POST", "skills/upload"}, {"POST", "skills/reload"},
-		{"GET", "memory"}, {"POST", "memory"}, {"PATCH", "memory"}, {"DELETE", "memory"},
-		{"GET", "conversation"}, {"DELETE", "conversation"},
-		{"GET", "tasks"}, {"POST", "tasks"}, {"PUT", "tasks"}, {"DELETE", "tasks"},
+		{http.MethodGet, personasRoute}, {http.MethodPost, personasRoute}, {http.MethodPut, personasRoute}, {http.MethodDelete, personasRoute},
+		{http.MethodGet, mcpRoute}, {http.MethodPost, mcpRoute}, {http.MethodPut, mcpRoute}, {http.MethodDelete, mcpRoute}, {http.MethodPost, mcpReconnectRoute}, {http.MethodPost, mcpReloadRoute},
+		{http.MethodGet, skillsRoute}, {http.MethodPost, skillsRoute}, {http.MethodPut, skillsRoute}, {http.MethodDelete, skillsRoute}, {http.MethodPost, skillsUploadRoute}, {http.MethodPost, skillsReloadRoute},
+		{http.MethodGet, memoryRoute}, {http.MethodPost, memoryRoute}, {http.MethodPatch, memoryRoute}, {http.MethodDelete, memoryRoute},
+		{http.MethodGet, conversationRoute}, {http.MethodDelete, conversationRoute},
+		{http.MethodGet, tasksRoute}, {http.MethodPost, tasksRoute}, {http.MethodPut, tasksRoute}, {http.MethodDelete, tasksRoute},
 	} {
-		p.HTTP(route.method, "/pages/api/"+route.path).Handle(http.HandlerFunc(a.serveResponse))
+		p.HTTP(route.method, pageAPIPrefix+route.path).Handle(http.HandlerFunc(a.serveResponse))
 	}
 }
 
@@ -68,12 +84,12 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	status := http.StatusOK
-	switch strings.TrimPrefix(r.URL.Path, "/pages/api/") {
-	case "personas":
+	switch strings.TrimPrefix(r.URL.Path, pageAPIPrefix) {
+	case personasRoute:
 		result, status, err = a.Personas.PagePersonas(r)
-	case "mcp":
+	case mcpRoute:
 		result, status, err = a.MCP.PageMCPManage(r)
-	case "mcp/reconnect":
+	case mcpReconnectRoute:
 		var input struct {
 			Name string `json:"name"`
 		}
@@ -85,7 +101,7 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 				result, err = a.MCP.PageMCP(r, input.Name)
 			}
 		}
-	case "mcp/reload":
+	case mcpReloadRoute:
 		if r.ContentLength != 0 {
 			if err = agenthttpapi.DecodePageRequest(r, &struct{}{}); err != nil {
 				break
@@ -100,11 +116,11 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 			}
 			status = http.StatusInternalServerError
 		}
-	case "skills":
+	case skillsRoute:
 		result, status, err = a.Skills.PageSkillsManage(r)
-	case "skills/upload":
+	case skillsUploadRoute:
 		result, status, err = a.Skills.PageSkillsUpload(r)
-	case "skills/reload":
+	case skillsReloadRoute:
 		if r.ContentLength != 0 {
 			if err = agenthttpapi.DecodePageRequest(r, &struct{}{}); err != nil {
 				break
@@ -112,11 +128,11 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 		}
 		// 重载与编辑共用操作锁，旧目录的读取不得在新写入之后发布。
 		result = a.Skills.Reload(r.Context())
-	case "memory":
+	case memoryRoute:
 		result, status, err = a.Memory.PageMemory(r)
-	case "conversation", "/pages/conversations":
+	case conversationRoute, conversationDisplayPath:
 		result, err = a.Memory.PageConversation(r)
-	case "tasks":
+	case tasksRoute:
 		result, status, err = agenttasks.PageTasks(r)
 	}
 	if err != nil {

@@ -8,6 +8,17 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
+// 安全摘要遮蔽的凭据词和完整字段名。
+const (
+	secretField        = "secret"
+	passwordField      = "password"
+	tokenField         = "token"
+	apiKeyField        = "api_key"
+	authorizationField = "authorization"
+	headersField       = "headers"
+	environmentField   = "env"
+)
+
 const (
 	argumentSummaryLimit = 200
 	resultSummaryLimit   = 300
@@ -38,7 +49,7 @@ func redactValue(value any) {
 	case map[string]any:
 		for key, entry := range value {
 			normalized := strings.ToLower(strings.ReplaceAll(key, "-", "_"))
-			if strings.Contains(normalized, "secret") || strings.Contains(normalized, "password") || strings.Contains(normalized, "token") || strings.Contains(normalized, "api_key") || normalized == "authorization" || normalized == "headers" || normalized == "env" {
+			if strings.Contains(normalized, secretField) || strings.Contains(normalized, passwordField) || strings.Contains(normalized, tokenField) || strings.Contains(normalized, apiKeyField) || normalized == authorizationField || normalized == headersField || normalized == environmentField {
 				value[key] = "[REDACTED]"
 			} else {
 				redactValue(entry)

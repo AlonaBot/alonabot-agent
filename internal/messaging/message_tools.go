@@ -118,7 +118,7 @@ func (r *Round) sendSchema() json.RawMessage {
 
 	// 2. 实体沿用 SDK 定义；递归节点和扩展详情由 GetMessageFormat 按需提供。
 	for _, format := range message.StandardFormats() {
-		if format.Name == "text" {
+		if format.Name == string(message.StandardText) {
 			var schema struct {
 				Properties map[string]json.RawMessage `json:"properties"`
 			}
@@ -135,7 +135,11 @@ func (r *Round) sendSchema() json.RawMessage {
 
 // isMediaFormat 识别需要媒体来源的标准图片、视频、语音和文件格式。
 func isMediaFormat(name string) bool {
-	return name == "image" || name == "video" || name == "voice" || name == "file"
+	switch message.StandardFormat(name) {
+	case message.StandardImage, message.StandardVideo, message.StandardVoice, message.StandardFile:
+		return true
+	}
+	return false
 }
 
 // messageSources 将目标媒体声明与当前身份、附件相交，保留未知来源的明确状态。
@@ -144,23 +148,23 @@ func (r *Round) messageSources(format message.MessageFormat) ([]string, bool) {
 	available := map[string]bool{}
 	for _, name := range format.Sources {
 		source := string(name)
-		if source == "incoming" {
+		if name == message.SourceIncoming {
 			source = "attachment"
 		}
 		available[source] = true
 	}
 	if unknown {
-		for _, name := range []string{"https_url", "media_ref", "attachment"} {
+		for _, name := range []string{string(message.SourceHTTPSURL), string(message.SourceMediaRef), "attachment"} {
 			available[name] = true
 		}
 	}
 	available["attachment"] = available["attachment"] && !r.scheduled && len(r.attachments) > 0
-	available["local_path"] = isMediaFormat(format.Name) && available["media_ref"] && !r.scheduled && r.conversation.User() != "" && r.conversation.Has(permissionapi.Admin)
+	available["local_path"] = isMediaFormat(format.Name) && available[string(message.SourceMediaRef)] && !r.scheduled && r.conversation.User() != "" && r.conversation.Has(permissionapi.Admin)
 	sources := []string{}
 	if format.Status == message.SupportUnsupported {
 		return sources, false
 	}
-	for _, name := range []string{"https_url", "media_ref", "attachment", "local_path"} {
+	for _, name := range []string{string(message.SourceHTTPSURL), string(message.SourceMediaRef), "attachment", "local_path"} {
 		if available[name] {
 			sources = append(sources, name)
 		}
@@ -213,7 +217,7 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 	_, hasCursor := fields["cursor"]
 	_, hasCombination := fields["combine_with"]
 	for _, value := range fields {
-		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		if bytes.Equal(bytes.TrimSpace(value), []byte(jsonNull)) {
 			return "", errcode.InvalidArgument.New("format arguments must be strings or arrays, not null")
 		}
 	}

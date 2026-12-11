@@ -21,6 +21,19 @@ import (
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 )
 
+// MCP 配置允许的 URL 协议及历史传输别名。
+const (
+	schemeHTTP           = "http"
+	schemeHTTPS          = "https"
+	legacyStreamableHTTP = "streamablehttp"
+)
+
+// 外部环境变量名与 HTTP 请求头值拒绝的字符。
+const (
+	invalidEnvironmentNameChars = "=\x00"
+	invalidHeaderValueChars     = "\r\n\x00"
+)
+
 const (
 	mcpCloseTimeout = 5 * time.Second
 	mcpFileName     = "mcp.json"
@@ -88,17 +101,17 @@ func validateMCPServer(server Server) error {
 			return errcode.InvalidArgument.New("MCP stdio command must be nonempty")
 		}
 		for _, pair := range server.Env {
-			if pair.Name == "" || strings.ContainsAny(pair.Name, "=\x00") || strings.ContainsRune(pair.Value, 0) {
+			if pair.Name == "" || strings.ContainsAny(pair.Name, invalidEnvironmentNameChars) || strings.ContainsRune(pair.Value, 0) {
 				return errcode.InvalidArgument.New("invalid MCP environment entry")
 			}
 		}
 	case mcpHTTP, mcpSSE:
 		endpoint, err := url.Parse(server.URL)
-		if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Host == "" || endpoint.Fragment != "" {
+		if err != nil || (endpoint.Scheme != schemeHTTP && endpoint.Scheme != schemeHTTPS) || endpoint.Host == "" || endpoint.Fragment != "" {
 			return errcode.InvalidArgument.New("MCP URL must be an HTTP(S) endpoint without a fragment")
 		}
 		for _, pair := range server.Headers {
-			if !validHeaderName(pair.Name) || strings.ContainsAny(pair.Value, "\r\n\x00") {
+			if !validHeaderName(pair.Name) || strings.ContainsAny(pair.Value, invalidHeaderValueChars) {
 				return errcode.InvalidArgument.New("invalid MCP header entry")
 			}
 		}
@@ -181,7 +194,7 @@ func parseMCPFile(raw []byte) ([]Server, []Problem) {
 		switch {
 		case rawType == mcpStdio || (rawType == "" && endpoint == "" && command != ""):
 			transport = mcpStdio
-		case rawType == mcpHTTP || rawType == "streamablehttp" || rawType == "http" || (rawType == "" && endpoint != ""):
+		case rawType == mcpHTTP || rawType == legacyStreamableHTTP || rawType == schemeHTTP || (rawType == "" && endpoint != ""):
 			transport = mcpHTTP
 		default:
 			transport = rawType
