@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // Generate 应用请求级钩子并生成一次文本，失败时保留实际模型和部分正文。
@@ -38,7 +38,7 @@ func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Re
 	var text strings.Builder
 	started := time.Now()
 
-	result, err := selected.Client.Stream(c, request, func(event provider.Event) error {
+	result, err := selected.Provider.Strategy.Stream(c, request, func(event provider.Event) error {
 		text.WriteString(event.Text)
 		return nil
 	})
@@ -84,7 +84,7 @@ func (a *Engine) allowModelService(c *sdk.RPCContext) error {
 	return nil
 }
 
-// prepareGenerate 校验独立生成请求并选择聊天模型，构造可直接发出的 Provider 请求。
+// prepareGenerate 校验独立生成请求并选择聊天模型，构造应用请求钩子所需的 Provider 输入。
 func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentconfig.Model, provider.Request, error) {
 	// 1. 按 Core 认证的直接调用方做准入，校验消息、角色与输出上限，并解析模型。
 	if err := a.allowModelService(c); err != nil {

@@ -70,7 +70,7 @@ MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_d
 
 `skills_dir` 指定可选的外部技能目录，托管技能目录始终可用；相对路径基于插件工作目录。技能管理页支持编辑与删除两类目录中的技能，手动编辑文件后使用 Reload skills。`llm_service_allowed_plugins` 指定可调用模型服务的插件，默认 `["*"]`。
 
-管理页面提供人设、记忆、会话及用量等入口。Provider 公共包位于 `provider/`，业务实现位于 `internal/agent/`；开发入口见[开发指南](development.zh-CN.md)。
+管理页面提供人设、记忆、会话及用量等入口。协议策略位于 `internal/provider/`，模型目录由 `internal/config/` 管理，对话由 `internal/runtime/` 编排。开发入口见[开发指南](development.zh-CN.md)。
 
 ## 插件模型服务与内置记忆
 

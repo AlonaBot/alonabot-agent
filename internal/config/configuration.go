@@ -7,13 +7,15 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
-// Provider 保存一个具名 Provider 的完整连接配置。
+// Provider 保存具名连接与目录中同一连接的模型共用的策略。
 type Provider struct {
 	Name       string
-	connection provider.Config
+	Strategy   provider.Provider
+	protocol   provider.Protocol
+	connection provider.Connection
 }
 
 const (
@@ -27,12 +29,11 @@ const (
 	modelDecision  = "decision"
 )
 
-// Model 关联具名模型、所属 Provider、客户端及输入输出容量。
+// Model 关联具名模型、所属 Provider 及输入输出容量。
 type Model struct {
 	Name          string // 配置中的模型名，请求与配置引用都用它。
 	Provider      *Provider
 	ModelType     string // model* 常量之一。
-	Client        *provider.Client
 	MaxTokens     int    // 单次请求的输出上限，只有 chat 模型配置。
 	Model         string // 发给提供商的远端模型 ID。
 	ImageInput    bool   // chat 模型是否接受图片输入。
@@ -74,17 +75,22 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 			return Configuration{}, fmt.Errorf("%s.name: provider names must be unique", path)
 		}
 		names[name] = true
-		connection := provider.Config{Protocol: provider.Protocol(item.String("protocol")), BaseURL: item.String("base_url"), APIKey: item.String("api_key")}
+		protocol := provider.Protocol(item.String("protocol"))
+		connection := provider.Connection{BaseURL: item.String("base_url"), APIKey: item.String("api_key")}
 		if !validProviderBaseURL(connection.BaseURL) {
 			return Configuration{}, fmt.Errorf("%s.base_url: must be HTTP(S) without credentials, query, or fragment", path)
 		}
-		if connection.APIKey == "" && connection.Protocol != provider.OllamaChat {
+		if connection.APIKey == "" && protocol != provider.OllamaChat {
 			return Configuration{}, fmt.Errorf("%s.api_key: API key is required", path)
 		}
-		result.providers = append(result.providers, Provider{Name: name, connection: connection})
+		strategy, err := newProviderStrategy(protocol, connection, &http.Client{})
+		if err != nil {
+			return Configuration{}, fmt.Errorf("%s.protocol: %w", path, err)
+		}
+		result.providers = append(result.providers, Provider{Name: name, Strategy: strategy, protocol: protocol, connection: connection})
 	}
 
-	// 2. 逐个读取模型，要求名称唯一且引用已有提供商；按类型校验字段，复制提供商连接并填入远端模型 ID 后创建客户端。
+	// 2. 逐个读取模型，要求名称唯一且引用已有提供商；校验模型类型所需能力、远端模型 ID 与容量。
 	clear(names)
 	for i, item := range values.Objects("models") {
 		path := fmt.Sprintf("$.models[%d]", i)
@@ -97,7 +103,6 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 		if selected.Provider == nil {
 			return Configuration{}, fmt.Errorf("%s.provider: must name a configured provider", path)
 		}
-		connection := selected.Provider.connection
 		if selected.ModelType == ModelChat {
 			selected.MaxTokens = int(item.Int("max_tokens"))
 			selected.ImageInput = item.Bool("image_input")
@@ -108,15 +113,12 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 			if selected.ContextWindow < 0 || selected.ContextWindow > 0 && selected.ContextWindow <= selected.MaxTokens {
 				return Configuration{}, fmt.Errorf("%s.context_window: must be zero or greater than max_tokens", path)
 			}
-		} else if connection.Protocol != provider.OpenAI && connection.Protocol != provider.OpenAICompatible {
-			return Configuration{}, fmt.Errorf("%s.type: model type requires openai or openai-compatible protocol", path)
+		} else if !supportsModelType(selected.Provider.Strategy, selected.ModelType) {
+			return Configuration{}, fmt.Errorf("%s.type: %w", path, errUnsupportedModelCapability)
 		}
-		connection.Model = selected.Model
-		client, err := provider.New(connection, &http.Client{})
-		if err != nil {
+		if err := provider.ValidateModel(selected.Model); err != nil {
 			return Configuration{}, fmt.Errorf("%s: configure model: %w", path, err)
 		}
-		selected.Client = client
 		result.Catalog = append(result.Catalog, selected)
 	}
 

@@ -3,7 +3,7 @@ package messaging
 import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // RecordTools 将本轮所有调用按执行顺序附加到最后一个 assistant 条目，纯工具轮次也保存记录。

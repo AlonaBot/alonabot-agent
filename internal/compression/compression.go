@@ -14,7 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
 

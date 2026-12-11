@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 const (

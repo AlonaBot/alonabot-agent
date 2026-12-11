@@ -27,8 +27,8 @@ import (
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
-	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
 // Run 固定轮次服务快照并保存注入、模型步骤、工具步骤和实际投递结果。
@@ -550,10 +550,11 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, selected *agentconfig.Mode
 		return h, selected, request, err
 	}
 
-	// 2. 将最终文本视图及注入交给 Provider，输出零值仍沿用模型配置。
+	// 2. 将最终文本视图、注入和远端模型 ID 交给 Provider，输出零值沿用所选模型的配置。
 	request.Messages = providerMessages(view.Messages)
 	request.Messages = append([]provider.Message{{Role: provider.RoleSystem, Content: system}}, request.Messages...)
 	selected = a.Configuration.Model(view.Model)
+	request.Model = selected.Model
 	request.MaxTokens = view.MaxOutputTokens
 	if request.MaxTokens == 0 {
 		request.MaxTokens = selected.MaxTokens

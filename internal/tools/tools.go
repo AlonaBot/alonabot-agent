@@ -21,7 +21,7 @@ import (
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

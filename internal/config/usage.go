@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )

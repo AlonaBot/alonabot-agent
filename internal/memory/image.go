@@ -15,7 +15,7 @@ import (
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	mediaapi "github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
 

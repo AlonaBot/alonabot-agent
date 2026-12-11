@@ -19,8 +19,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
-	"github.com/AlonaBot/alonabot-agent/provider"
 	yaml "go.yaml.in/yaml/v3"
 )
 

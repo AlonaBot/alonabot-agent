@@ -10,7 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
 
@@ -24,11 +24,11 @@ func (a *Engine) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model *a
 		if c.Err() != nil {
 			break
 		}
-		request := provider.Request{MaxTokens: model.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
+		request := provider.Request{Model: model.Model, MaxTokens: model.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
 		var description strings.Builder
 		started := time.Now()
 		slog.Info(fmt.Sprintf("Agent is requesting image caption model %s", model.Name), "model", model.Name)
-		result, err := model.Client.Stream(c, request, func(event provider.Event) error {
+		result, err := model.Provider.Strategy.Stream(c, request, func(event provider.Event) error {
 			description.WriteString(event.Text)
 			return c.Err()
 		})

@@ -12,8 +12,8 @@ import (
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
-	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
 const (

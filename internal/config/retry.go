@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 const providerRetryInterval = time.Second
@@ -72,6 +72,7 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, prepar
 					return "", provider.Result{}, err
 				}
 				current := request
+				current.Model = model.Model
 				current.MaxTokens = model.MaxTokens
 				if prepare != nil {
 					var err error
@@ -88,7 +89,7 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, prepar
 				attempts = attempt
 				slog.Info(fmt.Sprintf("Agent is requesting model %s (attempt %d)", model.Name, attempt), "model", model.Name, "attempt", attempt)
 				delivered := false
-				result, err := model.Client.Stream(ctx, current, func(event provider.Event) error {
+				result, err := model.Provider.Strategy.Stream(ctx, current, func(event provider.Event) error {
 					if err := ctx.Err(); err != nil {
 						return err
 					}

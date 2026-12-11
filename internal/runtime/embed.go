@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // Embed 校验调用方与向量模型后批量生成同序向量，用量失败时同时保留已生成结果。
@@ -40,9 +41,14 @@ func (a *Engine) Embed(c *sdk.RPCContext, request llm.EmbedRequest) (llm.EmbedRe
 		return llm.EmbedResponse{}, code.New("unknown embedding model")
 	}
 
+	embedder, ok := selected.Provider.Strategy.(provider.Embedder)
+	if !ok {
+		return llm.EmbedResponse{}, errcode.FailedPrecondition.New("configured model does not support embeddings")
+	}
+
 	// 2. 一次调用为全部输入生成向量。Provider 返回用量时，InputTokens 如实填入响应（0 也保留）并写入用量记录；
 	// 没有用量时 InputTokens 为 nil，不写记录。
-	vectors, usage, err := selected.Client.Embed(c, request.Inputs)
+	vectors, usage, err := embedder.Embed(c, selected.Model, request.Inputs)
 	if err != nil {
 		return llm.EmbedResponse{}, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider embedding failed"), err)
 	}

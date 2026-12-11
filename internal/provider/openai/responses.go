@@ -1,4 +1,4 @@
-package provider
+package openai
 
 import (
 	"bytes"
@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 	openai "github.com/openai/openai-go/v3"
 	openaioption "github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/param"
@@ -18,12 +20,12 @@ import (
 )
 
 // responsesParams 构造 Responses 输入、工具声明及本轮协议重放载荷。
-func responsesParams(model string, request Request) (responses.ResponseNewParams, error) {
+func responsesParams(model string, request provider.Request) (responses.ResponseNewParams, error) {
 	// 1. 完整历史中，推理项紧邻它所属的工具调用。
 	input := responses.ResponseInputParam{}
 	var systems []string
 	for _, message := range request.Messages {
-		if message.Role == RoleSystem {
+		if message.Role == provider.RoleSystem {
 			systems = append(systems, message.Content)
 			continue
 		}
@@ -56,7 +58,7 @@ func responsesParams(model string, request Request) (responses.ResponseNewParams
 			}})
 		}
 		for _, call := range message.ToolCalls {
-			if call.replayProtocol == OpenAIResponses {
+			if call.ReplayProtocol == provider.OpenAIResponses {
 				var items []json.RawMessage
 				if bytes.HasPrefix(bytes.TrimSpace(call.Replay), []byte("[")) {
 					if err := json.Unmarshal(call.Replay, &items); err != nil {
@@ -93,122 +95,127 @@ func responsesParams(model string, request Request) (responses.ResponseNewParams
 	return params, nil
 }
 
-// streamResponses 按 Responses 事件交付文本和工具调用，验证响应完成并汇总用量。
-func (c *Client) streamResponses(ctx context.Context, request Request, emit func(Event) error) (Result, error) {
-	var result Result
+// Stream 按 Responses 事件交付文本和工具调用，验证响应完成并汇总用量。
+func (c *Responses) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+	if err := provider.ValidateRequest(request); err != nil {
+		return provider.Result{}, err
+	}
+	emit = transport.CancelableEmit(ctx, emit)
+
+	var result provider.Result
 	var reasoning []json.RawMessage
 	hasToolCall := false
-	params, err := responsesParams(c.config.Model, request)
+	params, err := responsesParams(request.Model, request)
 	if err != nil {
-		return Result{}, err
+		return provider.Result{}, err
 	}
 	var response *http.Response
-	stream := c.responses.NewStreaming(ctx, params, openaioption.WithResponseInto(&response))
-	defer stream.Close()
-	if response != nil && (response.StatusCode < 200 || response.StatusCode >= 300) {
-		return Result{}, c.sdkError(stream.Err(), response)
+	stream := c.service.NewStreaming(ctx, params, openaioption.WithResponseInto(&response))
+	defer func() { _ = stream.Close() }()
+	if response != nil && (transport.FailedStatus(response.StatusCode)) {
+		return provider.Result{}, sdkError(c.connection, stream.Err(), response)
 	}
 	for stream.Next() {
 		if err := ctx.Err(); err != nil {
-			return Result{}, err
+			return provider.Result{}, err
 		}
 		event := stream.Current()
-		if !sdkFieldsValid[string](event.JSON.Type) {
-			return Result{}, errors.New("invalid field type in Responses stream")
+		if !transport.SDKFieldsValid[string](event.JSON.Type) {
+			return provider.Result{}, errors.New("invalid field type in Responses stream")
 		}
 
 		switch event.Type {
 		case "response.output_text.delta":
-			if !sdkFieldsValid[string](event.JSON.Delta) {
-				return Result{}, errors.New("invalid field type in Responses stream")
+			if !transport.SDKFieldsValid[string](event.JSON.Delta) {
+				return provider.Result{}, errors.New("invalid field type in Responses stream")
 			}
 
 			if event.Delta != "" {
-				if err := emit(Event{Text: event.Delta}); err != nil {
-					return Result{}, err
+				if err := emit(provider.Event{Text: event.Delta}); err != nil {
+					return provider.Result{}, err
 				}
 			}
 		case "response.output_item.done":
-			if !sdkFieldsValid[struct{}](event.JSON.Item) || !sdkFieldsValid[string](event.Item.JSON.Type) {
-				return Result{}, errors.New("invalid field type in Responses stream")
+			if !transport.SDKFieldsValid[struct{}](event.JSON.Item) || !transport.SDKFieldsValid[string](event.Item.JSON.Type) {
+				return provider.Result{}, errors.New("invalid field type in Responses stream")
 			}
 
 			switch event.Item.Type {
 			case "reasoning":
 				var fields map[string]json.RawMessage
 				if err := json.Unmarshal([]byte(event.Item.RawJSON()), &fields); err != nil {
-					return Result{}, fmt.Errorf("decode Responses reasoning item: %w", err)
+					return provider.Result{}, fmt.Errorf("decode Responses reasoning item: %w", err)
 				}
 				delete(fields, "id")
 				raw, err := json.Marshal(fields)
 				if err != nil {
-					return Result{}, fmt.Errorf("encode Responses reasoning replay: %w", err)
+					return provider.Result{}, fmt.Errorf("encode Responses reasoning replay: %w", err)
 				}
 				reasoning = append(reasoning, raw)
 			case "function_call":
 				item := event.Item.AsFunctionCall()
-				if !sdkFieldsValid[string](item.JSON.CallID, item.JSON.Name, item.JSON.Arguments) {
-					return Result{}, errors.New("invalid field type in Responses stream")
+				if !transport.SDKFieldsValid[string](item.JSON.CallID, item.JSON.Name, item.JSON.Arguments) {
+					return provider.Result{}, errors.New("invalid field type in Responses stream")
 				}
-				call := &ToolCall{ID: item.CallID, Name: item.Name, Arguments: json.RawMessage(item.Arguments)}
-				if call.ID == "" || call.Name == "" || !isJSONObject(call.Arguments) {
-					return Result{}, errors.New("invalid tool call in Responses stream")
+				call := &provider.ToolCall{ID: item.CallID, Name: item.Name, Arguments: json.RawMessage(item.Arguments)}
+				if call.ID == "" || call.Name == "" || !transport.IsJSONObject(call.Arguments) {
+					return provider.Result{}, errors.New("invalid tool call in Responses stream")
 				}
 				if len(reasoning) > 0 {
 					var err error
 					call.Replay, err = json.Marshal(reasoning)
 					if err != nil {
-						return Result{}, fmt.Errorf("encode Responses tool replay: %w", err)
+						return provider.Result{}, fmt.Errorf("encode Responses tool replay: %w", err)
 					}
-					call.replayProtocol = OpenAIResponses
+					call.ReplayProtocol = provider.OpenAIResponses
 					reasoning = nil
 				}
-				if err := emit(Event{ToolCall: call}); err != nil {
-					return Result{}, err
+				if err := emit(provider.Event{ToolCall: call}); err != nil {
+					return provider.Result{}, err
 				}
 				hasToolCall = true
 			}
 		case "response.completed", "response.incomplete":
-			if !sdkFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Usage) {
-				return Result{}, errors.New("invalid field type in Responses stream")
+			if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Usage) {
+				return provider.Result{}, errors.New("invalid field type in Responses stream")
 			}
 
-			result.StopReason = StopEnd
+			result.StopReason = provider.StopEnd
 			if hasToolCall {
-				result.StopReason = StopToolUse
+				result.StopReason = provider.StopToolUse
 			}
 			if event.Type == "response.incomplete" {
-				if !sdkFieldsValid[struct{}](event.Response.JSON.IncompleteDetails) || !sdkFieldsValid[string](event.Response.IncompleteDetails.JSON.Reason) {
-					return Result{}, errors.New("invalid field type in Responses stream")
+				if !transport.SDKFieldsValid[struct{}](event.Response.JSON.IncompleteDetails) || !transport.SDKFieldsValid[string](event.Response.IncompleteDetails.JSON.Reason) {
+					return provider.Result{}, errors.New("invalid field type in Responses stream")
 				}
-				result.StopReason = StopReason(event.Response.IncompleteDetails.Reason)
+				result.StopReason = provider.StopReason(event.Response.IncompleteDetails.Reason)
 				if result.StopReason == "max_output_tokens" {
-					result.StopReason = StopMaxTokens
+					result.StopReason = provider.StopMaxTokens
 				}
 			}
 			if usage := event.Response.Usage; event.Response.JSON.Usage.Valid() {
-				if !sdkFieldsValid[int64](usage.JSON.InputTokens, usage.JSON.OutputTokens) {
-					return Result{}, errors.New("invalid field type in Responses stream")
+				if !transport.SDKFieldsValid[int64](usage.JSON.InputTokens, usage.JSON.OutputTokens) {
+					return provider.Result{}, errors.New("invalid field type in Responses stream")
 				}
-				result.Usage = &Usage{InputTokens: int(usage.InputTokens), OutputTokens: int(usage.OutputTokens)}
+				result.Usage = &provider.Usage{InputTokens: int(usage.InputTokens), OutputTokens: int(usage.OutputTokens)}
 			}
 			return result, nil
 		case "response.failed":
-			if !sdkFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Error) || !sdkFieldsValid[string](event.Response.Error.JSON.Message) {
-				return Result{}, errors.New("invalid field type in Responses stream")
+			if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Error) || !transport.SDKFieldsValid[string](event.Response.Error.JSON.Message) {
+				return provider.Result{}, errors.New("invalid field type in Responses stream")
 			}
 
-			return Result{}, fmt.Errorf("Responses provider reported a failure%s", c.errorMessage(event.Response.Error.Message))
+			return provider.Result{}, fmt.Errorf("responses provider reported a failure%s", c.connection.ErrorMessage(event.Response.Error.Message))
 		case "error":
-			if !sdkFieldsValid[string](event.JSON.Message) {
-				return Result{}, errors.New("invalid field type in Responses stream")
+			if !transport.SDKFieldsValid[string](event.JSON.Message) {
+				return provider.Result{}, errors.New("invalid field type in Responses stream")
 			}
 
-			return Result{}, fmt.Errorf("Responses provider reported an error%s", c.errorMessage(event.Message))
+			return provider.Result{}, fmt.Errorf("responses provider reported an error%s", c.connection.ErrorMessage(event.Message))
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return Result{}, c.sdkError(err, response)
+		return provider.Result{}, sdkError(c.connection, err, response)
 	}
-	return Result{}, errors.New("Responses stream ended without a terminal event")
+	return provider.Result{}, errors.New("responses stream ended without a terminal event")
 }

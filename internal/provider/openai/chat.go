@@ -1,4 +1,4 @@
-package provider
+package openai
 
 import (
 	"context"
@@ -8,14 +8,16 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 	openai "github.com/openai/openai-go/v3"
 	openaioption "github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/shared"
 )
 
 // chatParams 为 OpenAI 官方或兼容端点构造消息与工具参数。
-func chatParams(protocol Protocol, model string, request Request) openai.ChatCompletionNewParams {
-	params := openai.ChatCompletionNewParams{Model: shared.ChatModel(model)}
+func chatParams(official bool, request provider.Request) openai.ChatCompletionNewParams {
+	params := openai.ChatCompletionNewParams{Model: shared.ChatModel(request.Model)}
 	for _, message := range request.Messages {
 		for _, result := range message.ToolResults {
 			params.Messages = append(params.Messages, openai.ToolMessage(result.Content, result.ToolCallID))
@@ -25,9 +27,9 @@ func chatParams(protocol Protocol, model string, request Request) openai.ChatCom
 		}
 		var encoded openai.ChatCompletionMessageParamUnion
 		switch message.Role {
-		case RoleSystem:
+		case provider.RoleSystem:
 			encoded = openai.SystemMessage(message.Content)
-		case RoleUser:
+		case provider.RoleUser:
 			encoded = openai.UserMessage(message.Content)
 			if len(message.Images) > 0 {
 				var parts []openai.ChatCompletionContentPartUnionParam
@@ -41,7 +43,7 @@ func chatParams(protocol Protocol, model string, request Request) openai.ChatCom
 				}
 				encoded = openai.UserMessage(parts)
 			}
-		case RoleAssistant:
+		case provider.RoleAssistant:
 			assistant := openai.ChatCompletionAssistantMessageParam{
 				Content: openai.ChatCompletionAssistantMessageParamContentUnion{OfString: openai.String(message.Content)},
 			}
@@ -59,7 +61,7 @@ func chatParams(protocol Protocol, model string, request Request) openai.ChatCom
 		}
 		params.Messages = append(params.Messages, encoded)
 	}
-	if protocol == OpenAI {
+	if official {
 		params.MaxCompletionTokens = openai.Int(int64(request.MaxTokens))
 		params.StreamOptions = openai.ChatCompletionStreamOptionsParam{IncludeUsage: openai.Bool(true)}
 	} else {
@@ -76,36 +78,41 @@ func chatParams(protocol Protocol, model string, request Request) openai.ChatCom
 	return params
 }
 
-// streamOpenAI 消费 Chat Completions 增量，按调用索引组装参数并验证完成原因。
-func (c *Client) streamOpenAI(ctx context.Context, request Request, emit func(Event) error) (Result, error) {
+// Stream 消费 Chat Completions 增量，按调用索引组装参数并验证完成原因。
+func (c *ChatCompletions) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+	if err := provider.ValidateRequest(request); err != nil {
+		return provider.Result{}, err
+	}
+	emit = transport.CancelableEmit(ctx, emit)
+
 	// 1. 逐个读取 SDK chunk，自行按工具索引累积参数。
 	var response *http.Response
-	stream := c.chat.NewStreaming(ctx, chatParams(c.config.Protocol, c.config.Model, request), openaioption.WithResponseInto(&response))
-	defer stream.Close()
-	if response != nil && (response.StatusCode < 200 || response.StatusCode >= 300) {
-		return Result{}, c.sdkError(stream.Err(), response)
+	stream := c.service.NewStreaming(ctx, chatParams(c.official, request), openaioption.WithResponseInto(&response))
+	defer func() { _ = stream.Close() }()
+	if response != nil && (transport.FailedStatus(response.StatusCode)) {
+		return provider.Result{}, sdkError(c.connection, stream.Err(), response)
 	}
-	calls := map[int64]*ToolCall{}
+	calls := map[int64]*provider.ToolCall{}
 	done := false
-	var result Result
+	var result provider.Result
 	for stream.Next() {
 		if err := ctx.Err(); err != nil {
-			return Result{}, err
+			return provider.Result{}, err
 		}
 		chunk := stream.Current()
-		if !sdkFieldsValid[[]struct{}](chunk.JSON.Choices) || !sdkFieldsValid[struct{}](chunk.JSON.Usage) {
-			return Result{}, errors.New("invalid field type in OpenAI-compatible stream")
+		if !transport.SDKFieldsValid[[]struct{}](chunk.JSON.Choices) || !transport.SDKFieldsValid[struct{}](chunk.JSON.Usage) {
+			return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
 		}
 
 		if chunk.JSON.Usage.Valid() {
-			if !sdkFieldsValid[int64](chunk.Usage.JSON.PromptTokens, chunk.Usage.JSON.CompletionTokens) {
-				return Result{}, errors.New("invalid field type in OpenAI-compatible stream")
+			if !transport.SDKFieldsValid[int64](chunk.Usage.JSON.PromptTokens, chunk.Usage.JSON.CompletionTokens) {
+				return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
 			}
-			result.Usage = &Usage{InputTokens: int(chunk.Usage.PromptTokens), OutputTokens: int(chunk.Usage.CompletionTokens)}
+			result.Usage = &provider.Usage{InputTokens: int(chunk.Usage.PromptTokens), OutputTokens: int(chunk.Usage.CompletionTokens)}
 		}
 		for _, choice := range chunk.Choices {
-			if !sdkFieldsValid[string](choice.JSON.FinishReason, choice.Delta.JSON.Content) || !sdkFieldsValid[struct{}](choice.JSON.Delta) || !sdkFieldsValid[[]struct{}](choice.Delta.JSON.ToolCalls) {
-				return Result{}, errors.New("invalid field type in OpenAI-compatible stream")
+			if !transport.SDKFieldsValid[string](choice.JSON.FinishReason, choice.Delta.JSON.Content) || !transport.SDKFieldsValid[struct{}](choice.JSON.Delta) || !transport.SDKFieldsValid[[]struct{}](choice.Delta.JSON.ToolCalls) {
+				return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
 			}
 
 			if choice.FinishReason != "" {
@@ -113,18 +120,18 @@ func (c *Client) streamOpenAI(ctx context.Context, request Request, emit func(Ev
 				result.StopReason = openAIStopReason(choice.FinishReason)
 			}
 			if choice.Delta.Content != "" {
-				if err := emit(Event{Text: choice.Delta.Content}); err != nil {
-					return Result{}, err
+				if err := emit(provider.Event{Text: choice.Delta.Content}); err != nil {
+					return provider.Result{}, err
 				}
 			}
 			for _, part := range choice.Delta.ToolCalls {
-				if !sdkFieldsValid[int64](part.JSON.Index) || !sdkFieldsValid[string](part.JSON.ID, part.Function.JSON.Name, part.Function.JSON.Arguments) || !sdkFieldsValid[struct{}](part.JSON.Function) {
-					return Result{}, errors.New("invalid field type in OpenAI-compatible stream")
+				if !transport.SDKFieldsValid[int64](part.JSON.Index) || !transport.SDKFieldsValid[string](part.JSON.ID, part.Function.JSON.Name, part.Function.JSON.Arguments) || !transport.SDKFieldsValid[struct{}](part.JSON.Function) {
+					return provider.Result{}, errors.New("invalid field type in OpenAI-compatible stream")
 				}
 
 				call := calls[part.Index]
 				if call == nil {
-					call = &ToolCall{}
+					call = &provider.ToolCall{}
 					calls[part.Index] = call
 				}
 				// id 与 name 按规范只在首个分段出现；有的兼容实现在每个分段重复它们，所以取值而不拼接。
@@ -139,34 +146,34 @@ func (c *Client) streamOpenAI(ctx context.Context, request Request, emit func(Ev
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return Result{}, c.sdkError(err, response)
+		return provider.Result{}, sdkError(c.connection, err, response)
 	}
 	if !done {
-		return Result{}, errors.New("OpenAI-compatible stream ended without finish_reason")
+		return provider.Result{}, errors.New("openai-compatible stream ended without finish_reason")
 	}
 
 	// 2. 流无错误且收到 finish_reason 后，按索引交出完整工具调用。
 	for _, index := range slices.Sorted(maps.Keys(calls)) {
 		call := calls[index]
-		if call.ID == "" || call.Name == "" || !isJSONObject(call.Arguments) {
-			return Result{}, errors.New("invalid tool call in OpenAI-compatible stream")
+		if call.ID == "" || call.Name == "" || !transport.IsJSONObject(call.Arguments) {
+			return provider.Result{}, errors.New("invalid tool call in OpenAI-compatible stream")
 		}
-		if err := emit(Event{ToolCall: call}); err != nil {
-			return Result{}, err
+		if err := emit(provider.Event{ToolCall: call}); err != nil {
+			return provider.Result{}, err
 		}
 	}
 	return result, nil
 }
 
 // openAIStopReason 将 Chat Completions 的完成标记映射为公开停止原因。
-func openAIStopReason(reason string) StopReason {
+func openAIStopReason(reason string) provider.StopReason {
 	switch reason {
 	case "stop":
-		return StopEnd
+		return provider.StopEnd
 	case "length":
-		return StopMaxTokens
+		return provider.StopMaxTokens
 	case "tool_calls", "function_call":
-		return StopToolUse
+		return provider.StopToolUse
 	}
-	return StopReason(reason)
+	return provider.StopReason(reason)
 }

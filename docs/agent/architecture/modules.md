@@ -6,7 +6,7 @@
 | --- | --- |
 | `handler` | 装配、迁移、生命周期和 SDK 注册。保留迁移 1～3 及全部已发布表名。 |
 | `runtime` | `Engine` 编排交互与后台轮次、工具循环、斜杠命令、事件、图片转述及 generate/generateStream/embed 服务。 |
-| `config` | 模型/Provider 目录、客户端、重试回退、压缩策略解析、模型管理 HTTP、选项服务及用量存储。 |
+| `config` | 模型与 Provider 目录、策略构造、重试回退、压缩策略解析、模型管理 HTTP、选项服务及用量存储。 |
 | `tools` | `Catalog` 拥有单轮工具与加载状态；`Reporter` 拥有操作上报锁和最近成功目录；统一执行日志及安全调用记录。 |
 | `messaging` | 入站引用与转发展开、目标声明、SendMessage/GetMessageFormat、分段正文流及完整投递回执。 |
 | `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属和 reset 代次，媒体读取与历史重放共用图片校验。 |
@@ -18,10 +18,12 @@
 | `hooks` | 四阶段钩子发现、Patch、提示注入与结果观察，单轮 `Run` 独立持有可变状态。 |
 | `pages` | 管理页路由及 `assets/`，JSON 操作交给领域所有者；Conversations 返回包含 `tool_calls` 的原始条目。 |
 | `httpapi` | 严格单 JSON 值解码及响应编码，统一工具、页面和模型管理的解码机制。 |
-| `provider` | 对外兼容的六种模型协议、单次请求、错误分类及凭据脱敏。 |
+| `provider` | 共享策略接口、请求与结果类型、请求校验和错误分类。 |
+| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；OpenAI Chat Completions 另提供五种单次模型能力。 |
+| `provider/internal/transport` | 共享的 HTTP、SSE、模型分页和凭据脱敏。 |
 | `modelservicecaller`、`mcptest` | 集成测试的真实 SDK 调用方与最小 MCP 协作方。 |
 
-除公开 `provider`、根入口和 `mcptest` 外，上述包均位于 `internal/`。
+除根入口和 `mcptest` 外，上述包均位于 `internal/`。
 
 正文发送器由轮次拥有。缓冲 channel 向 SDK Stream 交付增量；关闭当前段并等待回执后再执行工具。执行入口按顺序收集 `ToolCallRecord`，附到本轮最后一个 assistant 条目；纯工具轮次也产生条目。后续请求追加紧凑安全文本摘要，协议私有重放载荷留在当前轮次。
 

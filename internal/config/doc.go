@@ -1,4 +1,4 @@
-// Package config 解析模型与 Provider 配置，构造客户端、处理重试回退及模型管理接口。
+// Package config 解析模型与 Provider 配置，构造连接策略、处理重试回退及模型管理接口。
 //
 // # 包的组成
 //

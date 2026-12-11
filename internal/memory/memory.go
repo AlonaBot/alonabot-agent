@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
-	agentprovider "github.com/AlonaBot/alonabot-agent/provider"
+	agentprovider "github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
 

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // Unknown 为模型提交的不可见名称生成标准失败，沿用调用日志和历史记录入口。

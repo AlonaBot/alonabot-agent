@@ -18,8 +18,8 @@ import (
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
-	"github.com/AlonaBot/alonabot-agent/provider"
 )
 
 const (

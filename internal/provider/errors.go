@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
 
 // ErrorCategory 为 Provider 失败提供稳定、可本地化的类别值。
@@ -60,13 +62,8 @@ func ClassifyError(err error) ErrorReport {
 		return ErrorReport{Category: ErrorUnknown}
 	}
 
-	var failure *requestFailure
-	hasFailure := errors.As(err, &failure)
-	status := 0
-	if hasFailure {
-		status = failure.status
-	}
-	rawSummary := extractSummary(err, failure)
+	status, connection, message := transport.FailureDetails(err)
+	rawSummary := transport.ErrorSummary(err, message)
 	summary := SanitizeErrorSummary(rawSummary)
 	lower := strings.ToLower(rawSummary)
 
@@ -90,7 +87,7 @@ func ClassifyError(err error) ErrorReport {
 		return ErrorReport{Category: ErrorTimeout, StatusCode: status, Summary: summary}
 	case status >= http.StatusInternalServerError && status < 600:
 		return ErrorReport{Category: ErrorUpstream, StatusCode: status, Summary: summary}
-	case isNetworkError(err, failure):
+	case isNetworkError(err, connection):
 		return ErrorReport{Category: ErrorNetwork, StatusCode: status, Summary: summary}
 	case looksLikeContextLength(lower):
 		return ErrorReport{Category: ErrorContextLength, StatusCode: status, Summary: summary}
@@ -108,38 +105,11 @@ func SanitizeErrorSummary(raw string) string {
 		return ""
 	}
 
-	cleaned = bearerPattern.ReplaceAllString(cleaned, "Bearer "+redactedAPIKey)
-	cleaned = keyKVPattern.ReplaceAllString(cleaned, redactedAPIKey)
-	cleaned = secretPattern.ReplaceAllString(cleaned, redactedAPIKey)
+	cleaned = bearerPattern.ReplaceAllString(cleaned, "Bearer "+transport.RedactedCredential)
+	cleaned = keyKVPattern.ReplaceAllString(cleaned, transport.RedactedCredential)
+	cleaned = secretPattern.ReplaceAllString(cleaned, transport.RedactedCredential)
 	cleaned = urlPattern.ReplaceAllString(cleaned, redactedURL)
 	return strings.Join(strings.Fields(cleaned), " ")
-}
-
-// extractSummary 提取上游错误说明并去除本地固定前缀，保留实际失败文本。
-func extractSummary(err error, failure *requestFailure) string {
-	text := err.Error()
-	if failure != nil && failure.message != "" {
-		text = failure.message
-	}
-
-	if strings.HasPrefix(text, "provider returned HTTP status ") {
-		if _, detail, ok := strings.Cut(text, ": "); ok {
-			return detail
-		}
-		return ""
-	}
-	for _, prefix := range []string{
-		"OpenAI-compatible provider reported an error: ",
-		"Anthropic provider reported an error: ",
-		"send provider request: ",
-		"provider stream: ",
-	} {
-		if trimmed, ok := strings.CutPrefix(text, prefix); ok {
-			return trimmed
-		}
-	}
-
-	return text
 }
 
 // isTimeoutError 识别错误链中的 context 超时及网络超时。
@@ -152,8 +122,8 @@ func isTimeoutError(err error) bool {
 }
 
 // isNetworkError 结合请求阶段与底层网络错误判断连接失败。
-func isNetworkError(err error, failure *requestFailure) bool {
-	if failure != nil && failure.connection {
+func isNetworkError(err error, connection bool) bool {
+	if connection {
 		return true
 	}
 	var operation *net.OpError
@@ -180,4 +150,14 @@ func looksLikeContextLength(lower string) bool {
 		}
 	}
 	return false
+}
+
+// Retryable 识别响应前连接失败及允许重试的 HTTP 状态，已交付后的重试由调用方控制。
+func Retryable(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	status, connection, _ := transport.FailureDetails(err)
+	return connection || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests ||
+		status >= http.StatusInternalServerError && status < 600
 }

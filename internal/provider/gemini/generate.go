@@ -1,35 +1,40 @@
-package provider
+package gemini
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
 
 // geminiURL 在已校验的基础地址上构造 Gemini 流式请求地址。
-func (c *Client) geminiURL() *url.URL {
-	target := c.baseURL.JoinPath("models", url.PathEscape(c.config.Model)+":streamGenerateContent")
+func (c *GenerateContent) geminiURL(model string) *url.URL {
+	target := c.connection.Endpoint("models", url.PathEscape(model)+":streamGenerateContent")
 	target.RawQuery = "alt=sse"
 	return target
 }
 
 // geminiBody 构造 Gemini 消息与函数声明，沿用当前轮次的工具调用签名。
-func geminiBody(request Request) (map[string]any, error) {
+func geminiBody(request provider.Request) (map[string]any, error) {
 	// 1. 保持历史顺序，将工具结果关联到此前的调用。
 	contents := []map[string]any{}
 	systems := []string{}
 	for i, message := range request.Messages {
-		if message.Role == RoleSystem {
+		if message.Role == provider.RoleSystem {
 			systems = append(systems, message.Content)
 			continue
 		}
 		parts := []map[string]any{}
 		for _, result := range message.ToolResults {
-			name, err := toolCallName(request.Messages[:i], result.ToolCallID)
+			name, err := provider.ToolCallName(request.Messages[:i], result.ToolCallID)
 			if err != nil {
 				return nil, err
 			}
@@ -47,13 +52,13 @@ func geminiBody(request Request) (map[string]any, error) {
 		}
 		for _, call := range message.ToolCalls {
 			part := map[string]any{"functionCall": map[string]any{"id": call.ID, "name": call.Name, "args": call.Arguments}}
-			if call.replayProtocol == GeminiGenerateContent {
+			if call.ReplayProtocol == provider.GeminiGenerateContent {
 				part["thoughtSignature"] = call.Replay
 			}
 			parts = append(parts, part)
 		}
 		role := message.Role
-		if role == RoleAssistant {
+		if role == provider.RoleAssistant {
 			role = "model"
 		}
 		contents = append(contents, map[string]any{"role": role, "parts": parts})
@@ -105,26 +110,26 @@ type geminiChunk struct {
 }
 
 // streamGemini 解析 Gemini 流式块并交付文本及工具调用，保留部分用量和上游错误。
-func (c *Client) streamGemini(r io.Reader, emit func(Event) error) (Result, error) {
-	var result Result
+func (c *GenerateContent) streamGemini(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
+	var result provider.Result
 	var finishReason string
 	hasToolCall := false
-	err := readSSE(r, func(_, data string) error {
+	err := transport.ReadSSE(r, func(_, data string) error {
 		// 1. 读取事件级错误与用量；结束原因之后仍可能收到最终用量。
 		var chunk geminiChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			return fmt.Errorf("decode Gemini stream event: %w", err)
 		}
 		if len(chunk.Error) > 0 {
-			return fmt.Errorf("Gemini provider reported an error%s", c.describeError(chunk.Error))
+			return fmt.Errorf("gemini provider reported an error%s", c.connection.DescribeError(chunk.Error))
 		}
 		if usage := chunk.UsageMetadata; usage != nil {
-			result.Usage = &Usage{InputTokens: usage.PromptTokenCount, OutputTokens: usage.CandidatesTokenCount + usage.ThoughtsTokenCount}
+			result.Usage = &provider.Usage{InputTokens: usage.PromptTokenCount, OutputTokens: usage.CandidatesTokenCount + usage.ThoughtsTokenCount}
 		}
 		if len(chunk.Candidates) == 0 {
 			if reason := chunk.PromptFeedback.BlockReason; reason != "" {
 				raw, _ := json.Marshal(reason) // 字符串编码不会失败。
-				return fmt.Errorf("Gemini provider blocked the prompt%s", c.describeError(raw))
+				return fmt.Errorf("gemini provider blocked the prompt%s", c.connection.DescribeError(raw))
 			}
 			return nil
 		}
@@ -136,26 +141,26 @@ func (c *Client) streamGemini(r io.Reader, emit func(Event) error) (Result, erro
 				continue
 			}
 			if part.Text != "" {
-				if err := emit(Event{Text: part.Text}); err != nil {
+				if err := emit(provider.Event{Text: part.Text}); err != nil {
 					return err
 				}
 			}
 			if function := part.FunctionCall; function != nil {
-				call := &ToolCall{ID: function.ID, Name: function.Name, Arguments: function.Args}
+				call := &provider.ToolCall{ID: function.ID, Name: function.Name, Arguments: function.Args}
 				if len(call.Arguments) == 0 {
 					call.Arguments = json.RawMessage(`{}`)
 				}
-				if call.Name == "" || !isJSONObject(call.Arguments) {
+				if call.Name == "" || !transport.IsJSONObject(call.Arguments) {
 					return errors.New("invalid tool call in Gemini stream")
 				}
 				if call.ID == "" {
-					call.ID = newToolCallID()
+					call.ID = provider.NewToolCallID()
 				}
 				if part.ThoughtSignature != "" {
 					call.Replay, _ = json.Marshal(part.ThoughtSignature) // 字符串编码不会失败。
-					call.replayProtocol = GeminiGenerateContent
+					call.ReplayProtocol = provider.GeminiGenerateContent
 				}
-				if err := emit(Event{ToolCall: call}); err != nil {
+				if err := emit(provider.Event{ToolCall: call}); err != nil {
 					return err
 				}
 				hasToolCall = true
@@ -167,23 +172,74 @@ func (c *Client) streamGemini(r io.Reader, emit func(Event) error) (Result, erro
 		return nil
 	})
 	if err != nil {
-		return Result{}, err
+		return provider.Result{}, err
 	}
 	if finishReason == "" {
-		return Result{}, errors.New("Gemini stream ended without finishReason")
+		return provider.Result{}, errors.New("gemini stream ended without finishReason")
 	}
 
 	// 3. 正常 EOF 后统一结束原因，只有完整读完流才算成功。
 	switch finishReason {
 	case "STOP":
-		result.StopReason = StopEnd
+		result.StopReason = provider.StopEnd
 		if hasToolCall {
-			result.StopReason = StopToolUse
+			result.StopReason = provider.StopToolUse
 		}
 	case "MAX_TOKENS":
-		result.StopReason = StopMaxTokens
+		result.StopReason = provider.StopMaxTokens
 	default:
-		result.StopReason = StopReason(finishReason)
+		result.StopReason = provider.StopReason(finishReason)
 	}
 	return result, nil
+}
+
+// GenerateContent 复用 Gemini 流式生成与模型列表的连接。
+type GenerateContent struct {
+	connection *transport.Connection
+}
+
+// NewGenerateContent 构造 Gemini 策略，连接无效时返回校验错误。
+func NewGenerateContent(connection provider.Connection, httpClient *http.Client) (*GenerateContent, error) {
+	headers := http.Header{"X-Goog-Api-Key": {connection.APIKey}}
+	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, headers, httpClient)
+	if err != nil {
+		return nil, err
+	}
+
+	return &GenerateContent{connection: httpConnection}, nil
+}
+
+// Stream 提交 Gemini 生成请求，并按事件顺序交付正文与工具调用。
+func (c *GenerateContent) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
+	// 1. 校验消息并编码 Gemini 请求，模型 ID 写入请求地址。
+	if err := provider.ValidateRequest(request); err != nil {
+		return provider.Result{}, err
+	}
+	body, err := geminiBody(request)
+	if err != nil {
+		return provider.Result{}, err
+	}
+
+	// 2. 发起 SSE 请求，响应成功后逐事件交付内容。
+	stream, err := c.connection.OpenStream(ctx, c.geminiURL(request.Model), transport.SSE, body)
+	if err != nil {
+		return provider.Result{}, err
+	}
+	defer func() { _ = stream.Close() }()
+	return c.streamGemini(stream, emit)
+}
+
+// ListModels 逐页读取 Gemini 模型 ID，并移除资源名称的 models/ 前缀。
+func (c *GenerateContent) ListModels(ctx context.Context) ([]string, string, error) {
+	return c.connection.ListModels(ctx, "models", "pageToken", func(list transport.ModelPage) ([]string, string, error) {
+		if list.Models == nil {
+			return nil, "", transport.ErrMissingModelList
+		}
+
+		ids := make([]string, 0, len(list.Models))
+		for _, model := range list.Models {
+			ids = append(ids, strings.TrimPrefix(model.Name, "models/"))
+		}
+		return ids, list.NextPageToken, nil
+	})
 }

@@ -70,7 +70,7 @@ MCP servers are stored in `mcp.json` in the Agent plugin data directory (`<plugi
 
 `skills_dir` selects an optional external skills directory; the managed skills directory is always available. Relative paths use the plugin working directory. The Skills page supports editing and deletion in both directories; use Reload skills after editing files manually. `llm_service_allowed_plugins` selects plugins allowed to call model services and defaults to `["*"]`.
 
-Management pages expose personas, memory, conversations, and usage. The public provider package is `provider/`, and the implementation is `internal/agent/`. See [development](development.md).
+Management pages expose personas, memory, conversations, and usage. Protocol strategies live in `internal/provider/`. The `internal/config/` package manages the model catalog, and `internal/runtime/` runs conversations. See [development](development.md).
 
 ## Plugin model services and built-in memory
 

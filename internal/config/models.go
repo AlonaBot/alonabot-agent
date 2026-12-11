@@ -11,7 +11,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 //go:embed testdata/model_test.wav
@@ -46,7 +46,7 @@ func (a *Configuration) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
 		return
 	}
-	connection := provider.Config{Protocol: request.Protocol, BaseURL: request.BaseURL, APIKey: request.APIKey}
+	var strategy provider.Provider
 	if request.Provider != "" {
 		if request.Protocol != "" || request.BaseURL != "" || request.APIKey != "" {
 			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Specify a provider name or a connection, not both.")
@@ -57,20 +57,21 @@ func (a *Configuration) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 			agenthttpapi.WriteModelError(w, http.StatusNotFound, "Unknown configured provider.")
 			return
 		}
-		connection = selected.connection
+		strategy = selected.Strategy
 	} else {
-		switch connection.Protocol {
-		case provider.OpenAI, provider.OpenAICompatible, provider.OpenAIResponses, provider.AnthropicMessages, provider.GeminiGenerateContent, provider.OllamaChat:
-		default:
+		connection := provider.Connection{BaseURL: request.BaseURL, APIKey: request.APIKey}
+		var err error
+		strategy, err = newProviderStrategy(request.Protocol, connection, http.DefaultClient)
+		if errors.Is(err, errUnsupportedProtocol) {
 			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Provide a supported provider protocol.")
 			return
 		}
-		if !validProviderBaseURL(connection.BaseURL) || connection.APIKey == "" && connection.Protocol != provider.OllamaChat {
+		if err != nil {
 			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Provide an HTTP(S) base URL without credentials, query or fragment, and the required API key.")
 			return
 		}
 	}
-	ids, description, err := provider.Discover(r.Context(), connection, http.DefaultClient)
+	ids, description, err := strategy.ListModels(r.Context())
 	if err != nil {
 		agenthttpapi.WriteModelError(w, http.StatusBadGateway, modelProbeError(err, "Model discovery"))
 		return
@@ -130,33 +131,57 @@ func probeModel(ctx context.Context, selected *Model) error {
 	switch selected.ModelType {
 	case ModelChat:
 		// 重用各 chat 协议的结束判断，但探测只请求当前端点一次。
-		connection := selected.Provider.connection
-		connection.Model = selected.Model
-		client, err := provider.New(connection, &http.Client{
+		strategy, err := newProviderStrategy(selected.Provider.protocol, selected.Provider.connection, &http.Client{
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		})
 		if err != nil {
 			return err
 		}
-		_, err = client.Stream(ctx, provider.Request{
+		_, err = strategy.Stream(ctx, provider.Request{
+			Model:     selected.Model,
 			MaxTokens: selected.MaxTokens,
 			Messages:  []provider.Message{{Role: provider.RoleUser, Content: "Say hello."}},
 		}, func(provider.Event) error { return nil })
 		return err
 	case modelSpeechToText:
-		_, err := selected.Client.Transcribe(ctx, modelTestWAV)
+		strategy, ok := selected.Provider.Strategy.(provider.Transcriber)
+		if !ok {
+			return errUnsupportedModelCapability
+		}
+
+		_, err := strategy.Transcribe(ctx, selected.Model, modelTestWAV)
 		return err
 	case modelTextToSpeech:
-		_, _, err := selected.Client.Synthesize(ctx, "Hello there.")
+		strategy, ok := selected.Provider.Strategy.(provider.Synthesizer)
+		if !ok {
+			return errUnsupportedModelCapability
+		}
+
+		_, _, err := strategy.Synthesize(ctx, selected.Model, "Hello there.")
 		return err
 	case ModelEmbedding:
-		_, _, err := selected.Client.Embed(ctx, []string{"hello"})
+		strategy, ok := selected.Provider.Strategy.(provider.Embedder)
+		if !ok {
+			return errUnsupportedModelCapability
+		}
+
+		_, _, err := strategy.Embed(ctx, selected.Model, []string{"hello"})
 		return err
 	case modelRerank:
-		_, err := selected.Client.Rerank(ctx, "weather", []string{"It is sunny today.", "The book is on the table."})
+		strategy, ok := selected.Provider.Strategy.(provider.Reranker)
+		if !ok {
+			return errUnsupportedModelCapability
+		}
+
+		_, err := strategy.Rerank(ctx, selected.Model, "weather", []string{"It is sunny today.", "The book is on the table."})
 		return err
 	case modelDecision:
-		_, err := selected.Client.Decide(ctx, "Is the sky usually blue on a clear day?")
+		strategy, ok := selected.Provider.Strategy.(provider.Decider)
+		if !ok {
+			return errUnsupportedModelCapability
+		}
+
+		_, err := strategy.Decide(ctx, selected.Model, "Is the sky usually blue on a clear day?")
 		return err
 	default:
 		return errors.New("unsupported model type")

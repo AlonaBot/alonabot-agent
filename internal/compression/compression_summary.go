@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 const (
@@ -79,7 +79,7 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 				messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Summary so far]\n" + summary})
 			}
 			messages = append(messages, provider.Message{Role: provider.RoleUser, Images: images})
-			request := provider.Request{MaxTokens: limit, Messages: messages}
+			request := provider.Request{Model: model.Model, MaxTokens: limit, Messages: messages}
 			budget := model.ContextWindow - limit
 
 			// 用同一估算器二分查找本批能装下的最长前缀，再回退到 UTF-8 字符边界；剩余文本留给后续批次。
@@ -105,7 +105,7 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 			started := time.Now()
 			slog.Info(fmt.Sprintf("Agent is requesting compression model %s", model.Name), "model", model.Name)
 			var output strings.Builder
-			result, err := model.Client.Stream(s.ctx, request, func(event provider.Event) error {
+			result, err := model.Provider.Strategy.Stream(s.ctx, request, func(event provider.Event) error {
 				if event.ToolCall != nil {
 					return fmt.Errorf("compression model %s returned a tool call", model.Name)
 				}

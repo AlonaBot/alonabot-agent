@@ -64,6 +64,7 @@ For documentation and GitHub metadata, check the changed links, YAML and scripts
 - `internal/handler/`: component assembly; see the [module map](agent/architecture/modules.md) for domain packages
 - `docs/agent/`: maintenance entry, glossary, module dependencies and coding standards
 - `plugin.yaml`: component identity and packaging
-- `provider/`, `mcptest/`: provider protocols and MCP simulator
+- `internal/provider/`: provider interfaces, protocol strategies, and shared HTTP transport
+- `mcptest/`: MCP simulator
 
 [Core development](https://github.com/AlonaBot/AlonaBot/blob/main/docs/en/development/README.md) · [Component developer docs](https://alonabot.github.io/en/docs/tutorial/project)

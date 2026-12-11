@@ -20,8 +20,8 @@ import (
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
+	agentprovider "github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
-	agentprovider "github.com/AlonaBot/alonabot-agent/provider"
 )
 
 // AgentChoice 固定 Agent 选项按钮的动作标识。

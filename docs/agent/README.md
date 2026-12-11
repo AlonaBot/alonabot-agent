@@ -10,4 +10,4 @@
 | 管理 MCP、技能、人格及任务 | [模块地图](architecture/modules.md) | 相应领域包及 `pages` |
 | 编写代码、注释和测试 | [编码规范](standards/README.md) | [开发指南](../development.zh-CN.md) |
 
-组件与 Core 共享的操作键、SDK 接口及协议值由 Core 定义。跨仓变更先与 Router 协调共享契约；公开 `provider` 接口、持久化表名、迁移编号及历史 JSON 字段保持兼容。
+组件与 Core 共享的操作键、SDK 接口及协议值由 Core 定义。跨仓变更先与 Router 协调共享契约；持久化表名、迁移编号及历史 JSON 字段保持兼容。

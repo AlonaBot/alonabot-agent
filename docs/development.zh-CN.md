@@ -64,6 +64,7 @@ WebUI 读取管理页面 HTML 后注入自己选择的公共脚本与样式，�
 - `internal/handler/`: 顶层装配；实现按领域拆分，见[模块地图](agent/architecture/modules.md)
 - `docs/agent/`：维护入口、术语、模块依赖与编码规范
 - `plugin.yaml`: 组件身份与打包声明
-- `provider/`、`mcptest/`：Provider 协议与 MCP 模拟端
+- `internal/provider/`：Provider 接口、协议策略与共享 HTTP 传输
+- `mcptest/`：MCP 模拟端
 
 [Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/zh-CN/development/README.md) · [组件开发文档](https://alonabot.github.io/docs/tutorial/project)

@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
-	"github.com/AlonaBot/alonabot-agent/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // GenerateStream 应用请求级钩子并交付有序文本增量，发送失败时取消上游并保留部分结果。
@@ -40,7 +40,7 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	slog.Info(fmt.Sprintf("Agent is requesting model %s", selected.Name), "caller_plugin_id", c.Caller(), "request_id", requestID)
 
 	// 3. 仅累积已交付增量；回调失败取消上游并保留交付错误。
-	result, err := selected.Client.Stream(ctx, request, func(event provider.Event) error {
+	result, err := selected.Provider.Strategy.Stream(ctx, request, func(event provider.Event) error {
 		if event.ToolCall != nil {
 			return nil
 		}
