@@ -46,7 +46,8 @@ func resolveConversationChain(original message.Chain, forwards []message.Forward
 func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool) (*conversationInput, error) {
 	input := &conversationInput{Attachments: make(map[string]message.MediaSource)}
 	var referenceError error
-	if created, incoming := c.Event().Payload.(*message.CreatedPayload); incoming {
+	created, incoming := c.Event().Payload.(*message.CreatedPayload)
+	if incoming {
 		forwards, err := c.GetSegments[message.ForwardSegment]()
 		if err != nil {
 			return nil, err
@@ -58,8 +59,13 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 		}
 		chain = resolveConversationChain(chain, forwards, references, explicit)
 	}
-	if err := input.readChain(c, chain, "message", false, false); err != nil {
+	addressed := incoming && !explicit && c.IsGroup() && created.ToMe
+	if err := input.readChain(c, chain, "message", addressed, false); err != nil {
 		return nil, errors.Join(err, referenceError)
+	}
+	if addressed && strings.TrimSpace(input.Text.String()) == "" {
+		input.Text.Reset()
+		input.Text.WriteString(c.T("agent.mention_only"))
 	}
 	if referenceError != nil {
 		input.missing("message", referenceError)
@@ -71,10 +77,19 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 }
 
 // readChain 逐项展开消息链，部分读取模式下保留失败位置并继续其余片段。
-func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain message.Chain, path string, nested, partial bool) error {
+func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain message.Chain, path string, prefix, partial bool) error {
 	for index, segment := range chain {
+		// 原地跳过唤醒提及，保留媒体路径中的原始下标。
+		if prefix {
+			text, ok := segment.(message.TextSegment)
+			prefix = ok && strings.TrimSpace(text.Text) == ""
+			if mention, ok := segment.(message.MentionSegment); ok && mention.ExternalUserID == c.Event().AccountID {
+				continue
+			}
+		}
+
 		at := fmt.Sprintf("%s[%d]", path, index)
-		if err := input.readSegment(c, segment, at, nested, partial); err != nil {
+		if err := input.readSegment(c, segment, at, partial); err != nil {
 			if !partial {
 				return err
 			}
@@ -85,7 +100,7 @@ func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain mess
 }
 
 // readSegment 按原片段顺序展开正文、媒体、转发和引用，图片失败时移除媒体授权令牌。
-func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment message.Segment, at string, nested, partial bool) error {
+func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment message.Segment, at string, partial bool) error {
 	switch value := segment.(type) {
 	case message.TextSegment:
 		input.Text.WriteString(value.Text)
@@ -133,9 +148,7 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		input.Attachments[at] = value.Source
 		fmt.Fprintf(&input.Text, "\n[voice %s] %s\n", at, value.Caption)
 	case message.MentionSegment:
-		if nested {
-			fmt.Fprintf(&input.Text, "@%s(%s)", value.Display, value.ExternalUserID)
-		}
+		fmt.Fprintf(&input.Text, "@%s(%s)", value.Display, value.ExternalUserID)
 	}
 	return nil
 }
@@ -150,7 +163,7 @@ func (input *conversationInput) readNode(c *sdk.ContinuationContext, item messag
 		fmt.Fprintf(&input.Text, " time=%s", item.OccurredAt.UTC().Format(time.RFC3339))
 	}
 	input.Text.WriteString("]\n")
-	err := input.readChain(c, item.Chain, path+".chain", true, partial)
+	err := input.readChain(c, item.Chain, path+".chain", false, partial)
 	fmt.Fprintf(&input.Text, "\n[/node %s]\n", path)
 	return err
 }

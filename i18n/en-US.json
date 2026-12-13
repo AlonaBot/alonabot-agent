@@ -132,6 +132,7 @@
     "pages.uploading": "Uploading…",
     "pages.upload_btn": "Upload & install",
     "pages.external_source": "External dir",
+    "agent.mention_only": "The user mentioned you without adding any message text.",
     "agent.input_error": "Could not read the attached media or content. Please resend and try again.",
     "agent.compression_error": "Context processing failed, so this turn stopped. Please try again later, or ask an administrator to check the model capacity and compression settings.",
     "agent.compacted": "Context processed using {mode}: estimated input changed from {before} to {after} tokens.",

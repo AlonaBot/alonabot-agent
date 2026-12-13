@@ -132,6 +132,7 @@
     "pages.uploading": "正在上传…",
     "pages.upload_btn": "上传并安装",
     "pages.external_source": "外部目录",
+    "agent.mention_only": "用户仅点名，没有附带正文。",
     "agent.input_error": "无法读取附带的媒体或文件内容，请重新发送后重试。",
     "agent.compression_error": "上下文处理失败，本轮已停止。请稍后重试，或请管理员检查模型容量与压缩设置。",
     "agent.compacted": "已按 {mode} 处理上下文，估算从 {before} 降至 {after} token。",

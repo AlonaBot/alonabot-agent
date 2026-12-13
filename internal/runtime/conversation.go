@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -129,6 +130,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	incoming := input.Images
 	imagesToSave := incoming
 	plainText := input.Text.String()
+	if !explicit && strings.TrimSpace(plainText) == "" {
+		return nil
+	}
+
 	attached := make([]bool, len(incoming))
 	for index := range attached {
 		attached[index] = true
