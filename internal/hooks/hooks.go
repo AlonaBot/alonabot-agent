@@ -218,7 +218,12 @@ func AgentInjections(values config.Values, skills string, memory *string, profil
 // BeforeRun 按顺序应用轮次钩子的请求替换与注入变更。
 func (h *Run) BeforeRun(ctx context.Context, request *agentapi.RunRequest) error {
 	return hookCall[hook.RunInput, hook.RunPatch](ctx, h, "BeforeRun", func() hook.RunInput {
-		return hook.RunInput{Meta: h.Meta, Request: *request, Inputs: h.Inputs, Injections: h.effective(nil)}
+		view := *request
+		view.Input.Messages = slices.Clone(view.Input.Messages)
+		for i := range view.Input.Messages {
+			view.Input.Messages[i].Media = nil
+		}
+		return hook.RunInput{Meta: h.Meta, Request: view, Inputs: h.Inputs, Injections: h.effective(nil)}
 	}, func(r rpc.Descriptor, p hook.RunPatch) error {
 		return h.applyRunPatch(r, p, request)
 	}, false)
@@ -355,22 +360,27 @@ func (h *Run) OnResponse(ctx context.Context, response llm.Response, err error) 
 // AfterRun 汇总完整轮次用量和投递结果，取消后仍向观察者发布终态。
 func (h *Run) AfterRun(ctx context.Context, err error) {
 	// 1. 仅在每个模型步骤都提供用量时发布合计。
-	input, output := 0, 0
-	complete := true
+	var input, output *int
+	first := true
 	for _, step := range h.Result.Steps {
 		if step.Model != nil {
-			if step.Model.InputTokens == nil || step.Model.OutputTokens == nil {
-				complete = false
-			} else {
-				input += *step.Model.InputTokens
-				output += *step.Model.OutputTokens
+			if first {
+				input, output = new(int), new(int)
+				first = false
+			}
+			if step.Model.InputTokens == nil {
+				input = nil
+			} else if input != nil {
+				*input += *step.Model.InputTokens
+			}
+			if step.Model.OutputTokens == nil {
+				output = nil
+			} else if output != nil {
+				*output += *step.Model.OutputTokens
 			}
 		}
 	}
-	if complete && len(h.Result.Steps) > 0 {
-		h.Result.InputTokens = &input
-		h.Result.OutputTokens = &output
-	}
+	h.Result.InputTokens, h.Result.OutputTokens = input, output
 
 	// 2. 去除原调用取消信号，继续按快照通知观察者。
 	_ = hookCall[hook.RunOutcome, hook.Observed](context.WithoutCancel(ctx), h, "AfterRun", func() hook.RunOutcome {
@@ -428,6 +438,22 @@ func (h *Run) BindSend(catalog *agenttools.Catalog, r *agentmessaging.Round) {
 // HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图。
 func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context) agentconfig.ConversationStream {
 	compression.Hooks = h
+	return h.modelStream(ctx, selected, persona, base, full, prepare, compression, nil)
+}
+
+// IndependentStream 保留独立输入的媒体位置和输出上限，每次尝试使用实际模型准备媒体。
+func (h *Run) IndependentStream(ctx context.Context, input llm.Request, attach func(*agentconfig.Model, []provider.Message) error) agentconfig.ConversationStream {
+	if input.MaxOutputTokens > 0 {
+		h.runMaxTokens = &input.MaxOutputTokens
+	}
+	return h.modelStream(ctx, h.agent.Configuration.Model(input.Model), input.System, func() ([]hook.Injection, error) { return nil, nil }, func(request provider.Request) []provider.Message { return request.Messages }, func(model *agentconfig.Model, current provider.Request, _ string) (provider.Request, error) {
+		current.Messages = slices.Clone(current.Messages)
+		return current, attach(model, current.Messages)
+	}, nil, input.Messages)
+}
+
+// modelStream 在重试外固定请求视图，独立任务直接准备输入，对话轮次按容量压缩历史。
+func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, messages []llm.Message) agentconfig.ConversationStream {
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		// 1. 在尝试循环外应用一次请求钩子，冻结本次 system 和工具子集。
 		injections, err := base()
@@ -440,8 +466,14 @@ func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, perso
 		}
 		originalMessages := full(request)
 		view := hook.RequestView{Persona: persona, Model: selected.Name, MaxOutputTokens: initialTokens, Messages: hookMessages(originalMessages), Tools: hookTools(request.Tools)}
-		turnIndex := len(compression.History)
-		if len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
+		turnIndex := 0
+		if compression != nil {
+			turnIndex = len(compression.History)
+		}
+		for i, m := range messages {
+			view.Messages[i].Media = Metadata(m.Media)
+		}
+		if compression != nil && len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
 			view.Messages[turnIndex].Media = h.Inputs[0].Media
 		}
 		replaced, system, err := h.beforeRequest(ctx, &view, injections)
@@ -465,7 +497,7 @@ func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, perso
 			// 替换视图只携带描述，实际图片按原始消息位置恢复。
 			if replaced {
 				current.Messages = providerMessages(view.Messages)
-				if len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
+				if compression != nil && len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
 					h.RestoreImages(model, &current.Messages[turnIndex])
 				}
 				originals := make(map[string]provider.ToolCall)
@@ -492,6 +524,8 @@ func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, perso
 						current.Messages[mi].ToolCalls[ci] = call
 					}
 				}
+			}
+			if replaced && compression != nil {
 				candidate := *compression
 				candidate.History = nil
 				candidate.Summary = ""

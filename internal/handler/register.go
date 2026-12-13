@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
@@ -87,6 +88,8 @@ func Register(p *sdk.Plugin) {
 	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(configuration.ModelsUsage))
 	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
 	memory.RegisterMemory(p)
+	p.RPC(agent.RunService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Run)
+	p.RPCStream(agent.RunStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.RunStream)
 	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Generate)
 	p.RPCStream(llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.GenerateStream)
 	p.RPC(llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Embed)

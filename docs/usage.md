@@ -78,7 +78,7 @@ Management pages expose personas, memory, conversations, and usage. Protocol str
 
 ## Plugin model services and built-in memory
 
-Plugins can call `llm.Generate` (`@agent/llm.generate`), `llm.GenerateStream` (`@agent/llm.generate.stream`), and `llm.Embed` (`@agent/llm.embed`) through the SDK. All three services support reentrant calls and share `llm_service_allowed_plugins`, including `*`.
+Plugins can call the Agent task services `agent.Run` (`@agent/agent.run`) and `agent.RunStream` (`@agent/agent.run.stream`), plus the no-tool-loop services `llm.Generate` (`@agent/llm.generate`), `llm.GenerateStream` (`@agent/llm.generate.stream`), and `llm.Embed` (`@agent/llm.embed`) through the SDK. These services support reentrant calls. Agent tasks use the caller's accessible tool catalog; a nil `Tools` uses the full catalog and an empty names list disables tools. Independent model-service access shares `llm_service_allowed_plugins`, including `*`.
 
 Pass ordered tokens and MIME types in `llm.Message.Media`. Use incoming tokens or upload with `media.Upload`; the SDK grants access. Images precede text in each message. Captioning adds one `image_caption_model` call per image. Missing required caption models and file, video or audio inputs return `FailedPrecondition` naming the model and modality.
 

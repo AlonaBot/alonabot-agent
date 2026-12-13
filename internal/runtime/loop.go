@@ -27,7 +27,7 @@ var (
 )
 
 // runToolLoop 按实际顺序推进模型和工具，每次工具调用前完成当前正文投递并记录安全调用结果。
-func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord) error {
+func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error) error {
 	if searchTools {
 		catalog.EnableSearch()
 	}
@@ -90,11 +90,28 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			} else {
 				steps++
 			}
-			content, record := tool.Invoke(ctx, call.Arguments)
+			var outcome *agentapi.ToolResult
+			if publish != nil {
+				outcome = &agentapi.ToolResult{Call: agentapi.ToolCall{Name: tool.FullName(), CallID: call.ID, Arguments: call.Arguments}}
+				if err := publish(agentapi.RunEvent{Kind: agentapi.ToolStarted, Call: &outcome.Call}); err != nil {
+					return err
+				}
+			}
+			content, record := tool.Invoke(ctx, call.Arguments, outcome)
 			*records = append(*records, record)
 
 			// 无论工具是否执行（未知工具记为 NotFound 结果），都先记录步骤再检查取消，使 AfterRun 看到完整步骤。
-			h.Result.Steps = append(h.Result.Steps, agentapi.RunStep{Kind: agentapi.ToolStep, RequestID: h.Meta.RequestID, Tool: runToolResult(call, content)})
+			if outcome == nil {
+				outcome = runToolResult(call, content)
+			} else {
+				outcome.Text = content
+			}
+			h.Result.Steps = append(h.Result.Steps, agentapi.RunStep{Kind: agentapi.ToolStep, RequestID: h.Meta.RequestID, Tool: outcome})
+			if publish != nil {
+				if err := publish(agentapi.RunEvent{Kind: agentapi.ToolFinished, Result: outcome}); err != nil {
+					return err
+				}
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}

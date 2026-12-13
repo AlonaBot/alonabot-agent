@@ -200,7 +200,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 		assistant.WriteString(delta.Text)
 		return nil
-	}, h, &round.ToolCalls)
+	}, h, &round.ToolCalls, nil)
 	if runError == nil || errors.Is(runError, ErrToolLimit) {
 		runError = errors.Join(runError, flush())
 	}

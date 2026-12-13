@@ -1,0 +1,112 @@
+package runtime
+
+import (
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/agent"
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/hooks"
+	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/tools"
+)
+
+// Run 执行独立任务，返回已完成步骤和最终错误。
+func (a *Engine) Run(c *sdk.RPCContext, input agent.RunRequest) (agent.RunResult, error) {
+	return a.RunStream(c, input, func(agent.RunEvent) error { return nil })
+}
+
+// RunStream 按执行顺序发布独立任务的正文和工具事件，不加载或写入对话。
+func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(agent.RunEvent) error) (result agent.RunResult, runError error) {
+	// 1. 复用模型服务准入与默认模型，记录原始用户输入的公开描述。
+	selected, _, err := a.prepareGenerate(c, input.Input)
+	if err != nil {
+		return result, err
+	}
+	input.Input.Model = selected.Name
+	var inputs []hook.TurnInput
+	for _, m := range input.Input.Messages {
+		if m.Role == llm.RoleUser {
+			inputs = append(inputs, hook.TurnInput{Text: m.Text, Media: hooks.Metadata(m.Media)})
+		}
+	}
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{}, inputs, false)
+	if h != nil {
+		defer func() { h.AfterRun(c, runError); result = h.Result }()
+	}
+	if err != nil {
+		return result, err
+	}
+
+	// 2. 先固定调用方选择的上界，轮次钩子只能继续收窄。
+	var catalog tools.Catalog
+	if input.Tools == nil || len(input.Tools.Names) > 0 {
+		catalog, err = a.Operations.RunCatalog(c)
+		if err != nil {
+			return result, err
+		}
+		if err := selectRunTools(&catalog, input.Tools); err != nil {
+			return result, err
+		}
+	}
+	if err := h.BeforeRun(c, &input); err != nil {
+		return result, err
+	}
+	if h.RunRequestPatched {
+		if err := selectRunTools(&catalog, input.Tools); err != nil {
+			return result, err
+		}
+	}
+
+	// 3. 每次模型请求沿用独立输入和本轮工具结果，序号由本轮唯一出口分配。
+	db, err := gormdb.Open(c)
+	if err != nil {
+		return result, err
+	}
+	var request provider.Request
+	for _, m := range input.Input.Messages {
+		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text})
+	}
+	stream := h.IndependentStream(c, input.Input, func(model *config.Model, targets []provider.Message) error {
+		return a.attachMedia(c, model, targets, input.Input.Messages)
+	})
+	var sequence uint64
+	publish := func(event agent.RunEvent) error {
+		event.RunID, event.RequestID, event.Sequence = h.Meta.RunID, h.Meta.RequestID, sequence
+		sequence++
+		return emit(event)
+	}
+	var records []memory.ToolCallRecord
+	err = runToolLoop(c, db, request, catalog, false, stream, func(delta messaging.Delta) error {
+		if delta.Flush {
+			return nil
+		}
+		return publish(agent.RunEvent{Kind: agent.TextDelta, Text: delta.Text})
+	}, h, &records, publish)
+	return result, err
+}
+
+// selectRunTools 将 SDK 完整名称映射到本轮模型目录，拒绝目录外的选择。
+func selectRunTools(catalog *tools.Catalog, selection *agent.ToolSelection) error {
+	if selection == nil {
+		return nil
+	}
+	names := make(map[string]string, len(catalog.ByName))
+	for name, tool := range catalog.ByName {
+		names[tool.FullName()] = name
+	}
+	var selected []string
+	for _, full := range selection.Names {
+		name, ok := names[full]
+		if !ok {
+			return errcode.InvalidArgument.Errorf("unknown run tool %q", full)
+		}
+		selected = append(selected, name)
+		delete(names, full)
+	}
+	return hooks.FilterRunTools(catalog, selected)
+}
