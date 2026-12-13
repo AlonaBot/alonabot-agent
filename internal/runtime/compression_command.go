@@ -23,9 +23,13 @@ func compressionFailure(c *sdk.ContinuationContext, err error) error {
 	return c.Reply(agentconfig.FormatErrorSummary(c, "agent.compression_error", err))
 }
 
-// compact 用当前 Profile 的系统段落和搜索模式估算固定开销，再强制压缩当前会话。
+// compact 手动压缩当前会话，群共享会话仅允许机器人管理员操作。
 func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 	c.StopPropagation()
+	if agentmemory.SharedGroupConversation(c) && !c.Has(permissionapi.Admin) {
+		return c.Reply(c.T("agent.compact_shared_denied"))
+	}
+
 	return c.Continue(func(c *sdk.ContinuationContext) error {
 		// 1. 校验聊天模型；持会话锁读取设置、历史和图片后立即解锁，再建立压缩上下文。
 		// focus 在 truncate 模式下被拒绝，summary 模式下追加到摘要提示。

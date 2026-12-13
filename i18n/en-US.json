@@ -136,6 +136,7 @@
     "agent.input_error": "Could not read the attached media or content. Please resend and try again.",
     "agent.compression_error": "Context processing failed, so this turn stopped. Please try again later, or ask an administrator to check the model capacity and compression settings.",
     "agent.compacted": "Context processed using {mode}: estimated input changed from {before} to {after} tokens.",
+    "agent.compact_shared_denied": "Only bot administrators can compact this group's shared conversation.",
     "agent.compact_unchanged": "There is no older context to process.",
     "agent.compact_focus": "The current mode trims history. Ask an administrator to select rolling summary before supplying preservation priorities.",
     "agent.compression_truncate": "trimming",
