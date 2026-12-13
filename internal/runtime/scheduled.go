@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -113,6 +114,16 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 
+	now := time.Now()
+	public, err := agentmessaging.GroupContext(c, task.Target.SID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+	if err != nil {
+		return err
+	}
+	header := fmt.Sprintf("[Scheduled task session=%q time=%s]\n", task.Target.SID, now.Format(time.RFC3339))
+	if len(suffix) > 0 && suffix[0].Role == provider.RoleUser {
+		suffix[0].Content = public + header + suffix[0].Content
+	}
+
 	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
 	if err != nil {
 		return err
@@ -160,7 +171,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 				if err != nil || result.Status != message.SendAccepted {
 					content = "[body delivery incomplete]\n" + chunk + "\n" + agentmessaging.MessageJSON(agentmessaging.SendReceipt(result, err))
 				}
-				round.History = append(round.History, agentmemory.Entry{Role: provider.RoleAssistant, Content: content})
+				round.History = append(round.History, agentmemory.Entry{Role: provider.RoleAssistant, Content: content, References: result.Refs()})
 			}
 			if err != nil {
 				return err
@@ -211,7 +222,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 
 	// 5. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
-	userJSON, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt})
+	userJSON, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt, EventHeader: header})
 	if err != nil {
 		return err
 	}

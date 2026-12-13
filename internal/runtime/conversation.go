@@ -38,6 +38,9 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_mention_only")) {
+			return nil
+		}
 		selected := a.Configuration.Model(c.Config().String("chat_model"))
 		if selected == nil || selected.ModelType != agentconfig.ModelChat {
 			missingChatModel.Do(func() {
@@ -194,7 +197,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	originalText := plainText
-	if h.RunRequestPatched {
+	header := agentmessaging.EventHeader(c.Event(), c.Config().Bool("show_group_name"))
+	public, err := agentmessaging.GroupContext(c, c.Session(), c.Config().Bool("group_context"), settings.ArchiveSince, c.Event().OccurredAt, c.Event().Ref(), history)
+	if err != nil {
+		return err
+	}
+	if len(turnMessages) > 0 && turnMessages[0].Role == provider.RoleUser {
+		turnMessages[0].Content = public + header + turnMessages[0].Content
+	}
+	plainText = public + header + plainText
+	if h.RunRequestPatched && len(incoming) > 0 {
 		plainText = turnMessages[0].Content
 	}
 	var prefix []provider.Message
@@ -297,6 +309,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
 	user := agentmemory.Entry{Role: provider.RoleUser, Content: originalText, ImagePaths: input.ImagePaths}
+	user.EventHeader = header
+	if ref := c.Event().Ref(); ref != "" {
+		user.References = []string{ref}
+	}
 	if usedCaption {
 		user.Content = *captioned + originalText
 		imagesToSave = nil

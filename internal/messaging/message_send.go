@@ -156,7 +156,11 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 		result, err = r.conversation.Send(chain, sendapi.Options{KeepSegmentIndexes: true, ReplyConfig: true})
 	}
 	receipt := SendReceipt(result, err)
-	r.History = append(r.History, agentmemory.Entry{Role: agentprovider.RoleAssistant, Category: "rich", Content: summary + "\n" + MessageJSON(receipt)})
+	var refs []string
+	if result != nil {
+		refs = result.Refs()
+	}
+	r.History = append(r.History, agentmemory.Entry{Role: agentprovider.RoleAssistant, Category: "rich", References: refs, Content: summary + "\n" + MessageJSON(receipt)})
 	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
 	return MessageJSON(receipt), nil
 }

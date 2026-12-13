@@ -61,6 +61,9 @@ func Register(p *sdk.Plugin) {
 		{ID: 4, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&config.ModelCapability{})
 		}},
+		{ID: 5, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
+		}},
 	})
 	p.OnStart(func(ctx context.Context) error {
 		parsed, err := config.ReadConfiguration(p.Config())

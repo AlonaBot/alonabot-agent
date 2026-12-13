@@ -81,7 +81,7 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if err := input.readChain(c, chain, "message", addressed, false); err != nil {
 		return nil, errors.Join(err, referenceError)
 	}
-	if addressed && strings.TrimSpace(input.Text.String()) == "" {
+	if addressed && MentionOnly(c.Event()) {
 		input.Text.Reset()
 		input.Text.WriteString(c.T("agent.mention_only"))
 	}
@@ -102,6 +102,7 @@ func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain mess
 			text, ok := segment.(message.TextSegment)
 			prefix = ok && strings.TrimSpace(text.Text) == ""
 			if mention, ok := segment.(message.MentionSegment); ok && mention.ExternalUserID == c.Event().AccountID {
+				prefix = true
 				continue
 			}
 		}
