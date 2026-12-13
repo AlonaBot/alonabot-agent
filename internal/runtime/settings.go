@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentpersonas "github.com/AlonaBot/alonabot-agent/internal/personas"
 	"gorm.io/gorm"
 )
@@ -29,6 +30,9 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	p.Command("profile").Args("name").Optional("name").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
 	p.Command("new").Alias("reset").Permission(permissionapi.User).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
+		if agentmemory.SharedGroupConversation(c) && !c.Has(permissionapi.Admin) {
+			return c.Reply(c.T("agent.reset_shared_denied"))
+		}
 		if err := a.Memory.ResetConversation(c); err != nil {
 			return err
 		}

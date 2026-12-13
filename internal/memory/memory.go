@@ -76,17 +76,25 @@ type chatIdentity interface {
 	User() string
 }
 
-// ConversationKey 沿用聊天存储键，在启用群成员会话时追加可信用户身份。
-func ConversationKey(c interface {
+// conversationIdentity 提供会话分流所需的可信身份和配置。
+type conversationIdentity interface {
 	chatIdentity
 	Config() config.Values
 	ChatType() message.ChatType
-}) (string, error) {
+}
+
+// SharedGroupConversation 判断群聊是否共用历史，缺少成员身份时仍使用共享键。
+func SharedGroupConversation(c conversationIdentity) bool {
+	return c.ChatType() == message.ChatGroup && (!c.Config().Bool("member_sessions") || c.User() == "")
+}
+
+// ConversationKey 沿用聊天存储键，仅为独立群成员会话追加可信用户身份。
+func ConversationKey(c conversationIdentity) (string, error) {
 	key, err := sessionKey(c)
 	if err != nil {
 		return "", err
 	}
-	if c.Config().Bool("member_sessions") && c.ChatType() == message.ChatGroup && c.User() != "" {
+	if c.ChatType() == message.ChatGroup && !SharedGroupConversation(c) {
 		return key + "@" + c.User(), nil
 	}
 	return key, nil

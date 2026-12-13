@@ -8,7 +8,9 @@
 
 发送 `/ask 你好` 发起对话，发送 `/new`（别名 `/reset`）清空当前会话。自由对话由当前 Profile 的 `triggers` 控制：`mention`、`wake_word`、`private`，默认为 `["private", "mention"]`（私聊与群聊提及或回复），已保存的显式值保持不变，设为 `[]` 可关闭自由对话；`wake_words` 提供唤醒词。管理员可用 `/agent on`、`/agent off` 切换自由对话，`/provider` 查看或选择聊天模型，`/persona` 查看或选择人设，`/profile` 查看或选择配置文件。
 
-`member_sessions` 默认为 false，可按成员分开群聊。`max_attempts` 默认为 3，包含首次调用；`fallback_chat_models` 指定备用聊天模型。`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
+群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new` 或 `/reset` 重置共享会话，平台群主或群管理员身份本身不授予此权限。私聊和群内独立会话可由本人重置。
+
+`max_attempts` 默认为 3，包含首次调用；`fallback_chat_models` 指定备用聊天模型。`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
 
 自由对话按路径命令、已注册的正则与文本命令、Agent、Raw 和其余消息事件的顺序处理。Agent 成功接纳对话后停止后续传播，避免同一条消息又被复读或其他监听器回复；未命中触发条件或缺少默认聊天模型时，后续插件继续处理。已接纳对话的模型错误由 Agent 反馈。需要同时使用包含此分发顺序修复的 Core。
 
