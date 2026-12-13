@@ -11,8 +11,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
+	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -28,7 +30,7 @@ func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Re
 	}
 
 	// 2. 请求钩子只应用一次；defer 观察后续生成或用量记录的最终结果。
-	h, selected, request, err := a.Hooks.GenerateHooks(c, selected, request)
+	h, selected, request, err := a.generateRequest(c, selected, request, input.Messages)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -93,16 +95,8 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 	if err := a.allowModelService(c); err != nil {
 		return nil, provider.Request{}, err
 	}
-	if len(input.Messages) == 0 {
-		return nil, provider.Request{}, errcode.InvalidArgument.New("messages must not be empty")
-	}
-	for _, message := range input.Messages {
-		if message.Role != provider.RoleUser && message.Role != provider.RoleAssistant {
-			return nil, provider.Request{}, errcode.InvalidArgument.New("message role must be user or assistant")
-		}
-	}
-	if input.MaxOutputTokens < 0 {
-		return nil, provider.Request{}, errcode.InvalidArgument.New("max_output_tokens must be non-negative")
+	if err := llm.Validate(input); err != nil {
+		return nil, provider.Request{}, err
 	}
 
 	name := input.Model
@@ -130,4 +124,45 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 	}
 
 	return selected, request, nil
+}
+
+// generateRequest 按钩子选定的模型处理原始授权，系统消息占据首位。
+func (a *Engine) generateRequest(c *sdk.RPCContext, selected *agentconfig.Model, request provider.Request, messages []llm.Message) (*agenthooks.Run, *agentconfig.Model, provider.Request, error) {
+	h, selected, request, err := a.Hooks.GenerateHooks(c, selected, request, messages)
+	if err != nil {
+		return h, selected, request, err
+	}
+	for i, m := range messages {
+		var captions strings.Builder
+		for _, part := range m.Media {
+			modality := part.Modality()
+			caption := a.Configuration.Model(c.Config().String("image_caption_model"))
+			direct := selected.AcceptsImages() && m.Role == llm.RoleUser
+			if modality != agentconfig.ModalityImage || !direct && (caption == nil || !caption.AcceptsImages()) {
+				return h, selected, request, errcode.FailedPrecondition.New(fmt.Sprintf("model %s does not support %s input for %s", selected.Name, modality, m.Role))
+			}
+			image, err := agentmemory.ReadTokenImage(c, message.MediaSource{MediaRef: part.Token}, part.MIME)
+			if err != nil {
+				return h, selected, request, fmt.Errorf("read image: %w", err)
+			}
+			target := &request.Messages[i+1]
+			if direct {
+				target.Images = append(target.Images, image)
+				continue
+			}
+			db, err := gormdb.Open(c)
+			if err != nil {
+				return h, selected, request, err
+			}
+			text, err := a.describeImage(c, db, caption, image)
+			if err != nil {
+				return h, selected, request, err
+			}
+			captions.WriteString(text)
+		}
+		if captions.Len() > 0 {
+			request.Messages[i+1].Content = captions.String() + request.Messages[i+1].Content
+		}
+	}
+	return h, selected, request, nil
 }

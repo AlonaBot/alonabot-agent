@@ -388,10 +388,10 @@
           "type": "chat"
         }
       },
-      "image_input": {
-        "type": "bool",
-        "description": "Image input",
-        "default": false,
+      "input_modalities": {
+        "type": "list",
+        "description": "Input modalities (image, file, video, audio)",
+        "default": [],
         "condition": {
           "type": "chat"
         }

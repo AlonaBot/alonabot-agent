@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
@@ -30,8 +31,17 @@ const (
 // ErrCompression 标识上下文预算或摘要过程失败。
 var ErrCompression = errors.New("context compression failed")
 
+// CompactHooks 在摘要前收集重点，在检查点发布后通知观察者。
+type CompactHooks interface {
+	BeforeCompact(context.Context, *hook.CompactInput) error
+	AfterCompact(context.Context, hook.CompactOutcome)
+}
+
 // Context 保存一轮的原始历史与可压缩视图；成功 Prepare 后整体替换，失败保留上一份视图。
 type Context struct {
+	Hooks          CompactHooks
+	Focus          string
+	pending        []hook.CompactOutcome
 	agent          *Coordinator
 	ctx            context.Context
 	db             *gorm.DB
@@ -190,7 +200,7 @@ func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Mess
 		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier conversation summary]\n" + s.Summary})
 	}
 	for _, entry := range s.visibleHistory(legacy) {
-		messages = append(messages, agentmemory.ReplayImages(entry, s.images, model.ImageInput))
+		messages = append(messages, agentmemory.ReplayImages(entry, s.images, model.AcceptsImages()))
 	}
 	messages = append(messages, suffix...)
 	if s.WorkingSummary != "" {
@@ -270,9 +280,16 @@ func (s *Context) Prepare(model *agentconfig.Model, prefix, suffix []provider.Me
 
 	// 4. 覆盖范围或摘要有变化时追加检查点条目（不改动已有条目的位置），再替换 s 并记录压缩结果。
 	if candidate.covered != s.covered || candidate.Summary != s.Summary {
-		if err := candidate.publish(); err != nil {
+		published, err := candidate.publish()
+		if err != nil {
 			return provider.Request{}, fmt.Errorf("%w: %w", ErrCompression, err)
 		}
+		if published {
+			for _, outcome := range candidate.pending {
+				candidate.Hooks.AfterCompact(s.ctx, outcome)
+			}
+		}
+		candidate.pending = nil
 	}
 	candidate.LastRequest = current
 	*s = candidate
@@ -312,7 +329,7 @@ func (s *Context) reduce(model *agentconfig.Model, target, needed int, force boo
 				break // /compact 且估算本未超出 target 时，不移除最后一个完整轮次。
 			}
 			for _, entry := range history[end:next] {
-				removed += estimateMessage(agentmemory.ReplayImages(entry, s.images, model.ImageInput))
+				removed += estimateMessage(agentmemory.ReplayImages(entry, s.images, model.AcceptsImages()))
 			}
 			end = next
 		}
@@ -320,21 +337,39 @@ func (s *Context) reduce(model *agentconfig.Model, target, needed int, force boo
 			return false, nil
 		}
 
+		input := hook.CompactInput{Mode: hook.CompactTrim, Focus: s.Focus}
+		if s.Policy.Mode == agentconfig.CompressionSummary {
+			input.Mode = hook.CompactSummary
+		}
+		for _, entry := range history[:end] {
+			input.Records = append(input.Records, hook.CompactRecord{Speaker: entry.Speaker, Role: hook.Role(entry.Role), Text: agentmemory.ReplayImages(entry, nil, false).Content})
+		}
+		if err := s.Hooks.BeforeCompact(s.ctx, &input); err != nil {
+			return false, err
+		}
 		if s.Policy.Mode == agentconfig.CompressionSummary {
 			messages := make([]provider.Message, 0, end)
 			for _, entry := range history[:end] {
-				message := agentmemory.ReplayImages(entry, s.images, s.summaryModel(model).ImageInput)
+				message := agentmemory.ReplayImages(entry, s.images, s.summaryModel(model).AcceptsImages())
 				if entry.Speaker != "" {
 					message.Content = "[Speaker: " + entry.Speaker + "]\n" + message.Content
 				}
 				messages = append(messages, message)
 			}
-			summary, err := s.summarize(s.summaryModel(model), s.Summary, messages, target/summaryBudgetParts)
+			summaryContext := *s
+			if input.Focus != "" {
+				summaryContext.Policy.Prompt += "\nFor this manual compaction, preserve: " + input.Focus
+			}
+			for _, focus := range input.Contributions {
+				summaryContext.Policy.Prompt += "\n[" + focus.PluginID + "] " + focus.Text
+			}
+			summary, err := summaryContext.summarize(s.summaryModel(model), s.Summary, messages, target/summaryBudgetParts)
 			if err != nil {
 				return false, err
 			}
 			s.Summary = summary
 		}
+		s.pending = append(s.pending, hook.CompactOutcome{Meta: input.Meta, Trigger: input.Trigger, Mode: input.Mode, Records: input.Records, Summary: s.Summary})
 		s.covered = history[end-1].Seq
 		return true, nil
 	}
@@ -381,40 +416,40 @@ func (s *Context) reduce(model *agentconfig.Model, target, needed int, force boo
 }
 
 // publish 持会话锁核对 reset 代次后追加检查点，已有更新检查点时保留较新的覆盖范围。
-func (s *Context) publish() error {
+func (s *Context) publish() (bool, error) {
 	lock := s.agent.Memory.SessionLock(s.session)
 	lock.Lock()
 	defer lock.Unlock()
 	settings, err := s.agent.Memory.Settings(s.ctx, s.session, s.db)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if settings.ResetGeneration != s.generation {
-		return errors.New("conversation was reset during compression")
+		return false, errors.New("conversation was reset during compression")
 	}
 
 	entries, err := agentmemory.ReadConversation(s.ctx, s.session)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(entries) == 0 || entries[len(entries)-1].Seq < s.covered {
-		return errors.New("conversation history was cleared during compression")
+		return false, errors.New("conversation history was cleared during compression")
 	}
 	for _, entry := range entries {
 		if entry.Category == compressionEntry && entry.Compression != nil && entry.Compression.Mode == s.Policy.Mode && entry.Compression.ThroughSequence > s.covered {
-			return nil // 更晚的轮次已发布覆盖范围更大的检查点。
+			return false, nil // 更晚的轮次已发布覆盖范围更大的检查点。
 		}
 	}
 
 	entry, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Category: compressionEntry, Content: s.Summary, Compression: &agentmemory.Checkpoint{Mode: s.Policy.Mode, ThroughSequence: s.covered}})
 	if err != nil {
-		return fmt.Errorf("encode compression checkpoint: %w", err)
+		return false, fmt.Errorf("encode compression checkpoint: %w", err)
 	}
 	if _, err := conversation.Append(s.ctx, s.session, entry); err != nil {
-		return fmt.Errorf("append compression checkpoint: %w", err)
+		return false, fmt.Errorf("append compression checkpoint: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 // Coordinator 拥有每个模型的 EMA 校准状态，借用配置和会话存储完成预算管理。

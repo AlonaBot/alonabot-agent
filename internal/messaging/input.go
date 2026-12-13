@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -14,11 +15,28 @@ import (
 
 // conversationInput 汇集当前用户轮次的正文、图片和可复用附件，引用作者仅作为内容来源。
 type conversationInput struct {
+	Media       []llm.MediaPart // 按片段顺序提供给钩子的无令牌描述。
 	Text        strings.Builder
 	Images      []provider.Image
 	ImagePaths  []string // 与 images 同序；无转发或引用时为 nil，省略路径图例。
 	hasNodes    bool
 	Attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
+}
+
+// attachment 将可复用来源与钩子可见的描述分开保存。
+func (input *conversationInput) attachment(at string, source message.MediaSource, mime, filename string) {
+	input.Attachments[at] = source
+	part := llm.MediaPart{MIME: mime, Filename: filename}
+	if source.MIME != "" {
+		part.MIME = source.MIME
+	}
+	if incoming := source.Incoming; incoming != nil {
+		part.Size = incoming.Size
+		if incoming.MIME != "" {
+			part.MIME = incoming.MIME
+		}
+	}
+	input.Media = append(input.Media, part)
 }
 
 // resolveConversationChain 保持入站片段次序，按 SDK 结果展开转发和引用并补回命令引用。
@@ -107,7 +125,7 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 	case message.MarkdownSegment:
 		input.Text.WriteString(value.Content)
 	case message.ImageSegment:
-		input.Attachments[at] = value.Source
+		input.attachment(at, value.Source, "", "")
 		if value.Caption != "" {
 			input.Text.WriteString(value.Caption)
 		}
@@ -121,6 +139,9 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 			return fmt.Errorf("%s: %s", at, detail)
 		}
 		input.Images = append(input.Images, image)
+		if input.Media[len(input.Media)-1].MIME == "" {
+			input.Media[len(input.Media)-1].MIME = image.MediaType
+		}
 		input.ImagePaths = append(input.ImagePaths, at)
 		fmt.Fprintf(&input.Text, "\n[image: %s]\n", at)
 	case message.ForwardSegment:
@@ -139,13 +160,13 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 			}
 		}
 	case message.FileSegment:
-		input.Attachments[at] = value.Source
+		input.attachment(at, value.Source, value.MIME, value.Filename)
 		fmt.Fprintf(&input.Text, "\n[file %s name=%q mime=%q] %s\n", at, value.Filename, value.MIME, value.Caption)
 	case message.VideoSegment:
-		input.Attachments[at] = value.Source
+		input.attachment(at, value.Source, "", "")
 		fmt.Fprintf(&input.Text, "\n[video %s] %s\n", at, value.Caption)
 	case message.VoiceSegment:
-		input.Attachments[at] = value.Source
+		input.attachment(at, value.Source, "", "")
 		fmt.Fprintf(&input.Text, "\n[voice %s] %s\n", at, value.Caption)
 	case message.MentionSegment:
 		fmt.Fprintf(&input.Text, "@%s(%s)", value.Display, value.ExternalUserID)

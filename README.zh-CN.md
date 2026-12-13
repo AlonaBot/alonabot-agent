@@ -52,7 +52,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 ## 配置
 
 1. 在 WebUI **「模型」**页添加提供商，填写名称、协议、服务地址和 API 密钥。Ollama 可留空 API 密钥。
-2. 添加引用该提供商的对话模型，填写模型 ID；模型支持图片时开启 `image_input`。
+2. 添加引用该提供商的对话模型，填写模型 ID；模型支持图片时在 `input_modalities` 中加入 `image`。
 3. 在当前配置文件中，将 `chat_model` 设为该模型的配置名称。
 4. 在已接入 AlonaBot 的会话中发送 `/ask 你好`。发送 `/new`（别名 `/reset`）清空当前会话。
 
@@ -65,7 +65,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 | `models[].type` | 模型类型；对话使用 `chat` | `chat` |
 | `models[].max_tokens` | 对话模型的最大输出 token 数，至少为 1 | `2048` |
 | `models[].context_window` | 模型上下文容量（token），应大于最大输出；0 表示未知 | `0` |
-| `models[].image_input` | 对话模型是否接收图片 | `false` |
+| `models[].input_modalities` | 文本以外的输入模态，当前可直接发送图片 | `[]` |
 | `chat_model` | 使用的对话模型配置名称 | 未指定 |
 | `default_persona` | 当前配置文件选择的人设 | 未指定 |
 | `history_entries` | 裁剪模式或容量未知时的历史条数 | `20` |

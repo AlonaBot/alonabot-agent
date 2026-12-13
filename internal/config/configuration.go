@@ -1,9 +1,12 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
@@ -37,13 +40,62 @@ const (
 
 // Model 关联具名模型、所属 Provider 及输入输出容量。
 type Model struct {
-	Name          string // 配置中的模型名，请求与配置引用都用它。
-	Provider      *Provider
-	ModelType     string // model* 常量之一。
-	MaxTokens     int    // 单次请求的输出上限，只有 chat 模型配置。
-	Model         string // 发给提供商的远端模型 ID。
-	ImageInput    bool   // chat 模型是否接受图片输入。
-	ContextWindow int    // 0 表示尚未配置容量，聊天沿用历史条数。
+	Name            string // 配置中的模型名，请求与配置引用都用它。
+	Provider        *Provider
+	ModelType       string   // model* 常量之一。
+	MaxTokens       int      // 单次请求的输出上限，只有 chat 模型配置。
+	Model           string   // 发给提供商的远端模型 ID。
+	InputModalities []string // 文本以外的输入模态。
+	ContextWindow   int      // 0 表示尚未配置容量，聊天沿用历史条数。
+}
+
+// ModalityImage 对应 SDK MediaPart.Modality 对图片返回的模态名。
+const ModalityImage = "image"
+
+// AcceptsImages 判断模型是否启用图片输入。
+func (m *Model) AcceptsImages() bool { return slices.Contains(m.InputModalities, ModalityImage) }
+
+// MigrateModels 在 Schema 补默认值前转换旧开关，已有模态列表优先。
+func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, err
+	}
+	if root["models"] == nil {
+		return raw, nil
+	}
+	var models []map[string]json.RawMessage
+	if err := json.Unmarshal(root["models"], &models); err != nil {
+		return nil, fmt.Errorf("decode models: %w", err)
+	}
+	changed := false
+	for i, m := range models {
+		old, ok := m["image_input"]
+		if !ok {
+			continue
+		}
+		if m["input_modalities"] == nil {
+			switch string(old) {
+			case "true":
+				m["input_modalities"] = json.RawMessage(`["image"]`)
+			case "false":
+				m["input_modalities"] = json.RawMessage(`[]`)
+			default:
+				return nil, fmt.Errorf("$.models[%d].image_input: expected boolean", i)
+			}
+		}
+		delete(m, "image_input")
+		changed = true
+	}
+	if !changed {
+		return raw, nil
+	}
+	encoded, err := json.Marshal(models)
+	if err != nil {
+		return nil, err
+	}
+	root["models"] = encoded
+	return json.Marshal(root)
 }
 
 // Configuration 保存启动时通过校验的 Provider、模型与全局配置，生命周期内由各领域只读使用。
@@ -111,7 +163,14 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 		}
 		if selected.ModelType == ModelChat {
 			selected.MaxTokens = int(item.Int("max_tokens"))
-			selected.ImageInput = item.Bool("image_input")
+			selected.InputModalities = item.Strings("input_modalities")
+			for _, modality := range selected.InputModalities {
+				switch modality {
+				case ModalityImage, "file", "video", "audio":
+				default:
+					return Configuration{}, fmt.Errorf("%s.input_modalities: unknown modality %q", path, modality)
+				}
+			}
 			selected.ContextWindow = int(item.Int("context_window"))
 			if selected.MaxTokens < 1 {
 				return Configuration{}, fmt.Errorf("%s.max_tokens: must be at least 1", path)
@@ -147,8 +206,8 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 	}
 	if name := values.String("image_caption_model"); name != "" {
 		selected := result.Model(name)
-		if selected == nil || selected.ModelType != ModelChat || !selected.ImageInput {
-			return Configuration{}, fmt.Errorf("$.image_caption_model: must name a configured chat model with image_input enabled")
+		if selected == nil || selected.ModelType != ModelChat || !selected.AcceptsImages() {
+			return Configuration{}, fmt.Errorf("$.image_caption_model: must name a configured chat model with image in input_modalities")
 		}
 	}
 	result.ImageCaptionPrompt = values.String("image_caption_prompt")

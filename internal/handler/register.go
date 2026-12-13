@@ -26,6 +26,7 @@ import (
 // Register 装配领域状态、持久化迁移和所有 SDK 生命周期及业务入口。
 func Register(p *sdk.Plugin) {
 	// 1. 建立领域状态和单向依赖；MCP 目录变化由工具目录拥有者上报。
+	p.OnConfigLoad(config.MigrateModels)
 	configuration := &config.Configuration{}
 	store := &memory.Store{}
 	directory := &skills.Directory{}

@@ -36,18 +36,19 @@ const allHookPlugins = "*"
 
 // Run 固定轮次服务快照并保存注入、模型步骤、工具步骤和实际投递结果。
 type Run struct {
-	agent             *Dispatcher        // agent 指向本轮使用的组件及配置。
-	Meta              hook.Meta          // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
-	routes            []rpc.Descriptor   // routes 保存开始时准入并排序的服务快照，整轮保持不变。
-	injections        []hook.Injection   // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
-	Inputs            []hook.TurnInput   // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
-	deliveries        []hook.Delivery    // deliveries 按实际投递顺序保存正文、消息句柄与失败。
-	Result            agentapi.RunResult // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
-	RunRequestPatched bool               // runRequestPatched 记录本轮是否已应用 RunPatch.Request，即使消息文本保持相同。
-	HistoryWritten    bool               // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
-	runMaxTokens      *int               // runMaxTokens 保存 BeforeRun 覆盖的输出上限；nil 表示沿用各模型配置。
-	requestMaxTokens  *int               // requestMaxTokens 保存当前请求的输出上限；请求开始时继承 runMaxTokens，nil 表示沿用模型配置。
-	RequestTools      *[]string          // requestTools 保存当前请求实际可见的工具名；首次请求 Patch 完成前为 nil。
+	RestoreImages     func(*agentconfig.Model, *provider.Message) // 对话请求替换后按实际尝试模型恢复本轮图片或转述。
+	agent             *Dispatcher                                 // agent 指向本轮使用的组件及配置。
+	Meta              hook.Meta                                   // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
+	routes            []rpc.Descriptor                            // routes 保存开始时准入并排序的服务快照，整轮保持不变。
+	injections        []hook.Injection                            // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
+	Inputs            []hook.TurnInput                            // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
+	deliveries        []hook.Delivery                             // deliveries 按实际投递顺序保存正文、消息句柄与失败。
+	Result            agentapi.RunResult                          // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
+	RunRequestPatched bool                                        // runRequestPatched 记录本轮是否已应用 RunPatch.Request，即使消息文本保持相同。
+	HistoryWritten    bool                                        // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
+	runMaxTokens      *int                                        // runMaxTokens 保存 BeforeRun 覆盖的输出上限；nil 表示沿用各模型配置。
+	requestMaxTokens  *int                                        // requestMaxTokens 保存当前请求的输出上限；请求开始时继承 runMaxTokens，nil 表示沿用模型配置。
+	RequestTools      *[]string                                   // requestTools 保存当前请求实际可见的工具名；首次请求 Patch 完成前为 nil。
 }
 
 // Failure 标记必需钩子失败并保留原始错误链。
@@ -286,6 +287,9 @@ func hookMessages(messages []provider.Message) []hook.Message {
 			continue
 		}
 		v := hook.Message{Role: hook.Role(m.Role), Text: m.Content}
+		for _, image := range m.Images {
+			v.Media = append(v.Media, hook.MediaMetadata{Modality: agentconfig.ModalityImage, MIME: image.MediaType, Size: uint64(len(image.Data))})
+		}
 		for _, c := range m.ToolCalls {
 			v.ToolCalls = append(v.ToolCalls, agentapi.ToolCall{Name: c.Name, CallID: c.ID, Arguments: c.Arguments})
 			v.Replay = c.Replay
@@ -423,6 +427,7 @@ func (h *Run) BindSend(catalog *agenttools.Catalog, r *agentmessaging.Round) {
 
 // HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图。
 func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context) agentconfig.ConversationStream {
+	compression.Hooks = h
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		// 1. 在尝试循环外应用一次请求钩子，冻结本次 system 和工具子集。
 		injections, err := base()
@@ -433,7 +438,12 @@ func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, perso
 		if h.runMaxTokens != nil {
 			initialTokens = *h.runMaxTokens
 		}
-		view := hook.RequestView{Persona: persona, Model: selected.Name, MaxOutputTokens: initialTokens, Messages: hookMessages(full(request)), Tools: hookTools(request.Tools)}
+		originalMessages := full(request)
+		view := hook.RequestView{Persona: persona, Model: selected.Name, MaxOutputTokens: initialTokens, Messages: hookMessages(originalMessages), Tools: hookTools(request.Tools)}
+		turnIndex := len(compression.History)
+		if len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
+			view.Messages[turnIndex].Media = h.Inputs[0].Media
+		}
 		replaced, system, err := h.beforeRequest(ctx, &view, injections)
 		if err != nil {
 			return "", provider.Result{}, err
@@ -452,12 +462,21 @@ func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, perso
 			if h.requestMaxTokens != nil && *h.requestMaxTokens > 0 {
 				current.MaxTokens = *h.requestMaxTokens
 			}
-			// 消息被钩子替换时，以 Patch 后的消息为全部输入，用清空历史的压缩副本只做容量裁剪，不附原图或转述；
-			// 未替换时走调用方的 prepare。
+			// 替换视图只携带描述，实际图片按原始消息位置恢复。
 			if replaced {
 				current.Messages = providerMessages(view.Messages)
+				if len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
+					h.RestoreImages(model, &current.Messages[turnIndex])
+				}
 				originals := make(map[string]provider.ToolCall)
-				for _, message := range full(request) {
+				for index, message := range originalMessages {
+					if len(message.Images) > 0 {
+						if model.AcceptsImages() {
+							current.Messages[index].Images = message.Images
+						} else {
+							current.Messages[index].Content = agentmemory.PrependImages(current.Messages[index].Content, len(message.Images))
+						}
+					}
 					for _, call := range message.ToolCalls {
 						originals[call.ID] = call
 					}
@@ -534,7 +553,7 @@ func FilterRunTools(catalog *agenttools.Catalog, names []string) error {
 }
 
 // GenerateHooks 为独立生成应用请求级钩子，返回最终模型及文本请求。
-func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, selected *agentconfig.Model, request provider.Request) (*Run, *agentconfig.Model, provider.Request, error) {
+func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, selected *agentconfig.Model, request provider.Request, messages []llm.Message) (*Run, *agentconfig.Model, provider.Request, error) {
 	// 1. 建立独立生成的请求级钩子状态，以 system 消息构造人格视图，再调用 BeforeRequest 钩子。
 	h, err := a.NewHookRun(c, hook.Meta{}, nil, true)
 	if err != nil {
@@ -547,6 +566,9 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, selected *agentconfig.Mode
 		}
 	}
 	view := hook.RequestView{Persona: persona, Messages: hookMessages(request.Messages), Model: selected.Name, MaxOutputTokens: request.MaxTokens}
+	for i, m := range messages {
+		view.Messages[i].Media = Metadata(m.Media)
+	}
 
 	_, system, err := h.beforeRequest(c, &view, nil)
 	if err != nil {
@@ -597,6 +619,17 @@ func (h *Run) applyRequestPatch(r rpc.Descriptor, p hook.RequestPatch, view *hoo
 		for _, m := range *p.Messages {
 			if m.Role != hook.RoleUser && m.Role != hook.RoleAssistant && m.Role != hook.RoleTool {
 				return errcode.InvalidArgument.New("invalid hook message role")
+			}
+		}
+		for i := range *p.Messages {
+			(*p.Messages)[i].Media = nil
+		}
+		for i, m := range view.Messages {
+			if len(m.Media) > 0 {
+				if i >= len(*p.Messages) || (*p.Messages)[i].Role != m.Role {
+					return errcode.InvalidArgument.New("hook must preserve media message positions and roles")
+				}
+				(*p.Messages)[i].Media = m.Media
 			}
 		}
 		view.Messages = *p.Messages
@@ -656,8 +689,19 @@ func (h *Run) applyRunPatch(r rpc.Descriptor, p hook.RunPatch, request *agentapi
 		if err := h.validateModel(p.Request.Input.Model); err != nil {
 			return err
 		}
+		for i := range p.Request.Input.Messages {
+			p.Request.Input.Messages[i].Media = nil
+		}
 		if err := llm.Validate(p.Request.Input); err != nil {
 			return err
+		}
+		for i, m := range request.Input.Messages {
+			if len(m.Media) > 0 {
+				if i >= len(p.Request.Input.Messages) || p.Request.Input.Messages[i].Role != m.Role {
+					return errcode.InvalidArgument.New("hook must preserve media message positions and roles")
+				}
+				p.Request.Input.Messages[i].Media = m.Media
+			}
 		}
 		*request = *p.Request
 		h.RunRequestPatched = true
@@ -668,5 +712,34 @@ func (h *Run) applyRunPatch(r rpc.Descriptor, p hook.RunPatch, request *agentapi
 	return h.changes(r, p.Injections)
 }
 
-// Dispatcher 借用模型目录建立四阶段钩子调度，单轮状态留在 Run。
+// Metadata 只将媒体描述投影到钩子视图，授权留在调用方。
+func Metadata(parts []llm.MediaPart) []hook.MediaMetadata {
+	var result []hook.MediaMetadata
+	for _, part := range parts {
+		result = append(result, hook.MediaMetadata{Modality: part.Modality(), MIME: part.MIME, Size: part.Size, Filename: part.Filename})
+	}
+	return result
+}
+
+// BeforeCompact 按路由身份追加保留重点，手动命令没有轮次标识。
+func (h *Run) BeforeCompact(ctx context.Context, in *hook.CompactInput) error {
+	in.Meta = h.Meta
+	in.Trigger = hook.CompactAuto
+	if h.Meta.RunID == "" {
+		in.Trigger = hook.CompactManual
+	}
+	return hookCall(ctx, h, "BeforeCompact", func() hook.CompactInput { return *in }, func(r rpc.Descriptor, p hook.CompactPatch) error {
+		if p.AppendFocus != "" && in.Mode == hook.CompactSummary {
+			in.Contributions = append(in.Contributions, hook.CompactFocus{PluginID: r.PluginID, Text: p.AppendFocus})
+		}
+		return nil
+	}, false)
+}
+
+// AfterCompact 同步通知已发布的检查点，观察失败沿用轮次观察者策略。
+func (h *Run) AfterCompact(ctx context.Context, out hook.CompactOutcome) {
+	_ = hookCall(context.WithoutCancel(ctx), h, "AfterCompact", func() hook.CompactOutcome { return out }, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
+}
+
+// Dispatcher 借用模型目录建立钩子调度，单轮状态留在 Run。
 type Dispatcher struct{ Configuration *agentconfig.Configuration }

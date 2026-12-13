@@ -25,7 +25,7 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	}
 
 	// 2. 应用请求钩子，并让流增量与观察结果共用同一 RequestID。
-	h, selected, request, err := a.Hooks.GenerateHooks(c, selected, request)
+	h, selected, request, err := a.generateRequest(c, selected, request, input.Messages)
 	if err != nil {
 		return llm.Response{}, err
 	}

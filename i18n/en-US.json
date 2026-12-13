@@ -281,8 +281,8 @@
           "description": "Maximum output tokens",
           "hint": "Must be at least 1."
         },
-        "image_input": {
-          "description": "Image input"
+        "input_modalities": {
+          "description": "Input modalities (image, file, video, audio)"
         },
         "context_window": {
           "description": "Context window (tokens)",

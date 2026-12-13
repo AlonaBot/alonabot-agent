@@ -398,8 +398,8 @@
           "description": "最大输出 token 数",
           "hint": "至少为 1。"
         },
-        "image_input": {
-          "description": "图片输入"
+        "input_modalities": {
+          "description": "输入模态（image、file、video、audio）"
         },
         "context_window": {
           "description": "上下文容量（token）",

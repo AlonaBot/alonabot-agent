@@ -32,7 +32,9 @@ Core 在原始正文之外保存压缩检查点，后续轮次与进程重启后
 
 Telegram 读取同一聊天、同一话题的回复快照；OneBot 11 经 Core 查询原消息并核实消息 ID 和会话归属。引用图片经 `media.Open` 取件，附件路径如 `message[1].reference.nodes[0].chain[0]`，可在本轮 `SendMessage` 中作为 `attachment` 复用。
 
-支持图片输入的模型收到实际图片与来源对应关系；文本模型沿用图片转述，转述附节点路径。历史保存节点文字及图片归属，图片缓存过期时保留原路径并标明不可用。模型的 `image_input` 需与实际能力一致。
+支持图片输入的模型收到实际图片与来源对应关系；文本模型沿用图片转述，转述附节点路径。历史保存节点文字及图片归属，图片缓存过期时保留原路径并标明不可用。
+
+在 `models[].input_modalities` 中列出 `image`、`file`、`video`、`audio` 中模型支持的项。文本始终可用。加载旧配置时，`image_input: true` 转为 `["image"]`，`false` 转为 `[]`；两键并存时保留新列表并删除旧键。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
 
 静态或动态 GIF 均可直接作为图片发送。静态 GIF 转为 PNG；动态 GIF 按帧偏移、透明度和处置方式完整合成，再从首帧至末帧均匀选取最多四个关键帧，按从左到右、从上到下的顺序排列成一张 PNG，输出每边最多 1024 像素。每张 GIF 在视觉模型、`image_caption_model` 和历史回放中均保留一个图片编号，旧缓存中的 GIF 也会在回放时转换。GIF 输入上限为 32 MiB、画布 16,777,216 像素、256 帧及累计解码帧 67,108,864 像素；损坏或超限时回复媒体读取错误。
 
@@ -76,7 +78,9 @@ MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_d
 
 ## 插件模型服务与内置记忆
 
-插件可通过 SDK 调用 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。三个服务均支持可重入调用，准入共用 `llm_service_allowed_plugins`，支持 `*`。每次调用只发送一次 Provider 请求。
+插件可通过 SDK 调用 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。三个服务均支持可重入调用，准入共用 `llm_service_allowed_plugins`，支持 `*`。
+
+在 `llm.Message.Media` 中按顺序传入 token 和 MIME。使用入站令牌或先用 `media.Upload` 上传，SDK 负责授权。图片排在同条消息的文本前。需要转述时，每张图片额外调用一次 `image_caption_model`；缺少转述模型或传入文件、视频、音频时返回 `FailedPrecondition`，错误包含模型和模态。
 
 生成请求的 `Model` 留空使用 `chat_model`。流式回调收到同一 `RequestID` 和从 0 递增的 `Sequence`；成功结果的 `Text` 为已交付增量的拼接。回调返回错误时取消请求，并返回已交付文本与错误。
 
@@ -89,6 +93,12 @@ MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_d
 INFO 记录模型请求、完成耗时与用量，以及工具调用开始和完成摘要；请求正文、模型输出、工具参数与结果均省略。失败记录保留错误分类或具体错误，MCP 错误沿用凭据脱敏。可在 Core 日志页展开「详情」查看结构化字段，并用 Trace 串联事件、模型、工具与发送记录。
 
 ## AI 钩子与提示词段落
+
+`BeforeRun` 和 `BeforeRequest` 只提供媒体模态、MIME、大小和文件名。替换消息时保持媒体所在位置和角色，Agent 沿用原授权。
+
+自动压缩（`auto`）和 `/compact`（`manual`，有 Session、无 RunID）沿用 `hook_allowed_plugins`。每批移出记录先同步调用 `BeforeCompact`，按 `compression_prompt`、用户重点、带插件 ID 的追加段落排列。后续插件可读前序贡献。裁剪（`trim`）忽略重点，摘要（`summary`）使用重点。检查点发布后、模型请求发出前同步调用 `AfterCompact`，裁剪时摘要为空；重置或更大检查点使本次发布作废时跳过通知。
+
+两个阶段只接收发言人、角色和带媒体占位及工具摘要的文本。小窗口回退可能再次压缩不同记录，同一请求仍只调用一次 `BeforeRequest`。本轮工具活动摘要跳过压缩钩子，内部摘要请求跳过 `BeforeRequest` 和 `OnResponse`。
 
 已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。`hook_allowed_plugins` 指定准入的插件，默认 `["*"]` 允许所有插件；填写具体插件 ID 可收紧范围，清空列表则关闭 AI 钩子。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `llm.generate` 和 `llm.generate.stream` 只运行请求前与响应后的钩子；调用链重入 Agent 时跳过钩子。
 

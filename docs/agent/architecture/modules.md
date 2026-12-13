@@ -15,7 +15,7 @@
 | `mcp` | `Connections` 拥有文件管理锁与连接快照锁；`Peer` 的门禁保护连接、发现、重连和关闭。 |
 | `tasks` | 调度工具、载荷、旧目标解码及管理接口；工具与页面共用触发规则校验，后台轮次由 runtime 执行。 |
 | `personas` | 人格存储、基础人格快照锁及 Core Profile 引用维护。 |
-| `hooks` | 四阶段钩子发现、Patch、提示注入与结果观察，单轮 `Run` 独立持有可变状态。 |
+| `hooks` | `Run` 持有轮次路由快照，按身份合并压缩重点。`compression` 经 `CompactHooks` 在移出历史前派发 BeforeCompact，检查点发布并解锁后派发 AfterCompact。媒体授权留在 runtime，钩子只接收描述。 |
 | `pages` | 管理页路由及 `assets/`，JSON 操作交给领域所有者；Conversations 返回包含 `tool_calls` 的原始条目。 |
 | `httpapi` | 严格单 JSON 值解码及响应编码，统一工具、页面和模型管理的解码机制。 |
 | `provider` | 共享策略接口、请求与结果类型、请求校验和错误分类。 |
