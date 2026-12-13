@@ -136,6 +136,7 @@
     "agent.input_error": "无法读取附带的媒体或文件内容，请重新发送后重试。",
     "agent.compression_error": "上下文处理失败，本轮已停止。请稍后重试，或请管理员检查模型容量与压缩设置。",
     "agent.compacted": "已按 {mode} 处理上下文，估算从 {before} 降至 {after} token。",
+    "agent.compact_shared_denied": "只有机器人管理员可以压缩本群的共享会话。",
     "agent.compact_unchanged": "当前没有需要处理的旧上下文。",
     "agent.compact_focus": "当前使用裁剪模式；请管理员切换到滚动摘要后指定保留重点。",
     "agent.compression_truncate": "裁剪",
