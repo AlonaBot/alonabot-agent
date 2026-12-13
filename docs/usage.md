@@ -32,7 +32,9 @@ Reply to a message with `/ask What is in this image?`, or ask through free conve
 
 Telegram uses a reply snapshot from the same chat and topic. OneBot 11 queries the original message through Core and verifies its message ID and conversation. Quoted images are opened through `media.Open`; attachment paths such as `message[1].reference.nodes[0].chain[0]` can be reused as `attachment` sources in this round's `SendMessage`.
 
-Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker. Set the model's `image_input` to match its actual capability.
+Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker.
+
+List supported inputs in `models[].input_modalities`: `image`, `file`, `video`, or `audio`. Text is implicit. On load, `image_input: true` becomes `["image"]` and `false` becomes `[]`. An explicit new list wins and the old key is removed. Providers currently accept user images directly. Conversations retain text placeholders for files, video and audio.
 
 Send a static or animated GIF just like any other image. Static GIFs are converted to PNG; animated GIFs are composited with frame offsets, transparency and disposal, then sampled evenly from first to last into a grid of up to four keyframes, ordered left to right and top to bottom. The PNG stays within 1024 pixels per side. Each GIF remains one image for vision models, `image_caption_model` and history replay, including older cached GIFs. GIF inputs are limited to 32 MiB, 16,777,216 canvas pixels, 256 frames and 67,108,864 total decoded frame pixels; malformed or oversized inputs return a media error.
 
@@ -76,7 +78,9 @@ Management pages expose personas, memory, conversations, and usage. Protocol str
 
 ## Plugin model services and built-in memory
 
-Plugins can call `llm.Generate` (`@agent/llm.generate`), `llm.GenerateStream` (`@agent/llm.generate.stream`), and `llm.Embed` (`@agent/llm.embed`) through the SDK. All three services support reentrant calls and share `llm_service_allowed_plugins`, including `*`. Each call sends one provider request.
+Plugins can call `llm.Generate` (`@agent/llm.generate`), `llm.GenerateStream` (`@agent/llm.generate.stream`), and `llm.Embed` (`@agent/llm.embed`) through the SDK. All three services support reentrant calls and share `llm_service_allowed_plugins`, including `*`.
+
+Pass ordered tokens and MIME types in `llm.Message.Media`. Use incoming tokens or upload with `media.Upload`; the SDK grants access. Images precede text in each message. Captioning adds one `image_caption_model` call per image. Missing required caption models and file, video or audio inputs return `FailedPrecondition` naming the model and modality.
 
 Generation uses `chat_model` when `Model` is empty. Stream callbacks receive the same `RequestID` and a `Sequence` starting at zero. On success, response `Text` concatenates delivered deltas. A callback error cancels the request and returns delivered text with the error.
 
@@ -89,6 +93,12 @@ Select an `embedding` model as the global `embedding_model`, then call `llm.Embe
 INFO records summarize model requests, completion time and usage, and tool invocation starts and completions. Request bodies, model output, tool arguments and results are omitted. Failure records retain an error classification or specific error; MCP errors retain credential redaction. Expand **Details** in Core's log page to inspect structured fields and use Trace to connect events, model requests, tools and sends.
 
 ## AI hooks and prompt sections
+
+`BeforeRun` and `BeforeRequest` expose only modality, MIME, size and filename. Keep media message positions and roles when replacing messages. Agent retains the original grants.
+
+Automatic compaction (`auto`) and `/compact` (`manual`, Session only, no RunID) follow `hook_allowed_plugins`. Each batch calls `BeforeCompact` synchronously. Summary priorities follow `compression_prompt`, user focus, then plugin-labeled contributions visible to later hooks. `trim` ignores priorities; `summary` uses them. `AfterCompact` runs synchronously after publication and before sending the request, with an empty summary for trimming. A reset or superseding checkpoint suppresses notification.
+
+Both stages receive speaker, role and text with media placeholders and concise tool summaries. A smaller fallback window can trigger another batch with distinct records, while `BeforeRequest` runs once per request. In-turn tool summaries skip compaction hooks. Internal summary requests skip `BeforeRequest` and `OnResponse`.
 
 Installed plugins can take part in `BeforeRun`, `BeforeRequest`, `OnResponse`, and `AfterRun` for conversations and scheduled Agent tasks. `hook_allowed_plugins` lists the admitted plugins and defaults to `["*"]`, which admits all of them. List specific plugin IDs to restrict access, or clear the list to turn AI hooks off. Services are discovered once per run and ordered by priority, plugin ID, and route ID. Independent `llm.generate` and `llm.generate.stream` calls run only BeforeRequest and OnResponse. Reentrant calls into Agent skip hooks.
 

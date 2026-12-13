@@ -166,7 +166,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	// 4. 记录本轮原始输入供钩子读取，执行 BeforeRun 并取 Patch 后的模型、人格与消息；Patch 只改变发给模型的内容，
 	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
-	h.Inputs = []hook.TurnInput{{Text: plainText, Speaker: speaker, Message: agenthooks.TriggerMessage(c.Event())}}
+	h.Inputs = []hook.TurnInput{{Media: agenthooks.Metadata(input.Media), Text: plainText, Speaker: speaker, Message: agenthooks.TriggerMessage(c.Event())}}
 
 	// 后登记的 defer 先核对代次，再让外层 AfterRun 读取最终取消与写入结果。
 	defer func() {
@@ -182,6 +182,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}()
 
 	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxTokens}}
+	runRequest.Input.Messages[0].Media = input.Media
 	if err := h.BeforeRun(c, &runRequest); err != nil {
 		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
 	}
@@ -193,35 +194,41 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 
+	originalText := plainText
+	if h.RunRequestPatched {
+		plainText = turnMessages[0].Content
+	}
 	var prefix []provider.Message
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.Configuration.Model(captionName)
-	if captionName != "" && (captionModel == nil || captionModel.ModelType != agentconfig.ModelChat || !captionModel.ImageInput) {
-		return fmt.Errorf("$.image_caption_model: must name a configured chat model with image_input enabled")
+	if captionName != "" && (captionModel == nil || captionModel.ModelType != agentconfig.ModelChat || !captionModel.AcceptsImages()) {
+		return fmt.Errorf("$.image_caption_model: must name a configured chat model with image in input_modalities")
 	}
 
 	var captioned *string
 	var attemptUsedCaption bool
+	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
+		attemptUsedCaption = !model.AcceptsImages() && captionModel != nil && len(incoming) > 0
+		if model.AcceptsImages() {
+			current.Images = incoming
+		} else if attemptUsedCaption {
+			if captioned == nil {
+				captioned = new(a.captionImages(c, db, captionModel, "", incoming, input.ImagePaths))
+			}
+			current.Content = *captioned + current.Content
+		}
+	}
 	prepare := func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
 		current := provider.Message{Role: provider.RoleUser, Content: plainText}
-		attemptUsedCaption = !model.ImageInput && captionModel != nil && len(imagesToSave) > 0
-		switch {
-		case model.ImageInput:
-			current.Images = imagesToSave
+		h.RestoreImages(model, &current)
+		if model.AcceptsImages() {
 			current.Content = agentmemory.ImageLegend(plainText, input.ImagePaths, attached)
-		case attemptUsedCaption:
-			// 图片转述每轮只请求一次并缓存；支持图片输入的模型（包括回退模型）仍直接读取原图。
-			if captioned == nil {
-				captioned = new(a.captionImages(c, db, captionModel, plainText, incoming, input.ImagePaths))
-			}
-			current.Content = *captioned
-		default:
+		} else if !attemptUsedCaption {
 			current.Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(imagesToSave)), input.ImagePaths, make([]bool, len(incoming)))
 		}
 		suffix = append(suffix, turnMessages...)
-		// 仅未替换的原始输入携带本轮图片或图片转述。
-		if !h.RunRequestPatched {
+		if !h.RunRequestPatched || len(incoming) > 0 {
 			suffix[0] = current
 		}
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
@@ -264,7 +271,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	retry := h.HookStream(c, selected, prompt, base, func(request provider.Request) []provider.Message {
 		var messages []provider.Message
 		for _, entry := range compression.History {
-			messages = append(messages, agentmemory.ReplayImages(entry, images, false))
+			messages = append(messages, agentmemory.ReplayImages(entry, images, true))
 		}
 		// 钩子看到的是图片占位文本；消息未被钩子替换时，各模型尝试再经 prepare 附原图或转述。
 		viewTurn := agentcompression.CloneMessages(turnMessages)
@@ -293,9 +300,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	toolLimitReached := errors.Is(providerError, ErrToolLimit)
 
 	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
-	user := agentmemory.Entry{Role: provider.RoleUser, Content: plainText, ImagePaths: input.ImagePaths}
+	user := agentmemory.Entry{Role: provider.RoleUser, Content: originalText, ImagePaths: input.ImagePaths}
 	if usedCaption {
-		user.Content = *captioned
+		user.Content = *captioned + originalText
 		imagesToSave = nil
 		user.ImagePaths = nil
 	}

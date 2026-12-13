@@ -60,7 +60,7 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 
 	var records []provider.Message
 	for index, source := range sources {
-		text, images := summarySource(source, model.ImageInput)
+		text, images := summarySource(source, model.AcceptsImages())
 		records = append(records, provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[Source record %d]\n%s", index+1, text)})
 		// 图片逐张进入批次；来源编号把图片与前面已读取的文字记录关联。
 		for imageIndex, image := range images {

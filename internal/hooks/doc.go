@@ -1,4 +1,4 @@
-// Package hooks 编排 BeforeRun、BeforeRequest、OnResponse 和 AfterRun 四阶段钩子。
+// Package hooks 编排轮次、模型请求与历史压缩钩子。
 //
 // # 包的组成
 //

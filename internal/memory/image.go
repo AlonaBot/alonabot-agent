@@ -58,6 +58,12 @@ func ReadImage(ctx context.Context, source message.MediaSource) (provider.Image,
 	if incoming.Readability != message.Readable {
 		return provider.Image{}, fmt.Errorf("image is not readable: %d", incoming.Readability)
 	}
+	return ReadTokenImage(ctx, source, incoming.MIME)
+}
+
+// ReadTokenImage 读取已授权的媒体，统一规范化入站和插件图片。
+func ReadTokenImage(ctx context.Context, source message.MediaSource, declared string) (provider.Image, error) {
+	// 1. 完整读取并关闭媒体流。
 	reader, err := mediaapi.Open(ctx, source)
 	if err != nil {
 		return provider.Image{}, err
@@ -71,14 +77,14 @@ func ReadImage(ctx context.Context, source message.MediaSource) (provider.Image,
 	}
 
 	// 2. 规范化声明，优先采用可识别的字节头，修正缺失或误报的 MIME。
-	mediaType, _, parseError := mime.ParseMediaType(incoming.MIME)
+	mediaType, _, parseError := mime.ParseMediaType(declared)
 	if detected := http.DetectContentType(content); supportedImageMIME(detected) {
 		mediaType = detected
-	} else if incoming.MIME != "" && parseError != nil {
-		return provider.Image{}, fmt.Errorf("parse image MIME %q: %w", incoming.MIME, parseError)
+	} else if declared != "" && parseError != nil {
+		return provider.Image{}, fmt.Errorf("parse image MIME %q: %w", declared, parseError)
 	}
 	if !supportedImageMIME(mediaType) {
-		return provider.Image{}, fmt.Errorf("unsupported image MIME: %q", incoming.MIME)
+		return provider.Image{}, fmt.Errorf("unsupported image MIME: %q", declared)
 	}
 
 	// 3. 每张 GIF 转换为一张 PNG，保持图片编号与附件路径的一一对应。

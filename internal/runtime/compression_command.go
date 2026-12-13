@@ -73,7 +73,11 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 			if state.Policy.Mode == agentconfig.CompressionTruncate {
 				return c.Reply(c.T("agent.compact_focus"))
 			}
-			state.Policy.Prompt += "\nFor this manual compaction, preserve: " + focus
+			state.Focus = focus
+		}
+		state.Hooks, err = a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: key, Persona: c.Config().String("default_persona")}, nil, true)
+		if err != nil {
+			return compressionFailure(c, err)
 		}
 
 		// 2. 按正常请求的方式组装 system 区和工具定义，使它们计入预算；命令本身不写入聊天历史。

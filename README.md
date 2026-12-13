@@ -52,7 +52,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 ## Configuration
 
 1. Open **Models** in WebUI and add a provider: enter its name, protocol, base URL, and API key. Ollama can run without an API key.
-2. Add a chat model that references that provider. Set its model ID and enable `image_input` if the model accepts images.
+2. Add a chat model that references that provider. Set its model ID and add `image` to `input_modalities` if the model accepts images.
 3. Select the model's configured name as `chat_model` in the active configuration profile.
 4. Send `/ask Hello` in a chat connected to AlonaBot. Use `/new` (alias `/reset`) to clear the current conversation.
 
@@ -65,7 +65,7 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `models[].type` | Model type; use `chat` for conversations | `chat` |
 | `models[].max_tokens` | Maximum output tokens for a chat model; at least 1 | `2048` |
 | `models[].context_window` | Context capacity in tokens; greater than maximum output, or 0 when unknown | `0` |
-| `models[].image_input` | Whether a chat model accepts images | `false` |
+| `models[].input_modalities` | Non-text inputs. Direct input currently supports images. | `[]` |
 | `chat_model` | Configured name of the chat model to use | Unspecified |
 | `default_persona` | Persona selected for the configuration profile | Unspecified |
 | `history_entries` | History entry limit in truncate mode or when capacity is unknown | `20` |
