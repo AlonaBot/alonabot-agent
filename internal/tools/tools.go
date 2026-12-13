@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -246,8 +248,26 @@ func normalizedToolName(original string) string {
 	return result
 }
 
-// Invoke 统一执行工具并返回完整结果和可安全持久化的调用记录。
-func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage) (content string, record agentmemory.ToolCallRecord) {
+// RunCatalog 只纳入 Core 允许 Agent 调用且归直接调用方所有的工具。目录未提供第三方工具的访问名单。
+func (a *Reporter) RunCatalog(c *sdk.RPCContext) (Catalog, error) {
+	listed, err := toolapi.List(c)
+	if err != nil {
+		return Catalog{}, err
+	}
+	var entries []Tool
+	for _, entry := range listed {
+		entries = append(entries, Tool{original: entry.Name, sanitize: a.Sanitize, Visibility: VisibilityDeferred, blocked: c.User() == "" && entry.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: entry.Description, InputSchema: entry.InputSchema}})
+	}
+	catalog := mapTools(entries)
+	catalog.sanitize = a.Sanitize
+	return catalog, nil
+}
+
+// FullName 返回执行与准入使用的完整工具名。
+func (t Tool) FullName() string { return t.original }
+
+// Invoke 统一执行工具，独立轮次另保留 Core 原始载荷和执行错误。
+func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *agent.ToolResult) (content string, record agentmemory.ToolCallRecord) {
 	started := time.Now()
 	summarize := func(raw string, limit int) string {
 		if t.sanitize != nil {
@@ -261,6 +281,9 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage) (content st
 	defer func() {
 		record.DurationMs = time.Since(started).Milliseconds()
 		if failure != nil {
+			if outcome != nil {
+				outcome.Failure = &agent.Failure{Code: errcode.Of(failure).String(), Message: failure.Error()}
+			}
 			record.Status = "error"
 			if errcode.Of(failure) == errcode.PermissionDenied {
 				record.Status = "denied"
@@ -293,6 +316,10 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage) (content st
 	if t.peer == nil {
 		var result json.RawMessage
 		result, failure = toolapi.Invoke(ctx, t.original, arguments)
+		// 调用失败时 Core 不返回载荷；空 RawMessage 无法编码，保持 nil 输出 null。
+		if outcome != nil && len(result) > 0 {
+			outcome.Raw = result
+		}
 		return ToolResult(string(result), failure), record
 	}
 

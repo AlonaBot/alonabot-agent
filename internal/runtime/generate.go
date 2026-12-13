@@ -132,6 +132,11 @@ func (a *Engine) generateRequest(c *sdk.RPCContext, selected *agentconfig.Model,
 	if err != nil {
 		return h, selected, request, err
 	}
+	return h, selected, request, a.attachMedia(c, selected, request.Messages[1:], messages)
+}
+
+// attachMedia 按最终模型与消息角色读取图片或生成转述，目标切片从第一条非系统消息开始。
+func (a *Engine) attachMedia(c *sdk.RPCContext, selected *agentconfig.Model, targets []provider.Message, messages []llm.Message) error {
 	for i, m := range messages {
 		var captions strings.Builder
 		for _, part := range m.Media {
@@ -139,30 +144,30 @@ func (a *Engine) generateRequest(c *sdk.RPCContext, selected *agentconfig.Model,
 			caption := a.Configuration.Model(c.Config().String("image_caption_model"))
 			direct := selected.AcceptsImages() && m.Role == llm.RoleUser
 			if modality != agentconfig.ModalityImage || !direct && (caption == nil || !caption.AcceptsImages()) {
-				return h, selected, request, errcode.FailedPrecondition.New(fmt.Sprintf("model %s does not support %s input for %s", selected.Name, modality, m.Role))
+				return errcode.FailedPrecondition.New(fmt.Sprintf("model %s does not support %s input for %s", selected.Name, modality, m.Role))
 			}
 			image, err := agentmemory.ReadTokenImage(c, message.MediaSource{MediaRef: part.Token}, part.MIME)
 			if err != nil {
-				return h, selected, request, fmt.Errorf("read image: %w", err)
+				return fmt.Errorf("read image: %w", err)
 			}
-			target := &request.Messages[i+1]
+			target := &targets[i]
 			if direct {
 				target.Images = append(target.Images, image)
 				continue
 			}
 			db, err := gormdb.Open(c)
 			if err != nil {
-				return h, selected, request, err
+				return err
 			}
 			text, err := a.describeImage(c, db, caption, image)
 			if err != nil {
-				return h, selected, request, err
+				return err
 			}
 			captions.WriteString(text)
 		}
 		if captions.Len() > 0 {
-			request.Messages[i+1].Content = captions.String() + request.Messages[i+1].Content
+			targets[i].Content = captions.String() + targets[i].Content
 		}
 	}
-	return h, selected, request, nil
+	return nil
 }
