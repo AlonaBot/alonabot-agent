@@ -40,6 +40,7 @@
     "agent.personas": "Personas: {names}",
     "agent.unknown_persona": "Unknown persona: {name}",
     "agent.reset": "Conversation cleared.",
+    "agent.reset_shared_denied": "Only bot administrators can reset this group's shared conversation.",
     "agent.tool_limit": "The tool call limit ({limit}) was reached for this turn. Send another message to continue.",
     "agent.tools_error": "Tool services are temporarily unavailable. Please try again later.",
     "agent.no_model": "No chat model is enabled right now.",

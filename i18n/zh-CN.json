@@ -40,6 +40,7 @@
     "agent.personas": "人格：{names}",
     "agent.unknown_persona": "找不到人格：{name}",
     "agent.reset": "已清除会话历史。",
+    "agent.reset_shared_denied": "只有机器人管理员可以重置本群的共享会话。",
     "agent.tool_limit": "本轮工具调用已达上限（{limit} 次），你可以继续发送消息接着处理。",
     "agent.tools_error": "工具服务暂时不可用，请稍后再试。",
     "agent.no_model": "当前未启用对话模型。",
