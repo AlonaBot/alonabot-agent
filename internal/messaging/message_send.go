@@ -26,8 +26,9 @@ import (
 
 // 消息工具使用的 JSON 空值与 URL 协议。
 const (
-	jsonNull    = "null"
-	schemeHTTPS = "https"
+	jsonNull         = "null"
+	schemeHTTPS      = "https"
+	selfMentionError = "cannot mention the bot itself; omit the mention or use another user's platform ID"
 )
 
 // receiptAccepted 是 Agent 发送回执中表示已接受的状态。
@@ -251,12 +252,15 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 			return nil, "", errcode.InvalidArgument.New("text is required")
 		}
 		entities := []message.TextEntity{}
-		for _, entity := range part.Entities {
+		for index, entity := range part.Entities {
 			if entity.Offset == nil || entity.Length == 0 {
 				return nil, "", errcode.InvalidArgument.New("entities require offset_utf16 and positive length_utf16")
 			}
 			if entity.Type < message.EntityBold || entity.Type > message.EntityTextMention {
 				return nil, "", errcode.InvalidArgument.Errorf("unknown text entity %d", entity.Type)
+			}
+			if entity.Type == message.EntityTextMention && r.accountID != "" && entity.UserID == r.accountID {
+				return nil, "", errcode.InvalidArgument.Errorf("entities[%d].external_user_id: %s", index, selfMentionError)
 			}
 			entities = append(entities, message.TextEntity{Type: entity.Type, OffsetUTF16: *entity.Offset, LengthUTF16: entity.Length, URL: entity.URL, Language: entity.Language, ExternalUserID: entity.UserID})
 		}
@@ -284,6 +288,9 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 	case message.StandardMention:
 		if part.UserID == "" {
 			return nil, "", errcode.InvalidArgument.New("user_id is required")
+		}
+		if part.UserID == r.accountID {
+			return nil, "", errcode.InvalidArgument.New(selfMentionError)
 		}
 		return message.MentionSegment{ExternalUserID: part.UserID, Display: part.Display}, part.Display + " " + part.UserID, nil
 	case message.StandardQuote:

@@ -43,6 +43,7 @@ type Round struct {
 	context      messageCall
 	conversation *sdk.ContinuationContext // 定时轮次为 nil。
 	target       Target
+	accountID    string                         // 当前交互事件所属实例的机器人平台账号；定时轮次没有入站事件。
 	scheduled    bool                           // 构造时由 conversation 是否为 nil 确定。
 	description  *message.OutboundDescription   // 本轮开始时查询的目标声明。
 	attachments  map[string]message.MediaSource // 借用当前输入的路径映射；定时轮次为 nil。
@@ -56,6 +57,7 @@ func NewMessageRound(c messageCall, target Target, conversation *sdk.Continuatio
 	if r.scheduled {
 		r.description, err = sendapi.GetMessageFormats(c, target.SID)
 	} else {
+		r.accountID = conversation.Event().AccountID
 		r.description, err = conversation.GetMessageFormats(target.SID)
 	}
 	return r, err
