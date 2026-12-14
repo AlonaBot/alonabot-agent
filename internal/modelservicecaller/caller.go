@@ -19,7 +19,7 @@ var projectFiles embed.FS
 func New() *sdk.Plugin { return sdk.NewPlugin(component.FromFS(projectFiles)) }
 
 // RegisterHooks 在普通源码登记测试钩子，使 SDK 生成所需的 RPC Schema。
-func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.RPCContext, hook.RequestInput) (hook.RequestPatch, error), afterRun func(*sdk.RPCContext, hook.RunOutcome) error) {
+func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.AgentHookContext, hook.RequestInput) (hook.RequestPatch, error), afterRun func(*sdk.AgentHookContext, hook.RunOutcome) error) {
 	p.AgentHook(hook.BeforeRequest, "semantic_memory").Handle(beforeRequest)
 	p.AgentObserver(hook.AfterRun, "capture").Handle(afterRun)
 }

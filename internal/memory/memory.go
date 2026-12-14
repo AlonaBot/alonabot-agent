@@ -70,7 +70,7 @@ func (MemoryRecord) TableName() string { return "memory_record" }
 
 // chatIdentity 限定记忆作用域所需的可信身份。
 type chatIdentity interface {
-	Adapter() (*sdk.AdapterClient, error)
+	AdapterID() string
 	Session() string
 	Instance() string
 	User() string
