@@ -42,13 +42,13 @@ const (
 	ToolSummaryBytes = 1024 // core.tool.confirm 的 UTF-8 字节上限。
 )
 
-// Visibility 区分本轮直接提供的内置工具与按需加载的外部工具。
+// Visibility 决定开启工具搜索时模型何时获得完整工具定义。
 type Visibility uint8
 
 const (
-	// VisibilityAlways 将可用内置工具直接提供给模型。
+	// VisibilityAlways 在本轮开始时直接提供完整定义。
 	VisibilityAlways Visibility = iota
-	// VisibilityDeferred 将外部工具的完整定义留待 ToolSearch 加载。
+	// VisibilityDeferred 将完整定义留待 ToolSearch 加载。
 	VisibilityDeferred
 )
 
@@ -109,7 +109,7 @@ func (a *Reporter) ListTools(c interface {
 			continue
 		}
 		visibility := VisibilityDeferred
-		if tool.Name == agentmemory.MemoryTool {
+		if tool.AlwaysVisible {
 			visibility = VisibilityAlways
 		}
 		tools = append(tools, Tool{Visibility: visibility, original: tool.Name, blocked: !interactive && tool.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
@@ -172,7 +172,7 @@ func mapTools(entries []Tool) Catalog {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].original < entries[j].original })
 	shortOwners := make(map[string]map[string]bool)
 	for _, tool := range entries {
-		if tool.peer != nil || tool.Visibility == VisibilityAlways {
+		if tool.peer != nil || tool.original == shellOperation || tool.original == agentmemory.MemoryTool {
 			continue
 		}
 		plugin, _, _ := strings.Cut(tool.original, "/")
@@ -256,7 +256,11 @@ func (a *Reporter) RunCatalog(c *sdk.RPCContext) (Catalog, error) {
 	}
 	var entries []Tool
 	for _, entry := range listed {
-		entries = append(entries, Tool{original: entry.Name, sanitize: a.Sanitize, Visibility: VisibilityDeferred, blocked: c.User() == "" && entry.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: entry.Description, InputSchema: entry.InputSchema}})
+		visibility := VisibilityDeferred
+		if entry.AlwaysVisible {
+			visibility = VisibilityAlways
+		}
+		entries = append(entries, Tool{original: entry.Name, sanitize: a.Sanitize, Visibility: visibility, blocked: c.User() == "" && entry.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: entry.Description, InputSchema: entry.InputSchema}})
 	}
 	catalog := mapTools(entries)
 	catalog.sanitize = a.Sanitize

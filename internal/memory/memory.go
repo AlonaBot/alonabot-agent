@@ -132,6 +132,7 @@ func readMemory(db *gorm.DB, scope MemoryRecord) (MemoryRecord, error) {
 // RegisterMemory 为私有工具和既有 RPC 登记共用的原子记忆操作。
 func RegisterMemory(p *sdk.Plugin) {
 	p.Tool(memoryTarget).
+		Visible().
 		Description("Store durable chat notes or facts about the current user. Apply ordered add, patch, or remove operations atomically. Use old_text matching exactly one entry for patch or remove.").
 		DefaultPolicy(tool.DefaultAllow).
 		Effect(tool.Write).
