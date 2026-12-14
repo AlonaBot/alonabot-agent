@@ -8,7 +8,7 @@
 
 发送 `/ask 你好` 发起对话，发送 `/new`（别名 `/reset`）清空当前会话。自由对话由当前 Profile 的 `triggers` 控制：`mention`、`wake_word`、`private`，默认为 `["private", "mention"]`（私聊与群聊提及或回复），已保存的显式值保持不变，设为 `[]` 可关闭自由对话；`wake_words` 提供唤醒词。管理员可用 `/agent on`、`/agent off` 切换自由对话，`/provider` 查看或选择聊天模型，`/persona` 查看或选择人设，`/profile` 查看或选择配置文件。
 
-群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new` 或 `/reset` 重置共享会话，或用 `/compact` 手动压缩共享会话。平台群主或群管理员身份本身不授予这些权限。私聊和群内独立会话可由本人重置或压缩。
+群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new`（别名 `/reset`）重置共享会话，或用 `/compact` 手动压缩共享会话。其他成员在 `/help` 中看不到这两条命令，直接发送命令或别名时，Core 会拒绝执行且不回复。平台群主或群管理员身份本身不授予这些权限。私聊和群内独立会话可由本人重置或压缩。
 
 `max_attempts` 默认为 3，包含首次调用；`fallback_chat_models` 指定备用聊天模型。`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
 

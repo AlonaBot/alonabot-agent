@@ -14,9 +14,14 @@ import (
 	"gorm.io/gorm"
 )
 
+// canManageConversation 判断调用者能否重置或手动压缩当前会话，群共享会话仅允许机器人管理员操作。
+func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
+	return !agentmemory.SharedGroupConversation(c) || c.Has(permissionapi.Admin), nil
+}
+
 // RegisterCommands 登记压缩、重置与 Profile 命令，并设置相应用户或管理员权限。
 func (a *Engine) RegisterCommands(p *sdk.Plugin) {
-	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(permissionapi.User).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
+	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return agentpersonas.SetProfile(c, "triggers", []string{"mention", "wake_word", "private"})
@@ -28,11 +33,8 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	p.Command("persona").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
 	p.Command("provider").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
 	p.Command("profile").Args("name").Optional("name").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
-	p.Command("new").Alias("reset").Permission(permissionapi.User).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
+	p.Command("new").Alias("reset").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
-		if agentmemory.SharedGroupConversation(c) && !c.Has(permissionapi.Admin) {
-			return c.Reply(c.T("agent.reset_shared_denied"))
-		}
 		if err := a.Memory.ResetConversation(c); err != nil {
 			return err
 		}
