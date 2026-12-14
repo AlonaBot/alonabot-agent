@@ -652,9 +652,9 @@
     "wake_words": {
       "description": "Wake words"
     },
-    "respond_to_mention_only": {"description": "Reply to a group mention without a message"},
+    "respond_to_bare_mention": {"description": "Reply to a group mention without a message"},
     "show_group_name": {"description": "Include the group name in model input"},
-    "group_context": {"description": "Include recent public group messages", "hint": "Requires Core message archiving. When disabled, no public messages are added."},
+    "group_context": {"description": "Include recent group messages from the message archive", "hint": "Requires Core message archiving. When disabled, no archived messages are added."},
     "datetime_prompt": {"description": "Add current date and time to the system prompt"},
     "member_sessions": {
       "description": "Separate group conversations by member"

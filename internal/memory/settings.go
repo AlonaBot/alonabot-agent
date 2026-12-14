@@ -19,7 +19,7 @@ const SessionLockCount = 64
 
 // Settings 记录会话重置代次及图片计数，历史追加与 reset 共用会话锁。
 type Settings struct {
-	ArchiveSince    time.Time // 本会话最近一次重置后的公开前文起点。
+	ArchiveSince    time.Time // 本会话最近一次重置后的群聊归档消息起点。
 	Session         string    `gorm:"primaryKey;autoIncrement:false"`
 	ResetGeneration uint64    // reset 前开始的轮次按此代次跳过历史追加。
 	ImageCount      uint64    `gorm:"not null;default:0"` // 成功保存的最大图片编号，reset 时归零。

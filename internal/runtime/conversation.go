@@ -38,7 +38,7 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
-		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_mention_only")) {
+		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_bare_mention")) {
 			return nil
 		}
 		selected := a.Configuration.Model(c.Config().String("chat_model"))

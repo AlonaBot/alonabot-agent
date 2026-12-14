@@ -1061,7 +1061,7 @@
     "default": [],
     "profile": true
   },
-  "respond_to_mention_only": {
+  "respond_to_bare_mention": {
     "type": "bool",
     "description": "Reply to a group mention without a message",
     "default": true,
@@ -1075,8 +1075,8 @@
   },
   "group_context": {
     "type": "bool",
-    "description": "Include recent public group messages",
-    "hint": "Requires Core message archiving. When disabled, no public messages are added.",
+    "description": "Include recent group messages from the message archive",
+    "hint": "Requires Core message archiving. When disabled, no archived messages are added.",
     "default": false,
     "profile": true
   },

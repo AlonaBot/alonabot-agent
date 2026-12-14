@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 )
 
-// 公开前文只覆盖近期短对话，按完整记录从最近一条向前分配预算。
+// 群聊归档消息只覆盖近期短对话，按完整记录从最近一条向前分配预算。
 const (
 	groupWindow   = 10 * time.Minute
 	groupMessages = 10
@@ -107,7 +107,7 @@ func GroupContext(ctx context.Context, sid string, enabled bool, reset, until ti
 	}
 
 	// 2. SDK 从最早记录开始分页，仅保留窗口末尾的完整消息。
-	// Core 的毫秒上界排他，放宽一毫秒以保留同时间戳的前文，也可能带入同毫秒内稍后到达的消息。
+	// Core 的毫秒上界排他，放宽一毫秒以保留同时间戳的归档消息，也可能带入同毫秒内稍后到达的消息。
 	query := history.QueryRequest{Session: sid, Since: since, Until: until.Add(time.Millisecond), Limit: groupMessages}
 	var lines []string
 	size := 0
