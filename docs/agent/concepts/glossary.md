@@ -3,7 +3,8 @@
 | 名称 | 含义与代码所有者 |
 | --- | --- |
 | Built-in Tool（内置工具） | Shell、Memory、SendMessage、GetMessageFormat、Skill、ScheduleTask、ListTasks、CancelTask。可用时采用 `VisibilityAlways`。 |
-| Deferred Tool（延迟工具） | Core 插件及 MCP 提供的外部工具，采用 `VisibilityDeferred`；搜索开启时按需加载。 |
+| 常驻工具 | 插件用 `Visible()` 声明常驻（如 Memory），或用 `Visible(check)` 按调用身份设置条件。Core 返回 `AlwaysVisible=true` 时，`ListTools` 和 `RunCatalog` 均采用 `VisibilityAlways`。管理员仍可通过工具策略禁用工具。 |
+| Deferred Tool（延迟工具） | Core 返回 `AlwaysVisible=false` 的工具及 MCP 工具采用 `VisibilityDeferred`；搜索开启时按需加载。 |
 | Tool Catalog（工具目录） | `tools.Catalog` 保存本轮有效工具、可读名称、策略与加载状态。 |
 | Tool Operation Key（工具操作键） | Core 权限与确认使用的稳定键，如 `agent/shell`、`alonabot-agent-official/memory`、`mcp/server/tool`。 |
 | ToolSearch | 按 `select:` 精确名称、英文或中文关键词、`*` 或空查询分页浏览加载延迟工具的元工具。 |
