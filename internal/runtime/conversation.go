@@ -202,12 +202,18 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	if err != nil {
 		return err
 	}
-	if len(turnMessages) > 0 && turnMessages[0].Role == provider.RoleUser {
-		turnMessages[0].Content = public + header + turnMessages[0].Content
-	}
-	plainText = public + header + plainText
-	if h.RunRequestPatched && len(incoming) > 0 {
-		plainText = turnMessages[0].Content
+	userIndex := -1
+	for i := range turnMessages {
+		if turnMessages[i].Role != provider.RoleUser {
+			continue
+		}
+		userIndex = i
+		turnMessages[i].Content = public + header + turnMessages[i].Content
+		plainText = public + header + plainText
+		if h.RunRequestPatched && len(incoming) > 0 {
+			plainText = turnMessages[i].Content
+		}
+		break
 	}
 	var prefix []provider.Message
 	captionName := c.Config().String("image_caption_model")
@@ -236,8 +242,8 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 			current.Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(imagesToSave)), input.ImagePaths, make([]bool, len(incoming)))
 		}
 		suffix = append(suffix, turnMessages...)
-		if !h.RunRequestPatched || len(incoming) > 0 {
-			suffix[0] = current
+		if userIndex >= 0 && (!h.RunRequestPatched || len(incoming) > 0) {
+			suffix[userIndex] = current
 		}
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		return compression.Prepare(model, prefix, suffix, request, false)

@@ -120,8 +120,11 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 	header := fmt.Sprintf("[Scheduled task session=%q time=%s]\n", task.Target.SID, now.Format(time.RFC3339))
-	if len(suffix) > 0 && suffix[0].Role == provider.RoleUser {
-		suffix[0].Content = public + header + suffix[0].Content
+	for i := range suffix {
+		if suffix[i].Role == provider.RoleUser {
+			suffix[i].Content = public + header + suffix[i].Content
+			break
+		}
 	}
 
 	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
