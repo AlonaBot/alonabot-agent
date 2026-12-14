@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -18,19 +17,15 @@ var (
 // sessionKey 将当前 SID 转回已发布的会话存储键，保留平台兼容编码。
 func sessionKey(c interface {
 	Session() string
-	Adapter() (*sdk.AdapterClient, error)
+	AdapterID() string
 }) (string, error) {
-	adapter, err := c.Adapter()
-	if err != nil {
-		return "", fmt.Errorf("read storage key adapter: %w", err)
-	}
 	sid := c.Session()
 	instance, chatType, chat, thread, err := message.ParseSID(sid)
 	if err != nil {
 		return "", fmt.Errorf("read storage key session: %w", err)
 	}
 
-	platform := adapter.AdapterID()
+	platform := c.AdapterID()
 	_, typedChat, _ := strings.Cut(sid, ":")
 	typeName, _, _ := strings.Cut(typedChat, ":")
 	switch {

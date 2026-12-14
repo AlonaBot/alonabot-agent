@@ -6,6 +6,10 @@ cloud.google.com/go/compute/metadata v0.5.0 h1:Zr0eK8JbFv6+Wi4ilXAR8FJ3wyNdpxHKJ
 cloud.google.com/go/compute/metadata v0.5.0/go.mod h1:aHnloV2TPI38yx4s9+wAZhHykWvVCfu7hQbF+9CWoiY=
 github.com/AlonaBot/AlonaBot v0.6.2-0.20261213163210-9c9ca55b0113 h1:Ib0eH/tBS9cjMHMMtOyKOQR/LmdNDDtEsR8ivfnjbrI=
 github.com/AlonaBot/AlonaBot v0.6.2-0.20261213163210-9c9ca55b0113/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261214051623-bdc37d32b6b7 h1:BT277wphG9/lGadX/8Py6gFS9mDH6YflmjbNiqsMWS8=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261214051623-bdc37d32b6b7/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261214052433-649876747aca h1:ezSqw8VeHt1iHEw24PwB8oU5uvaOBiXHZPc/ttPSqDc=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261214052433-649876747aca/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3/go.mod h1:XtxD48QPInqoj+GMlcRlXHEYsoOxFnP6w2JgIZ9rDS4=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=

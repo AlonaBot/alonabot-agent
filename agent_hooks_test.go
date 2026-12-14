@@ -59,7 +59,7 @@ func TestAgentHooks(t *testing.T) {
 	// 2. 通过夹具登记钩子，观察语义查询和轮次结果。
 	var outcomes []hook.RunOutcome
 	var personas []string
-	beforeRequest := func(c *sdk.RPCContext, in hook.RequestInput) (hook.RequestPatch, error) {
+	beforeRequest := func(c *sdk.AgentHookContext, in hook.RequestInput) (hook.RequestPatch, error) {
 		mu.Lock()
 		personas = append(personas, in.Request.Persona)
 		mu.Unlock()
@@ -81,7 +81,7 @@ func TestAgentHooks(t *testing.T) {
 		}
 		return hook.RequestPatch{}, nil
 	}
-	afterRun := func(c *sdk.RPCContext, in hook.RunOutcome) error {
+	afterRun := func(c *sdk.AgentHookContext, in hook.RunOutcome) error {
 		mu.Lock()
 		defer mu.Unlock()
 		outcomes = append(outcomes, in)
