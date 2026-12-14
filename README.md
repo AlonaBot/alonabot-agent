@@ -76,7 +76,8 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `triggers` | Free conversation triggers: `mention`, `wake_word`, `private` | `["private", "mention"]` |
 | `wake_words` | Words that trigger a conversation | `[]` |
 | `member_sessions` | Keep separate group conversations per member | `false` |
-| `max_attempts` | Maximum attempts per chat model, including the first request; at least 1 | `3` |
+| `providers[].<template>.max_attempts` | Attempts per chat model across all keys, including the first request; at least 1 | `3` |
+| `cooldown_enabled` | Skip rate-limited keys until the reported recovery time | `true` |
 | `fallback_chat_models` | Chat models to try in order after retryable failures | `[]` |
 | `image_caption_model` | Image-capable chat model for captioning images for text-only models; leave empty to keep placeholders | Unspecified |
 | `image_caption_prompt` | Prompt for image captioning | Unspecified |

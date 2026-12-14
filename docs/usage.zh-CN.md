@@ -10,7 +10,13 @@
 
 群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new`（别名 `/reset`）重置共享会话，或用 `/compact` 手动压缩共享会话。其他成员在 `/help` 中看不到这两条命令，直接发送命令或别名时，Core 会拒绝执行且不回复。平台群主或群管理员身份本身不授予这些权限。私聊和群内独立会话可由本人重置或压缩。
 
-`max_attempts` 默认为 3，包含首次调用；`fallback_chat_models` 指定备用聊天模型。`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
+在供应商的 `api_keys` 中按主备顺序添加密钥，例如 `[{"key":"主密钥"},{"key":"备用密钥"}]`。除 Ollama 外至少填一个非空密钥。`key_order` 默认 `ordered`，每次从第一个可用密钥开始；设为 `round_robin` 后，同一供应商的请求轮流选择起始密钥。可恢复失败时依次换密钥。每个对话模型的所有密钥共用供应商的 `max_attempts`（默认 3，最小 1，含首次）。例如两个密钥、三次尝试，主备顺序为 1、2、1。
+
+全局 `cooldown_enabled` 默认开启。供应商的 `cooldown` 默认 `inherit`，可选 `enabled` 或 `disabled` 覆盖全局设置。开启时，HTTP 429 给出恢复时间就跳过对应供应商、密钥和模型的组合，直到到期；未给出时间时仅在本次请求内换密钥。轮询和冷却状态在重启后清空。
+
+所有密钥都在冷却或可恢复失败耗尽预算时，按 `fallback_chat_models` 的顺序切换，使用目标模型自己的预算和上下文窗口。跳过 `input_modalities` 未覆盖请求媒体的模型。交付增量或工具调用后停止重放。插件调用 `llm.Generate`、`agent.Run` 及其流式版本时，留空 `Model` 会使用回退链；显式指定 `Model` 时须设置 `Fallback: true` 才会回退。
+
+`image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
 
 自由对话按路径命令、已注册的正则与文本命令、Agent、Raw 和其余消息事件的顺序处理。Agent 成功接纳对话后停止后续传播，避免同一条消息又被复读或其他监听器回复；未命中触发条件或缺少默认聊天模型时，后续插件继续处理。已接纳对话的模型错误由 Agent 反馈。需要同时使用包含此分发顺序修复的 Core。
 

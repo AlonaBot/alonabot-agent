@@ -1,8 +1,8 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -30,50 +30,34 @@ func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Re
 	}
 
 	// 2. 请求钩子只应用一次；defer 观察后续生成或用量记录的最终结果。
-	h, selected, request, err := a.generateRequest(c, selected, request, input.Messages)
+	h, selected, request, err := a.Hooks.GenerateHooks(c, selected, request, input.Messages)
 	if err != nil {
 		return llm.Response{}, err
 	}
 	defer func() { h.OnResponse(c, response, generationError) }()
 
 	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
-	caller := c.Caller()
-	slog.Info(fmt.Sprintf("Agent is requesting model %s", selected.Name), "caller_plugin_id", caller, "provider", selected.Provider.Name, "model", selected.Model)
-
 	var text strings.Builder
-	started := time.Now()
-
-	result, err := selected.Provider.Strategy.Stream(c, request, func(event provider.Event) error {
+	stream := a.generateStream(c, c, selected, input)
+	actual, result, err := stream(request, func(event provider.Event) error {
 		text.WriteString(event.Text)
 		return nil
 	})
 
-	fields := []any{"caller_plugin_id", caller, "provider", selected.Provider.Name, "model", selected.Model, "duration_ms", time.Since(started).Milliseconds()}
-	if result.Usage != nil {
-		fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
-	}
-
-	response = agenthooks.ResponseFrom(selected.Name, text.String(), result)
+	response = agenthooks.ResponseFrom(actual, text.String(), result)
 	if err != nil {
-		category := agentconfig.ProviderErrorCategory(err)
-		slog.Warn(fmt.Sprintf("Agent model %s failed: %s", selected.Name, category), append(fields, "error_kind", category)...)
 		return response, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
-	slog.Info(fmt.Sprintf("Agent model %s completed in %s", selected.Name, time.Since(started).Round(time.Millisecond)), fields...)
 
-	// 4. 有用量时先写入用量表（失败返回 errModelUsage，响应仍带已生成文本），再填入 Input/OutputTokens（0 也保留）；无用量时保持 nil。
-	response = llm.Response{Text: text.String(), Model: selected.Name, StopReason: string(result.StopReason)}
-
+	// 4. 将用量归到实际模型，写入失败时仍返回生成结果。
 	if result.Usage != nil {
 		db, err := gormdb.Open(c)
 		if err != nil {
 			return response, fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, err)
 		}
-		if err := agentconfig.RecordUsage(c, db, selected.Name, time.Now(), result.Usage); err != nil {
+		if err := agentconfig.RecordUsage(c, db, actual, time.Now(), result.Usage); err != nil {
 			return response, fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, err)
 		}
-		response.InputTokens = &result.Usage.InputTokens
-		response.OutputTokens = &result.Usage.OutputTokens
 	}
 
 	return response, nil
@@ -111,11 +95,8 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 		return nil, provider.Request{}, errcode.InvalidArgument.New("unknown chat model")
 	}
 
-	// 2. 组装 Provider 请求：输出上限为 0 时取模型上限，System 非空时作为首条 system 消息，其后依次为各条消息。
+	// 2. 保留调用方的输出上限，零值在候选模型确定后解析。
 	request := provider.Request{MaxTokens: input.MaxOutputTokens}
-	if request.MaxTokens == 0 {
-		request.MaxTokens = selected.MaxTokens
-	}
 	if input.System != "" {
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleSystem, Content: input.System})
 	}
@@ -126,13 +107,12 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 	return selected, request, nil
 }
 
-// generateRequest 按钩子选定的模型处理原始授权，系统消息占据首位。
-func (a *Engine) generateRequest(c *sdk.RPCContext, selected *agentconfig.Model, request provider.Request, messages []llm.Message) (*agenthooks.Run, *agentconfig.Model, provider.Request, error) {
-	h, selected, request, err := a.Hooks.GenerateHooks(c, selected, request, messages)
-	if err != nil {
-		return h, selected, request, err
-	}
-	return h, selected, request, a.attachMedia(c, selected, request.Messages[1:], messages)
+// generateStream 为两种生成入口按实际候选准备媒体，系统消息占据首位。
+func (a *Engine) generateStream(ctx context.Context, c *sdk.RPCContext, selected *agentconfig.Model, input llm.Request) agentconfig.ConversationStream {
+	return a.Configuration.RetryStream(ctx, selected, input.Model == "" || input.Fallback, input.Messages, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
+		current.Messages = slices.Clone(current.Messages)
+		return current, a.attachMedia(c, model, current.Messages[1:], input.Messages)
+	})
 }
 
 // attachMedia 按最终模型与消息角色读取图片或生成转述，目标切片从第一条非系统消息开始。

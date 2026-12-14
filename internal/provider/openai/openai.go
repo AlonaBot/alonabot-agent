@@ -122,7 +122,7 @@ func listModels(ctx context.Context, connection *transport.Connection) ([]string
 func sdkError(connection *transport.Connection, err error, response *http.Response) error {
 	var apiError *openai.Error
 	if errors.As(err, &apiError) {
-		return transport.StatusError(apiError.StatusCode, connection.DescribeError(json.RawMessage(apiError.RawJSON())), err)
+		return transport.StatusError(apiError.StatusCode, apiError.Response, connection.DescribeError(json.RawMessage(apiError.RawJSON())), err)
 	}
 	if response != nil && transport.FailedStatus(response.StatusCode) {
 		return connection.SDKRequestError(err, response)

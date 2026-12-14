@@ -232,22 +232,136 @@
     "providers": {
       "templates": {
         "openai": {
-          "items": {}
+          "items": {
+            "api_keys": {
+              "description": "API keys",
+              "items": {
+                "key": {
+                  "description": "API key"
+                }
+              }
+            },
+            "key_order": {
+              "description": "Key order"
+            },
+            "max_attempts": {
+              "description": "Maximum attempts per chat model",
+              "hint": "Includes the first request. Must be at least 1."
+            },
+            "cooldown": {
+              "description": "Rate limit cooldown"
+            }
+          }
         },
         "anthropic": {
-          "items": {}
+          "items": {
+            "api_keys": {
+              "description": "API keys",
+              "items": {
+                "key": {
+                  "description": "API key"
+                }
+              }
+            },
+            "key_order": {
+              "description": "Key order"
+            },
+            "max_attempts": {
+              "description": "Maximum attempts per chat model",
+              "hint": "Includes the first request. Must be at least 1."
+            },
+            "cooldown": {
+              "description": "Rate limit cooldown"
+            }
+          }
         },
         "gemini": {
-          "items": {}
+          "items": {
+            "api_keys": {
+              "description": "API keys",
+              "items": {
+                "key": {
+                  "description": "API key"
+                }
+              }
+            },
+            "key_order": {
+              "description": "Key order"
+            },
+            "max_attempts": {
+              "description": "Maximum attempts per chat model",
+              "hint": "Includes the first request. Must be at least 1."
+            },
+            "cooldown": {
+              "description": "Rate limit cooldown"
+            }
+          }
         },
         "deepseek": {
-          "items": {}
+          "items": {
+            "api_keys": {
+              "description": "API keys",
+              "items": {
+                "key": {
+                  "description": "API key"
+                }
+              }
+            },
+            "key_order": {
+              "description": "Key order"
+            },
+            "max_attempts": {
+              "description": "Maximum attempts per chat model",
+              "hint": "Includes the first request. Must be at least 1."
+            },
+            "cooldown": {
+              "description": "Rate limit cooldown"
+            }
+          }
         },
         "ollama": {
-          "items": {}
+          "items": {
+            "api_keys": {
+              "description": "API keys",
+              "items": {
+                "key": {
+                  "description": "API key"
+                }
+              }
+            },
+            "key_order": {
+              "description": "Key order"
+            },
+            "max_attempts": {
+              "description": "Maximum attempts per chat model",
+              "hint": "Includes the first request. Must be at least 1."
+            },
+            "cooldown": {
+              "description": "Rate limit cooldown"
+            }
+          }
         },
         "custom": {
-          "items": {}
+          "items": {
+            "api_keys": {
+              "description": "API keys",
+              "items": {
+                "key": {
+                  "description": "API key"
+                }
+              }
+            },
+            "key_order": {
+              "description": "Key order"
+            },
+            "max_attempts": {
+              "description": "Maximum attempts per chat model",
+              "hint": "Includes the first request. Must be at least 1."
+            },
+            "cooldown": {
+              "description": "Rate limit cooldown"
+            }
+          }
         }
       }
     },
@@ -292,9 +406,8 @@
       "description": "Tool search",
       "hint": "Keep built-in tools directly available. Use ToolSearch for exact names, English or Chinese keywords, or paginated browsing of external tools. Turn off to provide all tool schemas at once."
     },
-    "max_attempts": {
-      "description": "Maximum attempts per chat model",
-      "hint": "Includes the first request. Must be at least 1."
+    "cooldown_enabled": {
+      "description": "Enable rate limit cooldown by default"
     },
     "fallback_chat_models": {
       "description": "Fallback chat models"

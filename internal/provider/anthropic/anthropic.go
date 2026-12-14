@@ -283,7 +283,7 @@ func (c *AnthropicProvider) sdkError(err error, response *http.Response) error {
 		_ = json.Unmarshal([]byte(apiError.RawJSON()), &envelope)
 		description := c.connection.DescribeError(envelope.Error)
 		if transport.FailedStatus(apiError.StatusCode) {
-			return transport.StatusError(apiError.StatusCode, description, err)
+			return transport.StatusError(apiError.StatusCode, apiError.Response, description, err)
 		}
 		return transport.StreamFailure("Anthropic provider reported an error"+description, err)
 	}

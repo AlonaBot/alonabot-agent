@@ -267,8 +267,23 @@
             "base_url": {
               "description": "服务地址"
             },
-            "api_key": {
-              "description": "API 密钥"
+            "api_keys": {
+              "description": "API 密钥列表",
+              "items": {
+                "key": {
+                  "description": "API 密钥"
+                }
+              }
+            },
+            "key_order": {
+              "description": "密钥顺序（主备或轮询）"
+            },
+            "max_attempts": {
+              "description": "每个对话模型的最大尝试次数",
+              "hint": "含首次请求，至少为 1。"
+            },
+            "cooldown": {
+              "description": "限流冷却策略"
             }
           }
         },
@@ -284,8 +299,23 @@
             "base_url": {
               "description": "服务地址"
             },
-            "api_key": {
-              "description": "API 密钥"
+            "api_keys": {
+              "description": "API 密钥列表",
+              "items": {
+                "key": {
+                  "description": "API 密钥"
+                }
+              }
+            },
+            "key_order": {
+              "description": "密钥顺序（主备或轮询）"
+            },
+            "max_attempts": {
+              "description": "每个对话模型的最大尝试次数",
+              "hint": "含首次请求，至少为 1。"
+            },
+            "cooldown": {
+              "description": "限流冷却策略"
             }
           }
         },
@@ -301,8 +331,23 @@
             "base_url": {
               "description": "服务地址"
             },
-            "api_key": {
-              "description": "API 密钥"
+            "api_keys": {
+              "description": "API 密钥列表",
+              "items": {
+                "key": {
+                  "description": "API 密钥"
+                }
+              }
+            },
+            "key_order": {
+              "description": "密钥顺序（主备或轮询）"
+            },
+            "max_attempts": {
+              "description": "每个对话模型的最大尝试次数",
+              "hint": "含首次请求，至少为 1。"
+            },
+            "cooldown": {
+              "description": "限流冷却策略"
             }
           }
         },
@@ -318,8 +363,23 @@
             "base_url": {
               "description": "服务地址"
             },
-            "api_key": {
-              "description": "API 密钥"
+            "api_keys": {
+              "description": "API 密钥列表",
+              "items": {
+                "key": {
+                  "description": "API 密钥"
+                }
+              }
+            },
+            "key_order": {
+              "description": "密钥顺序（主备或轮询）"
+            },
+            "max_attempts": {
+              "description": "每个对话模型的最大尝试次数",
+              "hint": "含首次请求，至少为 1。"
+            },
+            "cooldown": {
+              "description": "限流冷却策略"
             }
           }
         },
@@ -335,8 +395,23 @@
             "base_url": {
               "description": "服务地址"
             },
-            "api_key": {
-              "description": "API 密钥"
+            "api_keys": {
+              "description": "API 密钥列表",
+              "items": {
+                "key": {
+                  "description": "API 密钥"
+                }
+              }
+            },
+            "key_order": {
+              "description": "密钥顺序（主备或轮询）"
+            },
+            "max_attempts": {
+              "description": "每个对话模型的最大尝试次数",
+              "hint": "含首次请求，至少为 1。"
+            },
+            "cooldown": {
+              "description": "限流冷却策略"
             }
           }
         },
@@ -352,8 +427,23 @@
             "base_url": {
               "description": "服务地址"
             },
-            "api_key": {
-              "description": "API 密钥"
+            "api_keys": {
+              "description": "API 密钥列表",
+              "items": {
+                "key": {
+                  "description": "API 密钥"
+                }
+              }
+            },
+            "key_order": {
+              "description": "密钥顺序（主备或轮询）"
+            },
+            "max_attempts": {
+              "description": "每个对话模型的最大尝试次数",
+              "hint": "含首次请求，至少为 1。"
+            },
+            "cooldown": {
+              "description": "限流冷却策略"
             }
           }
         }
@@ -409,9 +499,8 @@
       "description": "工具搜索",
       "hint": "内置工具始终直接提供；ToolSearch 可按精确名称、中英文关键词或分页浏览加载外部工具。关闭后一次提供全部工具定义。"
     },
-    "max_attempts": {
-      "description": "每个对话模型的最大尝试次数",
-      "hint": "含首次请求，至少为 1。"
+    "cooldown_enabled": {
+      "description": "默认启用限流冷却"
     },
     "fallback_chat_models": {
       "description": "回退对话模型"

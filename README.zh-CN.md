@@ -76,7 +76,8 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 | `triggers` | 自由对话触发方式：`mention`、`wake_word`、`private` | `["private", "mention"]` |
 | `wake_words` | 触发对话的唤醒词 | `[]` |
 | `member_sessions` | 按群成员分开保存会话 | `false` |
-| `max_attempts` | 每个对话模型的最大尝试次数，含首次请求，至少为 1 | `3` |
+| `providers[].<template>.max_attempts` | 每个对话模型的全部密钥共用的尝试次数，含首次请求，至少为 1 | `3` |
+| `cooldown_enabled` | 跳过限流的密钥，直到上游指定的恢复时间 | `true` |
 | `fallback_chat_models` | 可重试故障发生后，按顺序尝试的备用对话模型 | `[]` |
 | `image_caption_model` | 为纯文本模型转述图片的识图对话模型；留空保留图片占位 | 未指定 |
 | `image_caption_prompt` | 图像转述提示词 | 未指定 |

@@ -113,7 +113,7 @@ func TestGIFImages(t *testing.T) {
 				})
 			}
 			configuration, err := json.Marshal(map[string]any{
-				"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
+				"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": "test"}}}}},
 				"models": []any{
 					map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024, "image_input": !test.caption},
 					map[string]any{"name": "caption", "provider": "scripted", "model": "caption", "type": "chat", "max_tokens": 1024, "image_input": true},

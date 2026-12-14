@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -134,23 +135,82 @@ func (a *Configuration) TestModel(w http.ResponseWriter, r *http.Request) {
 	agenthttpapi.WriteModelJSON(w, http.StatusOK, response)
 }
 
+// TestProviderKeys 按配置顺序独立探测指定密钥或全部密钥，序号从 1 开始。
+func (a *Configuration) TestProviderKeys(w http.ResponseWriter, r *http.Request) {
+	// 1. 只允许探测指定供应商下的对话模型。
+	var request struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+		KeyIndex *int   `json:"key_index"`
+	}
+	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
+		return
+	}
+	p := a.provider(request.Provider)
+	if p == nil {
+		agenthttpapi.WriteModelError(w, http.StatusNotFound, "Unknown configured provider.")
+		return
+	}
+	if request.KeyIndex != nil && (*request.KeyIndex < 1 || *request.KeyIndex > len(p.keys)) {
+		agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Invalid key index.")
+		return
+	}
+	var selected *Model
+	for i := range a.Catalog {
+		m := &a.Catalog[i]
+		if m.Provider == p && m.ModelType == ModelChat && (request.Model == "" || m.Name == request.Model) {
+			selected = m
+			break
+		}
+	}
+	if selected == nil {
+		agenthttpapi.WriteModelError(w, http.StatusNotFound, "No matching chat model for this provider.")
+		return
+	}
+
+	// 2. 每个密钥只发一次请求，响应仅包含分类和状态码。
+	type keyResult struct {
+		KeyIndex int `json:"key_index"`
+		modelTestResponse
+	}
+	var results []keyResult
+	for i, key := range p.keys {
+		if request.KeyIndex != nil && *request.KeyIndex != i+1 {
+			continue
+		}
+		started := time.Now()
+		err := probeChat(r.Context(), selected, key.connection)
+		result := keyResult{KeyIndex: i + 1, modelTestResponse: modelTestResponse{OK: err == nil, DurationMS: time.Since(started).Milliseconds()}}
+		if err != nil {
+			report := provider.ClassifyError(err)
+			result.Description = string(report.Category)
+			if report.StatusCode != 0 {
+				result.Description += fmt.Sprintf(" (HTTP %d)", report.StatusCode)
+			}
+		}
+		results = append(results, result)
+	}
+	agenthttpapi.WriteModelJSON(w, http.StatusOK, struct {
+		Model   string      `json:"model"`
+		Results []keyResult `json:"results"`
+	}{selected.Name, results})
+}
+
+// probeChat 使用指定密钥直连探测，禁止重定向到其他地址。
+func probeChat(ctx context.Context, selected *Model, connection provider.Connection) error {
+	strategy, err := newProviderStrategy(selected.Provider.protocol, connection, &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+	if err != nil {
+		return err
+	}
+	_, err = strategy.Stream(ctx, provider.Request{Model: selected.Model, MaxTokens: selected.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: "Say hello."}}}, func(provider.Event) error { return nil })
+	return err
+}
+
 // probeModel 按模型类别发起一次最小请求，保留上游失败原因。
 func probeModel(ctx context.Context, selected *Model) error {
 	switch selected.ModelType {
 	case ModelChat:
-		// 重用各 chat 协议的结束判断，但探测只请求当前端点一次。
-		strategy, err := newProviderStrategy(selected.Provider.protocol, selected.Provider.connection, &http.Client{
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		})
-		if err != nil {
-			return err
-		}
-		_, err = strategy.Stream(ctx, provider.Request{
-			Model:     selected.Model,
-			MaxTokens: selected.MaxTokens,
-			Messages:  []provider.Message{{Role: provider.RoleUser, Content: "Say hello."}},
-		}, func(provider.Event) error { return nil })
-		return err
+		return probeChat(ctx, selected, selected.Provider.keys[0].connection)
 	case modelSpeechToText:
 		strategy, ok := selected.Provider.Strategy.(provider.Transcriber)
 		if !ok {

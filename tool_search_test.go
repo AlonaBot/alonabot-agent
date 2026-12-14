@@ -198,7 +198,7 @@ func TestToolSearch(t *testing.T) {
 			caller := modelservicecaller.New()
 			modelservicecaller.RegisterInspectionTool(caller)
 
-			settings := map[string]any{"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": secret}}}, "models": []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat", "skills_dir": skillDir, "mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}}}
+			settings := map[string]any{"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": secret}}}}}, "models": []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat", "skills_dir": skillDir, "mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}}}
 			if !search {
 				settings["tool_search"] = false
 			}
