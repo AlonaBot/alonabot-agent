@@ -27,6 +27,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	if err != nil {
 		return result, err
 	}
+	fallback := input.Input.Model == "" || input.Input.Fallback
 	input.Input.Model = selected.Name
 	var inputs []hook.TurnInput
 	for _, m := range input.Input.Messages {
@@ -71,7 +72,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	for _, m := range input.Input.Messages {
 		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
-	stream := h.IndependentStream(c, input.Input, func(model *config.Model, targets []provider.Message) error {
+	stream := h.IndependentStream(c, input.Input, fallback, func(model *config.Model, targets []provider.Message) error {
 		return a.attachMedia(c, model, targets, input.Input.Messages)
 	})
 	var sequence uint64

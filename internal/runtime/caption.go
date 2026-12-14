@@ -27,7 +27,7 @@ func (a *Engine) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model *a
 		}
 		text, err := a.describeImage(c, db, model, image)
 		if err != nil {
-			slog.Warn("image caption request failed", "model", model.Name, "error", err)
+			slog.Warn("image caption request failed", "model", model.Name, "reason", agentconfig.ProviderErrorCategory(err))
 			content.WriteString(agentmemory.ImagePlaceholder + "\n")
 			continue
 		}
@@ -43,7 +43,8 @@ func (a *Engine) describeImage(c context.Context, db *gorm.DB, model *agentconfi
 	var description strings.Builder
 	started := time.Now()
 	slog.Info(fmt.Sprintf("Agent is requesting image caption model %s", model.Name), "model", model.Name)
-	result, err := model.Provider.Strategy.Stream(c, request, func(event provider.Event) error {
+	stream := a.Configuration.RetryStream(c, model, false, nil, nil)
+	_, result, err := stream(request, func(event provider.Event) error {
 		description.WriteString(event.Text)
 		return c.Err()
 	})

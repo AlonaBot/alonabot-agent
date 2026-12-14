@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // requestFailure 的文本可写日志，原始原因仅供错误链分类。
@@ -17,6 +19,7 @@ type requestFailure struct {
 	cause      error
 	status     int
 	connection bool
+	retryAt    time.Time
 }
 
 // Error 返回调用方可显示的错误说明。
@@ -26,8 +29,52 @@ func (e *requestFailure) Error() string { return e.message }
 func (e *requestFailure) Unwrap() error { return e.cause }
 
 // StatusError 构造保留 HTTP 状态与原始原因的 Provider 失败。
-func StatusError(status int, description string, cause error) error {
-	return &requestFailure{message: fmt.Sprintf("provider returned HTTP status %d%s", status, description), cause: cause, status: status}
+func StatusError(status int, response *http.Response, description string, cause error) error {
+	failure := &requestFailure{message: fmt.Sprintf("provider returned HTTP status %d%s", status, description), cause: cause, status: status}
+	if status == http.StatusTooManyRequests && response != nil {
+		failure.retryAt = resetTime(response.Header)
+	}
+	return failure
+}
+
+// resetTime 优先采用 Retry-After，其次读取协议的请求与令牌重置时间。
+func resetTime(header http.Header) time.Time {
+	now := time.Now()
+	value := header.Get("Retry-After")
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return now.Add(time.Duration(seconds) * time.Second)
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return at
+	}
+	var latest time.Time
+	for _, name := range []string{"X-Ratelimit-Reset-Requests", "X-Ratelimit-Reset-Tokens", "Anthropic-Ratelimit-Requests-Reset", "Anthropic-Ratelimit-Tokens-Reset"} {
+		raw := header.Get(name)
+		if raw == "" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			d, err := time.ParseDuration(raw)
+			if err != nil {
+				continue
+			}
+			at = now.Add(d)
+		}
+		if at.After(latest) {
+			latest = at
+		}
+	}
+	return latest
+}
+
+// RetryAt 返回上游限流恢复时间，未提供时为零值。
+func RetryAt(err error) time.Time {
+	var failure *requestFailure
+	if errors.As(err, &failure) {
+		return failure.retryAt
+	}
+	return time.Time{}
 }
 
 // RequestError 保留请求错误链并清除认证信息，同时标记响应前的连接失败。
@@ -136,7 +183,7 @@ func (c *Connection) ResponseDescription(body io.Reader) (string, error) {
 func (c *Connection) SDKRequestError(err error, response *http.Response) error {
 	if response != nil && FailedStatus(response.StatusCode) {
 		description, _ := c.ResponseDescription(response.Body)
-		return StatusError(response.StatusCode, description, err)
+		return StatusError(response.StatusCode, response, description, err)
 	}
 
 	return fmt.Errorf("provider stream: %w", c.RequestError(err, response == nil))

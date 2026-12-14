@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
@@ -21,10 +24,18 @@ const (
 
 // Provider 保存具名连接与目录中同一连接的模型共用的策略。
 type Provider struct {
-	Name       string
-	Strategy   provider.Provider
-	protocol   provider.Protocol
+	Name        string
+	Strategy    provider.Provider
+	protocol    provider.Protocol
+	keys        []providerKey
+	maxAttempts int64
+	rotation    *atomic.Uint64 // 仅轮询模式使用，所有模型共享起点。
+	cooldown    bool
+}
+
+type providerKey struct {
 	connection provider.Connection
+	strategy   provider.Provider
 }
 
 const (
@@ -42,11 +53,12 @@ const (
 type Model struct {
 	Name            string // 配置中的模型名，请求与配置引用都用它。
 	Provider        *Provider
-	ModelType       string   // model* 常量之一。
-	MaxTokens       int      // 单次请求的输出上限，只有 chat 模型配置。
-	Model           string   // 发给提供商的远端模型 ID。
-	InputModalities []string // 文本以外的输入模态。
-	ContextWindow   int      // 0 表示尚未配置容量，聊天沿用历史条数。
+	ModelType       string                      // model* 常量之一。
+	MaxTokens       int                         // 单次请求的输出上限，只有 chat 模型配置。
+	Model           string                      // 发给提供商的远端模型 ID。
+	InputModalities []string                    // 文本以外的输入模态。
+	ContextWindow   int                         // 0 表示尚未配置容量，聊天沿用历史条数。
+	readyAt         []atomic.Pointer[time.Time] // 按供应商密钥顺序保存各自的恢复时间。
 }
 
 // ModalityImage 对应 SDK MediaPart.Modality 对图片返回的模态名。
@@ -55,11 +67,51 @@ const ModalityImage = "image"
 // AcceptsImages 判断模型是否启用图片输入。
 func (m *Model) AcceptsImages() bool { return slices.Contains(m.InputModalities, ModalityImage) }
 
-// MigrateModels 在 Schema 补默认值前转换旧开关，已有模态列表优先。
+// MigrateModels 在补默认值前迁移供应商和图片配置，已有新字段优先。
 func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil, err
+	}
+	changed := root["max_attempts"] != nil
+	if root["providers"] != nil {
+		var entries []map[string]map[string]json.RawMessage
+		if err := json.Unmarshal(root["providers"], &entries); err != nil {
+			return nil, fmt.Errorf("decode providers: %w", err)
+		}
+		for i, entry := range entries {
+			for name, p := range entry {
+				if old, ok := p["api_key"]; ok {
+					var key string
+					if err := json.Unmarshal(old, &key); err != nil {
+						return nil, fmt.Errorf("$.providers[%d].%s.api_key: %w", i, name, err)
+					}
+					if key != "" && p["api_keys"] == nil {
+						p["api_keys"] = json.RawMessage(`[{"key":` + string(old) + `}]`)
+					}
+					delete(p, "api_key")
+					changed = true
+				}
+				if p != nil && p["max_attempts"] == nil && root["max_attempts"] != nil {
+					p["max_attempts"] = root["max_attempts"]
+				}
+			}
+		}
+		if changed {
+			encoded, err := json.Marshal(entries)
+			if err != nil {
+				return nil, err
+			}
+			root["providers"] = encoded
+		}
+	}
+	delete(root, "max_attempts")
+	if changed {
+		var err error
+		raw, err = json.Marshal(root)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if root["models"] == nil {
 		return raw, nil
@@ -68,7 +120,7 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 	if err := json.Unmarshal(root["models"], &models); err != nil {
 		return nil, fmt.Errorf("decode models: %w", err)
 	}
-	changed := false
+	changed = false
 	for i, m := range models {
 		old, ok := m["image_input"]
 		if !ok {
@@ -108,7 +160,6 @@ type Configuration struct {
 	LLMServiceAllowedPlugins []string // 可调用 llm 服务的插件 ID，"*" 表示全部。
 	HookAllowedPlugins       []string // 可调度 AI 钩子的插件 ID，"*" 表示全部；为空时不发现、不调度。
 	EmbeddingModel           string   // 全局模型配置名，保持各 Profile 使用同一向量空间。
-	maxAttempts              int64    // 同一模型对可重试错误的最大尝试次数。
 	fallbackChatModels       []string
 	ImageCaptionPrompt       string
 }
@@ -134,18 +185,39 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 		}
 		names[name] = true
 		protocol := provider.Protocol(item.String("protocol"))
-		connection := provider.Connection{BaseURL: item.String("base_url"), APIKey: item.String("api_key")}
+		connection := provider.Connection{BaseURL: item.String("base_url")}
 		if !validProviderBaseURL(connection.BaseURL) {
 			return Configuration{}, fmt.Errorf("%s.base_url: must be HTTP(S) without credentials, query, or fragment", path)
 		}
-		if connection.APIKey == "" && protocol != provider.OllamaChat {
-			return Configuration{}, fmt.Errorf("%s.api_key: API key is required", path)
+		p := Provider{Name: name, protocol: protocol, maxAttempts: item.Int("max_attempts"), cooldown: values.Bool("cooldown_enabled")}
+		if p.maxAttempts < 1 {
+			return Configuration{}, fmt.Errorf("%s.max_attempts: must be at least 1", path)
 		}
-		strategy, err := newProviderStrategy(protocol, connection, &http.Client{})
-		if err != nil {
-			return Configuration{}, fmt.Errorf("%s.protocol: %w", path, err)
+		if item.String("key_order") == "round_robin" {
+			p.rotation = new(atomic.Uint64)
 		}
-		result.providers = append(result.providers, Provider{Name: name, Strategy: strategy, protocol: protocol, connection: connection})
+		if mode := item.String("cooldown"); mode != "inherit" {
+			p.cooldown = mode == "enabled"
+		}
+		keys := item.Objects("api_keys")
+		if len(keys) == 0 && protocol != provider.OllamaChat {
+			return Configuration{}, fmt.Errorf("%s.api_keys: API key is required", path)
+		}
+		for j := range max(1, len(keys)) {
+			if len(keys) > 0 {
+				connection.APIKey = keys[j].String("key")
+				if strings.TrimSpace(connection.APIKey) == "" {
+					return Configuration{}, fmt.Errorf("%s.api_keys[%d].key: API key is required", path, j)
+				}
+			}
+			strategy, err := newProviderStrategy(protocol, connection, &http.Client{})
+			if err != nil {
+				return Configuration{}, fmt.Errorf("%s.protocol: %w", path, err)
+			}
+			p.keys = append(p.keys, providerKey{connection, strategy})
+		}
+		p.Strategy = p.keys[0].strategy
+		result.providers = append(result.providers, p)
 	}
 
 	// 2. 逐个读取模型，要求名称唯一且引用已有提供商；校验模型类型所需能力、远端模型 ID 与容量。
@@ -162,6 +234,7 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 			return Configuration{}, fmt.Errorf("%s.provider: must name a configured provider", path)
 		}
 		if selected.ModelType == ModelChat {
+			selected.readyAt = make([]atomic.Pointer[time.Time], len(selected.Provider.keys))
 			selected.MaxTokens = int(item.Int("max_tokens"))
 			selected.InputModalities = item.Strings("input_modalities")
 			for _, modality := range selected.InputModalities {
@@ -193,10 +266,6 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 		if selected == nil || selected.ModelType != ModelChat {
 			return Configuration{}, fmt.Errorf("$.chat_model: must name a configured chat model")
 		}
-	}
-	result.maxAttempts = values.Int("max_attempts")
-	if result.maxAttempts < 1 {
-		return Configuration{}, fmt.Errorf("$.max_attempts: must be at least 1")
 	}
 	result.fallbackChatModels = values.Strings("fallback_chat_models")
 	for i, name := range result.fallbackChatModels {

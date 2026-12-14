@@ -85,6 +85,7 @@ func Register(p *sdk.Plugin) {
 	engine.RegisterConversation(p)
 	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(configuration.DiscoverModels))
 	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(configuration.TestModel))
+	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(configuration.TestProviderKeys))
 	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(configuration.ModelsUsage))
 	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
 	memory.RegisterMemory(p)

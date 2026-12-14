@@ -49,7 +49,7 @@ func TestRichMessages(t *testing.T) {
 	defer upstream.Close()
 	p := agent.New()
 	configuration, _ := json.Marshal(map[string]any{
-		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
+		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": "test"}}}}},
 		"models":    []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024}}, "chat_model": "chat",
 	})
 	h := plugintest.New(t).
@@ -201,14 +201,13 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 
 		p := agent.New()
 		configuration, _ := json.Marshal(map[string]any{
-			"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_key": "test"}}},
+			"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "max_attempts": 1, "api_keys": []any{map[string]any{"key": "test"}}}}},
 			"models": []any{
 				map[string]any{"name": "primary", "provider": "scripted", "model": "primary-id", "type": "chat", "max_tokens": 1024},
 				map[string]any{"name": "backup", "provider": "scripted", "model": "backup-id", "type": "chat", "max_tokens": 1024},
 			},
 			"chat_model":           "primary",
 			"fallback_chat_models": []string{"backup"},
-			"max_attempts":         1,
 		})
 		h := plugintest.New(t).
 			Plugin(p).

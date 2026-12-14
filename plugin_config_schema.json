@@ -30,10 +30,43 @@
             "description": "Base URL",
             "default": "https://api.openai.com/v1"
           },
-          "api_key": {
+          "api_keys": {
+            "type": "list",
+            "description": "API keys",
+            "default": [],
+            "items": {
+              "key": {
+                "type": "string",
+                "description": "API key",
+                "secret": true,
+                "required": true
+              }
+            }
+          },
+          "key_order": {
             "type": "string",
-            "description": "API key",
-            "secret": true
+            "description": "Key order",
+            "options": [
+              "ordered",
+              "round_robin"
+            ],
+            "default": "ordered"
+          },
+          "max_attempts": {
+            "type": "int",
+            "description": "Maximum attempts per chat model",
+            "hint": "Includes the first request. Must be at least 1.",
+            "default": 3
+          },
+          "cooldown": {
+            "type": "string",
+            "description": "Rate limit cooldown",
+            "options": [
+              "inherit",
+              "enabled",
+              "disabled"
+            ],
+            "default": "inherit"
           }
         }
       },
@@ -64,10 +97,43 @@
             "description": "Base URL",
             "default": "https://api.anthropic.com"
           },
-          "api_key": {
+          "api_keys": {
+            "type": "list",
+            "description": "API keys",
+            "default": [],
+            "items": {
+              "key": {
+                "type": "string",
+                "description": "API key",
+                "secret": true,
+                "required": true
+              }
+            }
+          },
+          "key_order": {
             "type": "string",
-            "description": "API key",
-            "secret": true
+            "description": "Key order",
+            "options": [
+              "ordered",
+              "round_robin"
+            ],
+            "default": "ordered"
+          },
+          "max_attempts": {
+            "type": "int",
+            "description": "Maximum attempts per chat model",
+            "hint": "Includes the first request. Must be at least 1.",
+            "default": 3
+          },
+          "cooldown": {
+            "type": "string",
+            "description": "Rate limit cooldown",
+            "options": [
+              "inherit",
+              "enabled",
+              "disabled"
+            ],
+            "default": "inherit"
           }
         }
       },
@@ -98,10 +164,43 @@
             "description": "Base URL",
             "default": "https://generativelanguage.googleapis.com/v1beta"
           },
-          "api_key": {
+          "api_keys": {
+            "type": "list",
+            "description": "API keys",
+            "default": [],
+            "items": {
+              "key": {
+                "type": "string",
+                "description": "API key",
+                "secret": true,
+                "required": true
+              }
+            }
+          },
+          "key_order": {
             "type": "string",
-            "description": "API key",
-            "secret": true
+            "description": "Key order",
+            "options": [
+              "ordered",
+              "round_robin"
+            ],
+            "default": "ordered"
+          },
+          "max_attempts": {
+            "type": "int",
+            "description": "Maximum attempts per chat model",
+            "hint": "Includes the first request. Must be at least 1.",
+            "default": 3
+          },
+          "cooldown": {
+            "type": "string",
+            "description": "Rate limit cooldown",
+            "options": [
+              "inherit",
+              "enabled",
+              "disabled"
+            ],
+            "default": "inherit"
           }
         }
       },
@@ -132,10 +231,43 @@
             "description": "Base URL",
             "default": "https://api.deepseek.com/v1"
           },
-          "api_key": {
+          "api_keys": {
+            "type": "list",
+            "description": "API keys",
+            "default": [],
+            "items": {
+              "key": {
+                "type": "string",
+                "description": "API key",
+                "secret": true,
+                "required": true
+              }
+            }
+          },
+          "key_order": {
             "type": "string",
-            "description": "API key",
-            "secret": true
+            "description": "Key order",
+            "options": [
+              "ordered",
+              "round_robin"
+            ],
+            "default": "ordered"
+          },
+          "max_attempts": {
+            "type": "int",
+            "description": "Maximum attempts per chat model",
+            "hint": "Includes the first request. Must be at least 1.",
+            "default": 3
+          },
+          "cooldown": {
+            "type": "string",
+            "description": "Rate limit cooldown",
+            "options": [
+              "inherit",
+              "enabled",
+              "disabled"
+            ],
+            "default": "inherit"
           }
         }
       },
@@ -166,10 +298,43 @@
             "description": "Base URL",
             "default": "http://localhost:11434"
           },
-          "api_key": {
+          "api_keys": {
+            "type": "list",
+            "description": "API keys",
+            "default": [],
+            "items": {
+              "key": {
+                "type": "string",
+                "description": "API key",
+                "secret": true,
+                "required": true
+              }
+            }
+          },
+          "key_order": {
             "type": "string",
-            "description": "API key",
-            "secret": true
+            "description": "Key order",
+            "options": [
+              "ordered",
+              "round_robin"
+            ],
+            "default": "ordered"
+          },
+          "max_attempts": {
+            "type": "int",
+            "description": "Maximum attempts per chat model",
+            "hint": "Includes the first request. Must be at least 1.",
+            "default": 3
+          },
+          "cooldown": {
+            "type": "string",
+            "description": "Rate limit cooldown",
+            "options": [
+              "inherit",
+              "enabled",
+              "disabled"
+            ],
+            "default": "inherit"
           }
         }
       },
@@ -200,10 +365,43 @@
             "description": "Base URL",
             "required": true
           },
-          "api_key": {
+          "api_keys": {
+            "type": "list",
+            "description": "API keys",
+            "default": [],
+            "items": {
+              "key": {
+                "type": "string",
+                "description": "API key",
+                "secret": true,
+                "required": true
+              }
+            }
+          },
+          "key_order": {
             "type": "string",
-            "description": "API key",
-            "secret": true
+            "description": "Key order",
+            "options": [
+              "ordered",
+              "round_robin"
+            ],
+            "default": "ordered"
+          },
+          "max_attempts": {
+            "type": "int",
+            "description": "Maximum attempts per chat model",
+            "hint": "Includes the first request. Must be at least 1.",
+            "default": 3
+          },
+          "cooldown": {
+            "type": "string",
+            "description": "Rate limit cooldown",
+            "options": [
+              "inherit",
+              "enabled",
+              "disabled"
+            ],
+            "default": "inherit"
           }
         }
       }
@@ -414,11 +612,10 @@
     "default": true,
     "profile": true
   },
-  "max_attempts": {
-    "type": "int",
-    "description": "Maximum attempts per chat model",
-    "hint": "Includes the first request. Must be at least 1.",
-    "default": 3
+  "cooldown_enabled": {
+    "type": "bool",
+    "description": "Enable rate limit cooldown by default",
+    "default": true
   },
   "fallback_chat_models": {
     "type": "list",

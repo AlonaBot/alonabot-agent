@@ -25,7 +25,7 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	}
 
 	// 2. 应用请求钩子，并让流增量与观察结果共用同一 RequestID。
-	h, selected, request, err := a.generateRequest(c, selected, request, input.Messages)
+	h, selected, request, err := a.Hooks.GenerateHooks(c, selected, request, input.Messages)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -40,7 +40,8 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	slog.Info(fmt.Sprintf("Agent is requesting model %s", selected.Name), "caller_plugin_id", c.Caller(), "request_id", requestID)
 
 	// 3. 仅累积已交付增量；回调失败取消上游并保留交付错误。
-	result, err := selected.Provider.Strategy.Stream(ctx, request, func(event provider.Event) error {
+	stream := a.generateStream(ctx, c, selected, input)
+	actual, result, err := stream(request, func(event provider.Event) error {
 		if event.ToolCall != nil {
 			return nil
 		}
@@ -55,7 +56,8 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	})
 
 	// 4. 以已交付文本构造响应，合并 Provider 与交付错误；有用量时填入并写入用量表，再记录完成或失败日志。
-	response := llm.Response{Text: delivered.String(), Model: selected.Name, StopReason: string(result.StopReason)}
+	selected = a.Configuration.Model(actual)
+	response := llm.Response{Text: delivered.String(), Model: actual, StopReason: string(result.StopReason)}
 	if err != nil && deliveryError == nil {
 		err = fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}

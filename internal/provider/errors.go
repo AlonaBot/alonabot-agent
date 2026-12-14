@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
@@ -54,6 +55,7 @@ type ErrorReport struct {
 	Category   ErrorCategory
 	StatusCode int // 上游 HTTP 状态码；没有 HTTP 响应（如连接失败）时为 0。
 	Summary    string
+	RetryAt    time.Time // 仅限流且上游给出恢复时间时有效。
 }
 
 // ClassifyError 优先按 HTTP 状态和请求阶段分类 Provider 错误，再生成脱敏诊断。
@@ -74,9 +76,9 @@ func ClassifyError(err error) ErrorReport {
 		return ErrorReport{Category: ErrorQuota, StatusCode: status, Summary: summary}
 	case status == http.StatusTooManyRequests:
 		if looksLikeQuota(lower) {
-			return ErrorReport{Category: ErrorQuota, StatusCode: status, Summary: summary}
+			return ErrorReport{Category: ErrorQuota, StatusCode: status, Summary: summary, RetryAt: transport.RetryAt(err)}
 		}
-		return ErrorReport{Category: ErrorRateLimit, StatusCode: status, Summary: summary}
+		return ErrorReport{Category: ErrorRateLimit, StatusCode: status, Summary: summary, RetryAt: transport.RetryAt(err)}
 	case status == http.StatusNotFound:
 		return ErrorReport{Category: ErrorNotFound, StatusCode: status, Summary: summary}
 	case status == http.StatusRequestEntityTooLarge || (status == http.StatusBadRequest && looksLikeContextLength(lower)):

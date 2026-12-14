@@ -157,7 +157,7 @@ func (c *Connection) OpenStream(ctx context.Context, target *url.URL, accept str
 	if FailedStatus(response.StatusCode) {
 		defer func() { _ = response.Body.Close() }()
 		description, decodeErr := c.ResponseDescription(response.Body)
-		return nil, StatusError(response.StatusCode, description, decodeErr)
+		return nil, StatusError(response.StatusCode, response, description, decodeErr)
 	}
 
 	return response.Body, nil
