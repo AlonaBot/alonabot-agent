@@ -252,6 +252,10 @@
       "description": "外部技能目录",
       "hint": "可选：在默认托管技能目录之外额外挂载的宿主机技能目录。支持在技能页双向编辑与删除，手工改动文件后点重新读取同步。"
     },
+    "proxy_url": {
+      "description": "默认代理地址",
+      "hint": "支持 HTTP、HTTPS 和 SOCKS5。留空使用进程环境变量。"
+    },
     "providers": {
       "description": "Provider",
       "templates": {
@@ -274,6 +278,38 @@
                   "description": "API 密钥"
                 }
               }
+            },
+            "timeout": {
+              "description": "响应头超时（秒）",
+              "hint": "非负整数，0 表示不限。收到响应头后，流式输出时长不限。"
+            },
+            "proxy": {
+              "description": "代理模式",
+              "hint": "inherit 继承默认代理，direct 直连，custom 使用本供应商的代理地址。"
+            },
+            "proxy_url": {
+              "description": "供应商代理地址",
+              "hint": "仅 custom 模式使用且必填。支持 HTTP、HTTPS 和 SOCKS5。"
+            },
+            "stream": {
+              "description": "流式对话",
+              "hint": "关闭后等待完整回复再交付内容。"
+            },
+            "headers": {
+              "description": "自定义请求头",
+              "hint": "用于所有请求。名称忽略大小写且须唯一，认证和报文格式相关的头由框架管理。",
+              "items": {
+                "name": {
+                  "description": "头名称"
+                },
+                "value": {
+                  "description": "头值"
+                }
+              }
+            },
+            "extra_body": {
+              "description": "额外请求体",
+              "hint": "填写 JSON 对象，按顶层字段合并。重名时优先使用框架字段。"
             },
             "key_order": {
               "description": "密钥顺序（主备或轮询）"
@@ -307,6 +343,38 @@
                 }
               }
             },
+            "timeout": {
+              "description": "响应头超时（秒）",
+              "hint": "非负整数，0 表示不限。收到响应头后，流式输出时长不限。"
+            },
+            "proxy": {
+              "description": "代理模式",
+              "hint": "inherit 继承默认代理，direct 直连，custom 使用本供应商的代理地址。"
+            },
+            "proxy_url": {
+              "description": "供应商代理地址",
+              "hint": "仅 custom 模式使用且必填。支持 HTTP、HTTPS 和 SOCKS5。"
+            },
+            "stream": {
+              "description": "流式对话",
+              "hint": "关闭后等待完整回复再交付内容。"
+            },
+            "headers": {
+              "description": "自定义请求头",
+              "hint": "用于所有请求。名称忽略大小写且须唯一，认证和报文格式相关的头由框架管理。",
+              "items": {
+                "name": {
+                  "description": "头名称"
+                },
+                "value": {
+                  "description": "头值"
+                }
+              }
+            },
+            "extra_body": {
+              "description": "额外请求体",
+              "hint": "填写 JSON 对象，按顶层字段合并。重名时优先使用框架字段。"
+            },
             "key_order": {
               "description": "密钥顺序（主备或轮询）"
             },
@@ -338,6 +406,38 @@
                   "description": "API 密钥"
                 }
               }
+            },
+            "timeout": {
+              "description": "响应头超时（秒）",
+              "hint": "非负整数，0 表示不限。收到响应头后，流式输出时长不限。"
+            },
+            "proxy": {
+              "description": "代理模式",
+              "hint": "inherit 继承默认代理，direct 直连，custom 使用本供应商的代理地址。"
+            },
+            "proxy_url": {
+              "description": "供应商代理地址",
+              "hint": "仅 custom 模式使用且必填。支持 HTTP、HTTPS 和 SOCKS5。"
+            },
+            "stream": {
+              "description": "流式对话",
+              "hint": "关闭后等待完整回复再交付内容。"
+            },
+            "headers": {
+              "description": "自定义请求头",
+              "hint": "用于所有请求。名称忽略大小写且须唯一，认证和报文格式相关的头由框架管理。",
+              "items": {
+                "name": {
+                  "description": "头名称"
+                },
+                "value": {
+                  "description": "头值"
+                }
+              }
+            },
+            "extra_body": {
+              "description": "额外请求体",
+              "hint": "填写 JSON 对象，按顶层字段合并。重名时优先使用框架字段。"
             },
             "key_order": {
               "description": "密钥顺序（主备或轮询）"
@@ -371,6 +471,38 @@
                 }
               }
             },
+            "timeout": {
+              "description": "响应头超时（秒）",
+              "hint": "非负整数，0 表示不限。收到响应头后，流式输出时长不限。"
+            },
+            "proxy": {
+              "description": "代理模式",
+              "hint": "inherit 继承默认代理，direct 直连，custom 使用本供应商的代理地址。"
+            },
+            "proxy_url": {
+              "description": "供应商代理地址",
+              "hint": "仅 custom 模式使用且必填。支持 HTTP、HTTPS 和 SOCKS5。"
+            },
+            "stream": {
+              "description": "流式对话",
+              "hint": "关闭后等待完整回复再交付内容。"
+            },
+            "headers": {
+              "description": "自定义请求头",
+              "hint": "用于所有请求。名称忽略大小写且须唯一，认证和报文格式相关的头由框架管理。",
+              "items": {
+                "name": {
+                  "description": "头名称"
+                },
+                "value": {
+                  "description": "头值"
+                }
+              }
+            },
+            "extra_body": {
+              "description": "额外请求体",
+              "hint": "填写 JSON 对象，按顶层字段合并。重名时优先使用框架字段。"
+            },
             "key_order": {
               "description": "密钥顺序（主备或轮询）"
             },
@@ -403,6 +535,38 @@
                 }
               }
             },
+            "timeout": {
+              "description": "响应头超时（秒）",
+              "hint": "非负整数，0 表示不限。收到响应头后，流式输出时长不限。"
+            },
+            "proxy": {
+              "description": "代理模式",
+              "hint": "inherit 继承默认代理，direct 直连，custom 使用本供应商的代理地址。"
+            },
+            "proxy_url": {
+              "description": "供应商代理地址",
+              "hint": "仅 custom 模式使用且必填。支持 HTTP、HTTPS 和 SOCKS5。"
+            },
+            "stream": {
+              "description": "流式对话",
+              "hint": "关闭后等待完整回复再交付内容。"
+            },
+            "headers": {
+              "description": "自定义请求头",
+              "hint": "用于所有请求。名称忽略大小写且须唯一，认证和报文格式相关的头由框架管理。",
+              "items": {
+                "name": {
+                  "description": "头名称"
+                },
+                "value": {
+                  "description": "头值"
+                }
+              }
+            },
+            "extra_body": {
+              "description": "额外请求体",
+              "hint": "填写 JSON 对象，按顶层字段合并。重名时优先使用框架字段。"
+            },
             "key_order": {
               "description": "密钥顺序（主备或轮询）"
             },
@@ -434,6 +598,38 @@
                   "description": "API 密钥"
                 }
               }
+            },
+            "timeout": {
+              "description": "响应头超时（秒）",
+              "hint": "非负整数，0 表示不限。收到响应头后，流式输出时长不限。"
+            },
+            "proxy": {
+              "description": "代理模式",
+              "hint": "inherit 继承默认代理，direct 直连，custom 使用本供应商的代理地址。"
+            },
+            "proxy_url": {
+              "description": "供应商代理地址",
+              "hint": "仅 custom 模式使用且必填。支持 HTTP、HTTPS 和 SOCKS5。"
+            },
+            "stream": {
+              "description": "流式对话",
+              "hint": "关闭后等待完整回复再交付内容。"
+            },
+            "headers": {
+              "description": "自定义请求头",
+              "hint": "用于所有请求。名称忽略大小写且须唯一，认证和报文格式相关的头由框架管理。",
+              "items": {
+                "name": {
+                  "description": "头名称"
+                },
+                "value": {
+                  "description": "头值"
+                }
+              }
+            },
+            "extra_body": {
+              "description": "额外请求体",
+              "hint": "填写 JSON 对象，按顶层字段合并。重名时优先使用框架字段。"
             },
             "key_order": {
               "description": "密钥顺序（主备或轮询）"

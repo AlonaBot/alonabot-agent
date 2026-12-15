@@ -49,10 +49,12 @@ func anthropicParams(model string, request provider.Request) anthropic.MessageNe
 		}
 		params.Messages = append(params.Messages, encoded)
 	}
+	extra := map[string]any{}
 	if len(systems) > 0 {
 		// SDK system 类型只提供 block 数组，保留协议现有的合并字符串。
-		params.SetExtraFields(map[string]any{"system": strings.Join(systems, "\n\n")})
+		extra["system"] = strings.Join(systems, "\n\n")
 	}
+	params.SetExtraFields(extra)
 	for _, tool := range request.Tools {
 		params.Tools = append(params.Tools, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 			Name: tool.Name, Description: anthropic.String(tool.Description),

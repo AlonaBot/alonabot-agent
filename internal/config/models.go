@@ -68,9 +68,11 @@ func (a *Configuration) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 		}
 		strategy = selected.Strategy
 	} else {
-		connection := provider.Connection{BaseURL: request.BaseURL, APIKey: request.APIKey}
+		connection := provider.Connection{BaseURL: request.BaseURL, APIKey: request.APIKey, ProxyURL: a.proxyURL}
 		var err error
-		strategy, err = newProviderStrategy(request.Protocol, connection, http.DefaultClient)
+		client := newProviderClient(connection)
+		defer client.CloseIdleConnections()
+		strategy, err = newProviderStrategy(request.Protocol, connection, client)
 		if errors.Is(err, errUnsupportedProtocol) {
 			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Provide a supported provider protocol.")
 			return
@@ -179,7 +181,7 @@ func (a *Configuration) TestProviderKeys(w http.ResponseWriter, r *http.Request)
 			continue
 		}
 		started := time.Now()
-		err := probeChat(r.Context(), selected, key.connection)
+		err := probeChat(r.Context(), selected, key.strategy)
 		result := keyResult{KeyIndex: i + 1, modelTestResponse: modelTestResponse{OK: err == nil, DurationMS: time.Since(started).Milliseconds()}}
 		if err != nil {
 			report := provider.ClassifyError(err)
@@ -196,13 +198,10 @@ func (a *Configuration) TestProviderKeys(w http.ResponseWriter, r *http.Request)
 	}{selected.Name, results})
 }
 
-// probeChat 使用指定密钥直连探测，禁止重定向到其他地址。
-func probeChat(ctx context.Context, selected *Model, connection provider.Connection) error {
-	strategy, err := newProviderStrategy(selected.Provider.protocol, connection, &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
-	if err != nil {
-		return err
-	}
-	_, err = strategy.Stream(ctx, provider.Request{Model: selected.Model, MaxTokens: selected.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: "Say hello."}}}, func(provider.Event) error { return nil })
+// probeChat 复用指定密钥的策略探测对话模型，禁止重定向。
+func probeChat(ctx context.Context, selected *Model, strategy provider.Provider) error {
+	ctx = context.WithValue(ctx, probeContextKey{}, true)
+	_, err := strategy.Stream(ctx, provider.Request{Model: selected.Model, MaxTokens: selected.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: "Say hello."}}}, func(provider.Event) error { return nil })
 	return err
 }
 
@@ -210,7 +209,7 @@ func probeChat(ctx context.Context, selected *Model, connection provider.Connect
 func probeModel(ctx context.Context, selected *Model) error {
 	switch selected.ModelType {
 	case ModelChat:
-		return probeChat(ctx, selected, selected.Provider.keys[0].connection)
+		return probeChat(ctx, selected, selected.Provider.Strategy)
 	case modelSpeechToText:
 		strategy, ok := selected.Provider.Strategy.(provider.Transcriber)
 		if !ok {
