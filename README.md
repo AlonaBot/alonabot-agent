@@ -63,9 +63,9 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `providers` | Provider connections: name, protocol, base URL, and API key | Unspecified; protocol and URL depend on the template |
 | `models` | Named models referencing a provider and remote model ID | Unspecified |
 | `models[].type` | Model type; use `chat` for conversations | `chat` |
-| `models[].max_tokens` | Maximum output tokens for a chat model; at least 1 | `2048` |
-| `models[].context_window` | Context capacity in tokens; greater than maximum output, or 0 when unknown | `0` |
-| `models[].input_modalities` | Non-text inputs. Direct input currently supports images. | `[]` |
+| `models[].max_output_tokens` | 0 selects automatic resolution, with 2048 tokens when unknown | `0` |
+| `models[].context_window` | 0 selects automatic resolution; a manual window must exceed the configured output limit | `0` |
+| `models[].input_modalities` | `[]` uses synced inputs; `["text"]` selects text only | `[]` |
 | `chat_model` | Configured name of the chat model to use | Unspecified |
 | `default_persona` | Persona selected for the configuration profile | Unspecified |
 | `history_entries` | History entry limit in truncate mode or when capacity is unknown | `20` |

@@ -70,15 +70,15 @@ func (c *GeminiProvider) Stream(ctx context.Context, request provider.Request, e
 }
 
 // ListModels 逐页读取 Gemini 模型 ID，并移除资源名称的 models/ 前缀。
-func (c *GeminiProvider) ListModels(ctx context.Context) ([]string, string, error) {
-	return c.connection.ListModels(ctx, "models", "pageToken", func(list transport.ModelPage) ([]string, string, error) {
+func (c *GeminiProvider) ListModels(ctx context.Context) ([]provider.ListedModel, string, error) {
+	return c.connection.ListModels(ctx, "models", "pageToken", func(list transport.ModelPage) ([]provider.ListedModel, string, error) {
 		if list.Models == nil {
 			return nil, "", transport.ErrMissingModelList
 		}
 
-		ids := make([]string, 0, len(list.Models))
+		ids := make([]provider.ListedModel, 0, len(list.Models))
 		for _, model := range list.Models {
-			ids = append(ids, strings.TrimPrefix(model.Name, "models/"))
+			ids = append(ids, model.Listed(strings.TrimPrefix(model.Name, "models/")))
 		}
 		return ids, list.NextPageToken, nil
 	})

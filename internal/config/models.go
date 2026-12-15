@@ -39,8 +39,9 @@ type discoveredModel struct {
 }
 
 type modelDiscoveryResponse struct {
-	Models      []discoveredModel `json:"models"`
-	Description string            `json:"description,omitempty"`
+	Capabilities *syncResponse     `json:"capabilities,omitempty"`
+	Models       []discoveredModel `json:"models"`
+	Description  string            `json:"description,omitempty"`
 }
 
 type modelTestResponse struct {
@@ -88,8 +89,12 @@ func (a *Configuration) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := modelDiscoveryResponse{Models: make([]discoveredModel, 0, len(ids)), Description: description}
-	for _, id := range ids {
+	for _, entry := range ids {
+		id := entry.ID
 		response.Models = append(response.Models, discoveredModel{ID: id, Type: inferModelType(id)})
+	}
+	if request.Provider != "" {
+		response.Capabilities = new(a.refresh(r.Context(), a.provider(request.Provider), ids))
 	}
 	agenthttpapi.WriteModelJSON(w, http.StatusOK, response)
 }
@@ -161,7 +166,7 @@ func (a *Configuration) TestProviderKeys(w http.ResponseWriter, r *http.Request)
 	for i := range a.Catalog {
 		m := &a.Catalog[i]
 		if m.Provider == p && m.ModelType == ModelChat && (request.Model == "" || m.Name == request.Model) {
-			selected = m
+			selected = a.Model(m.Name)
 			break
 		}
 	}
@@ -201,7 +206,7 @@ func (a *Configuration) TestProviderKeys(w http.ResponseWriter, r *http.Request)
 // probeChat 复用指定密钥的策略探测对话模型，禁止重定向。
 func probeChat(ctx context.Context, selected *Model, strategy provider.Provider) error {
 	ctx = context.WithValue(ctx, probeContextKey{}, true)
-	_, err := strategy.Stream(ctx, provider.Request{Model: selected.Model, MaxTokens: selected.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: "Say hello."}}}, func(provider.Event) error { return nil })
+	_, err := strategy.Stream(ctx, provider.Request{Model: selected.Model, MaxTokens: selected.MaxOutputTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: "Say hello."}}}, func(provider.Event) error { return nil })
 	return err
 }
 

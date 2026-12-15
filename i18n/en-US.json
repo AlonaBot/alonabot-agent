@@ -585,16 +585,41 @@
         "type": {
           "description": "Model type"
         },
-        "max_tokens": {
+        "max_output_tokens": {
           "description": "Maximum output tokens",
-          "hint": "Must be at least 1."
+          "hint": "Set to 0 to use the provider first, then models.dev."
         },
         "input_modalities": {
-          "description": "Input modalities (image, file, video, audio)"
+          "description": "Input modalities",
+          "hint": "Leave empty to sync. Select text alone for text only, or combine image, file, video and audio."
         },
         "context_window": {
           "description": "Context window (tokens)",
-          "hint": "Set the model context capacity. Zero keeps the existing history-entry behavior. Must exceed maximum output tokens."
+          "hint": "Set to 0 to use the provider first, then models.dev."
+        },
+        "tool_call": {
+          "description": "Tool calling",
+          "hint": "For display only. Use auto to sync, or select supported or unsupported."
+        },
+        "structured_output": {
+          "description": "Structured output",
+          "hint": "For display only. Use auto to sync, or select supported or unsupported."
+        },
+        "catalog_entry": {
+          "description": "models.dev entry",
+          "hint": "Enter provider ID/model ID or leave blank for exact matching."
+        },
+        "image_max_edge": {
+          "description": "Maximum image edge (px)",
+          "hint": "Resize oversized request copies only. Zero disables resizing."
+        },
+        "image_quality": {
+          "description": "JPEG quality",
+          "hint": "1–100, applied only to resized JPEG output."
+        },
+        "image_format": {
+          "description": "Resized image format",
+          "hint": "Keep JPEG or PNG. GIF and WebP use PNG with transparency, JPEG otherwise."
         }
       }
     },

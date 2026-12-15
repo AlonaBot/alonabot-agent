@@ -678,16 +678,41 @@
         "type": {
           "description": "模型类型"
         },
-        "max_tokens": {
+        "max_output_tokens": {
           "description": "最大输出 token 数",
-          "hint": "至少为 1。"
+          "hint": "填 0 自动同步，优先使用供应商的值，其次使用 models.dev。"
         },
         "input_modalities": {
-          "description": "输入模态（image、file、video、audio）"
+          "description": "输入模态",
+          "hint": "留空自动同步。仅文本请单选 text；其他输入可多选 image、file、video、audio。"
         },
         "context_window": {
           "description": "上下文容量（token）",
-          "hint": "填写模型容量；0 沿用现有历史条数处理。须大于最大输出 token 数。"
+          "hint": "填 0 自动同步，优先使用供应商的值，其次使用 models.dev。"
+        },
+        "tool_call": {
+          "description": "工具调用",
+          "hint": "仅供展示。auto 使用同步值，supported 表示支持，unsupported 表示不支持。"
+        },
+        "structured_output": {
+          "description": "结构化输出",
+          "hint": "仅供展示。auto 使用同步值，supported 表示支持，unsupported 表示不支持。"
+        },
+        "catalog_entry": {
+          "description": "models.dev 条目",
+          "hint": "填写供应商 ID/模型 ID，留空时自动精确匹配。"
+        },
+        "image_max_edge": {
+          "description": "图片最长边（像素）",
+          "hint": "仅缩小超限的请求副本，0 表示保留原图。"
+        },
+        "image_quality": {
+          "description": "JPEG 质量",
+          "hint": "范围 1–100，仅缩放后输出 JPEG 时生效。"
+        },
+        "image_format": {
+          "description": "缩放后图片格式",
+          "hint": "keep 保留 JPEG、PNG；GIF 首帧和 WebP 有透明时转 PNG，否则转 JPEG。"
         }
       }
     },

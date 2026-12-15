@@ -39,7 +39,7 @@ func (a *Engine) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model *a
 
 // describeImage 请求单张图片转述，空响应和上游失败交给调用路径处理。
 func (a *Engine) describeImage(c context.Context, db *gorm.DB, model *agentconfig.Model, image provider.Image) (string, error) {
-	request := provider.Request{Model: model.Model, MaxTokens: model.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
+	request := provider.Request{Model: model.Model, MaxTokens: model.MaxOutputTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
 	var description strings.Builder
 	started := time.Now()
 	slog.Info(fmt.Sprintf("Agent is requesting image caption model %s", model.Name), "model", model.Name)

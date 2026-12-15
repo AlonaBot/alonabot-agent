@@ -130,7 +130,7 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 		}
 
 		// 3. 以 force 调用 prepare 至少压缩一次，回复压缩前后的估算值；估算不变时回复无变化。
-		request := provider.Request{MaxTokens: model.MaxTokens, Tools: catalog.Definitions}
+		request := provider.Request{MaxTokens: model.MaxOutputTokens, Tools: catalog.Definitions}
 		before := a.Compression.Estimate(model, state.Build(model, prefix, suffix, request, false))
 
 		prepared, err := state.Prepare(model, prefix, suffix, request, true)

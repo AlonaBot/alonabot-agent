@@ -99,7 +99,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 
 	// 3. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
-	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxTokens}}
+	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	if err := h.BeforeRun(c, &request); err != nil {
 		return err
 	}

@@ -40,7 +40,14 @@ Telegram uses a reply snapshot from the same chat and topic. OneBot 11 queries t
 
 Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker.
 
-List supported inputs in `models[].input_modalities`: `image`, `file`, `video`, or `audio`. Text is implicit. On load, `image_input: true` becomes `["image"]` and `false` becomes `[]`. An explicit new list wins and the old key is removed. Providers currently accept user images directly. Conversations retain text placeholders for files, video and audio.
+Discovering models for a configured provider syncs its capabilities. Use `POST /models/capabilities/sync` to sync all models and `GET /models/capabilities` to inspect effective values and sources. Manual settings take precedence over provider declarations, then models.dev. For ambiguous matches, use `GET /models/catalog/search?q=model` to find a full ID, set `catalog_entry`, and sync again.
+
+- `context_window` and `max_output_tokens` default to `0` for automatic resolution. An unknown window uses the history entry count. An unknown output limit uses 2048 tokens. Set `max_output_tokens: 2048` to pin that limit. Migration removes `max_tokens`, copying its value only when it differs from 2048 and the new key is absent.
+- `tool_call` and `structured_output` are for display only. The default `auto` uses synced values. Choose `supported` or `unsupported` to override them.
+
+`models[].input_modalities` defaults to `[]` for automatic resolution. Use `["text"]` alone for text only, or combine `image`, `file`, `video`, and `audio` with implicit text support. Legacy `image_input: true` becomes `["image"]`. Providers currently accept user images directly. Conversations retain text placeholders for files, video and audio.
+
+Set `image_max_edge` in pixels to resize only oversized request copies. The default of 0 disables resizing. History retains originals. Fallback and caption models use their own settings. `image_format` accepts `jpeg`, `png`, or the default `keep`. With `keep`, JPEG and PNG retain their format; WebP and the first frame of a GIF become PNG with transparency or JPEG otherwise. `image_quality` applies only to JPEG (1–100, default 85).
 
 Send a static or animated GIF just like any other image. Static GIFs are converted to PNG; animated GIFs are composited with frame offsets, transparency and disposal, then sampled evenly from first to last into a grid of up to four keyframes, ordered left to right and top to bottom. The PNG stays within 1024 pixels per side. Each GIF remains one image for vision models, `image_caption_model` and history replay, including older cached GIFs. GIF inputs are limited to 32 MiB, 16,777,216 canvas pixels, 256 frames and 67,108,864 total decoded frame pixels; malformed or oversized inputs return a media error.
 

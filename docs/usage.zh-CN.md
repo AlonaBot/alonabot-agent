@@ -40,7 +40,14 @@ Telegram 读取同一聊天、同一话题的回复快照；OneBot 11 经 Core �
 
 支持图片输入的模型收到实际图片与来源对应关系；文本模型沿用图片转述，转述附节点路径。历史保存节点文字及图片归属，图片缓存过期时保留原路径并标明不可用。
 
-在 `models[].input_modalities` 中列出 `image`、`file`、`video`、`audio` 中模型支持的项。文本始终可用。加载旧配置时，`image_input: true` 转为 `["image"]`，`false` 转为 `[]`；两键并存时保留新列表并删除旧键。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
+发现已配置供应商的模型时会同步能力，也可用 `POST /models/capabilities/sync` 同步全部模型。`GET /models/capabilities` 显示各字段的有效值与来源。手工值优先，其次是上游、models.dev。目录匹配有歧义时，用 `GET /models/catalog/search?q=模型名` 查找完整 ID，填写 `catalog_entry` 后重新同步。
+
+- `context_window` 和 `max_output_tokens` 默认均为 `0`，表示自动。窗口未知时按历史条数重放，输出上限未知时使用 2048。显式填写 `max_output_tokens: 2048` 可固定上限。升级时删除旧键 `max_tokens`，仅当旧值与 2048 不同且新键缺失时才转移旧值。
+- `tool_call` 和 `structured_output` 仅供展示，默认 `auto` 使用同步值，也可手工选择 `supported`（支持）或 `unsupported`（不支持）。
+
+`models[].input_modalities` 默认 `[]`，表示自动。仅文本请填写 `["text"]`，`text` 必须单独使用。其他输入可组合填写 `image`、`file`、`video`、`audio`，文本始终可用。旧 `image_input: true` 迁移为 `["image"]`。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
+
+将 `image_max_edge` 设为像素上限后，Agent 只缩小超限的请求副本，历史原图保持不变。默认 0 关闭缩放。回退和图片描述使用各自模型的设置。`image_format` 可选 `jpeg`、`png` 或默认的 `keep`；`keep` 保留 JPEG、PNG，WebP 和 GIF 首帧有透明时转 PNG，否则转 JPEG。`image_quality` 仅用于 JPEG，范围 1–100，默认 85。
 
 静态或动态 GIF 均可直接作为图片发送。静态 GIF 转为 PNG；动态 GIF 按帧偏移、透明度和处置方式完整合成，再从首帧至末帧均匀选取最多四个关键帧，按从左到右、从上到下的顺序排列成一张 PNG，输出每边最多 1024 像素。每张 GIF 在视觉模型、`image_caption_model` 和历史回放中均保留一个图片编号，旧缓存中的 GIF 也会在回放时转换。GIF 输入上限为 32 MiB、画布 16,777,216 像素、256 帧及累计解码帧 67,108,864 像素；损坏或超限时回复媒体读取错误。
 

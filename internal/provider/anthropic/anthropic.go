@@ -293,15 +293,15 @@ func (s *messageStream) finish() (provider.Result, error) {
 }
 
 // ListModels 读取 Anthropic 模型并用上一页最后一个 ID 继续分页。
-func (c *AnthropicProvider) ListModels(ctx context.Context) ([]string, string, error) {
-	return c.connection.ListModels(ctx, "v1/models", "after_id", func(list transport.ModelPage) ([]string, string, error) {
+func (c *AnthropicProvider) ListModels(ctx context.Context) ([]provider.ListedModel, string, error) {
+	return c.connection.ListModels(ctx, "v1/models", "after_id", func(list transport.ModelPage) ([]provider.ListedModel, string, error) {
 		if list.Entries == nil {
 			return nil, "", transport.ErrMissingModelList
 		}
 
-		ids := make([]string, 0, len(list.Entries))
+		ids := make([]provider.ListedModel, 0, len(list.Entries))
 		for _, entry := range list.Entries {
-			ids = append(ids, entry.ID)
+			ids = append(ids, entry.Listed(entry.ID))
 		}
 		if list.HasMore {
 			if list.LastID == "" {

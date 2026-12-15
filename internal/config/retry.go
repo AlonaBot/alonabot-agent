@@ -115,8 +115,8 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 				}
 				current := request
 				current.Model = model.Model
-				if current.MaxTokens == 0 || current.MaxTokens > model.MaxTokens {
-					current.MaxTokens = model.MaxTokens
+				if current.MaxTokens == 0 || current.MaxTokens > model.MaxOutputTokens {
+					current.MaxTokens = model.MaxOutputTokens
 				}
 				if prepare != nil {
 					var err error
@@ -129,6 +129,7 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 					return fail(err)
 				}
 
+				current.Messages = model.resizeImages(current.Messages)
 				started := time.Now()
 				previous = index
 				fields := []any{"provider", p.Name, "model", model.Name, "key", fmt.Sprintf("%d/%d", index+1, len(p.keys)), "attempt", attempt}
