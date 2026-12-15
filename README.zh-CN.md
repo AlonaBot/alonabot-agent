@@ -91,15 +91,15 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 
 管理员可使用 `agent/shell` 工具在 Core 主机的 Agent 数据目录中运行命令，获取完整 stdout、stderr 和退出码；在 WebUI 工具设置中可选择 `allow`、`confirm` 或 `deny` 策略。
 
-引用消息、媒体、工具权限、MCP 与技能的详细用法见[使用指南](docs/usage.zh-CN.md)。
+引用消息、媒体、工具权限、MCP 与技能的详细用法见[使用指南](docs/guide/zh-CN/usage.md)。
 
 ## 开发
 
-在仓库根目录执行 `go run ./cmd/alonabot-agent`，然后在同一终端输入 `/new`。要与模型对话，请[配置 Provider 后使用 `/ask`](docs/development.zh-CN.md#在终端运行)。
+在仓库根目录执行 `go run ./cmd/alonabot-agent`，然后在同一终端输入 `/new`。要与模型对话，请[配置 Provider 后使用 `/ask`](docs/agent/zh-CN/development.md#在终端运行)。
 
-- [开发与检查](docs/development.zh-CN.md)
+- [开发与检查](docs/agent/zh-CN/development.md)
 - [贡献指南](CONTRIBUTING.zh-CN.md)
-- [打包与发布](docs/releasing.zh-CN.md)
+- [打包与发布](docs/agent/zh-CN/releasing.md)
 - [AlonaBot 文档](https://alonabot.github.io/)
 - [AlonaBot Core 仓库](https://github.com/AlonaBot/AlonaBot)
 

@@ -26,8 +26,8 @@ The public entry is `agent.go`; implementation lives in `internal/agent/`. Prese
 
 The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it.
 
-See [development](docs/development.md) for the exact toolchain, generator, frontend, and component commands. CI always checks the commit range for whitespace, then selects Go, frontend, and component checks from changed paths.
+See [development](docs/agent/en/development.md) for the exact toolchain, generator, frontend, and component commands. CI always checks the commit range for whitespace, then selects Go, frontend, and component checks from changed paths.
 
-Coordinate cross-component behavior changes with the Core maintainers for the component lock and integration checks. [Packaging and releases](docs/releasing.md) describes the maintainer workflow.
+Coordinate cross-component behavior changes with the Core maintainers for the component lock and integration checks. [Packaging and releases](docs/agent/en/releasing.md) describes the maintainer workflow.
 
 Contributions use the [MIT License](LICENSE).

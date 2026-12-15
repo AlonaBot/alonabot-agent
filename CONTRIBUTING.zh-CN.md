@@ -26,8 +26,8 @@
 
 SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build(deps): 升级 AlonaBot SDK` PR 升级。
 
-具体工具链、生成器、前端和组件命令见[开发指南](docs/development.zh-CN.md)。CI 始终检查实际提交范围空白，再按路径选择 Go、前端与组件检查。
+具体工具链、生成器、前端和组件命令见[开发指南](docs/agent/zh-CN/development.md)。CI 始终检查实际提交范围空白，再按路径选择 Go、前端与组件检查。
 
-涉及跨组件行为时，与 Core 维护者协调组件锁文件与整合验证。[打包与发布](docs/releasing.zh-CN.md)说明维护者流程。
+涉及跨组件行为时，与 Core 维护者协调组件锁文件与整合验证。[打包与发布](docs/agent/zh-CN/releasing.md)说明维护者流程。
 
 贡献采用 [MIT License](LICENSE)。

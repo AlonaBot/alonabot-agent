@@ -91,15 +91,15 @@ Administrators can use `/provider`, `/persona`, and `/profile` to select a chat 
 
 The `agent/shell` tool lets administrators run commands on the Core host in Agent's data directory and receive complete stdout, stderr, and the exit code. Its policy can be set to `allow`, `confirm`, or `deny` in WebUI tool settings.
 
-See the [usage guide](docs/usage.md) for quoted messages, media, tool permissions, MCP, and skills.
+See the [usage guide](docs/guide/en/usage.md) for quoted messages, media, tool permissions, MCP, and skills.
 
 ## Development
 
-From the repository root, run `go run ./cmd/alonabot-agent` and type `/new` in the terminal. To chat with a model, [configure a Provider and run `/ask`](docs/development.md#run-in-a-terminal).
+From the repository root, run `go run ./cmd/alonabot-agent` and type `/new` in the terminal. To chat with a model, [configure a Provider and run `/ask`](docs/agent/en/development.md#run-in-a-terminal).
 
-- [Development and checks](docs/development.md)
+- [Development and checks](docs/agent/en/development.md)
 - [Contribution guide](CONTRIBUTING.md)
-- [Packaging and releases](docs/releasing.md)
+- [Packaging and releases](docs/agent/en/releasing.md)
 - [AlonaBot documentation](https://alonabot.github.io/)
 - [AlonaBot Core repository](https://github.com/AlonaBot/AlonaBot)
 
