@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -26,7 +25,6 @@ const (
 type Provider struct {
 	Name        string
 	Strategy    provider.Provider
-	protocol    provider.Protocol
 	keys        []providerKey
 	maxAttempts int64
 	rotation    *atomic.Uint64 // 仅轮询模式使用，所有模型共享起点。
@@ -152,6 +150,7 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 
 // Configuration 保存启动时通过校验的 Provider、模型与全局配置，生命周期内由各领域只读使用。
 type Configuration struct {
+	proxyURL                 *url.URL
 	providers                []Provider
 	Catalog                  []Model
 	HistoryEntries           int // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
@@ -176,6 +175,13 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 	result.EmbeddingModel = values.String("embedding_model")
 	result.SkillsDir = values.String("skills_dir")
 
+	if raw := values.String("proxy_url"); raw != "" {
+		address, err := parseProxy(raw)
+		if err != nil {
+			return Configuration{}, fmt.Errorf("$.proxy_url: %w", err)
+		}
+		result.proxyURL = address
+	}
 	names := make(map[string]bool)
 	for i, item := range values.TemplateList("providers") {
 		path := fmt.Sprintf("$.providers[%d].%s", i, item.Key())
@@ -185,11 +191,15 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 		}
 		names[name] = true
 		protocol := provider.Protocol(item.String("protocol"))
-		connection := provider.Connection{BaseURL: item.String("base_url")}
+		connection, err := readConnection(item, result.proxyURL)
+		if err != nil {
+			return Configuration{}, fmt.Errorf("%s.%w", path, err)
+		}
 		if !validProviderBaseURL(connection.BaseURL) {
 			return Configuration{}, fmt.Errorf("%s.base_url: must be HTTP(S) without credentials, query, or fragment", path)
 		}
-		p := Provider{Name: name, protocol: protocol, maxAttempts: item.Int("max_attempts"), cooldown: values.Bool("cooldown_enabled")}
+		client := newProviderClient(connection)
+		p := Provider{Name: name, maxAttempts: item.Int("max_attempts"), cooldown: values.Bool("cooldown_enabled")}
 		if p.maxAttempts < 1 {
 			return Configuration{}, fmt.Errorf("%s.max_attempts: must be at least 1", path)
 		}
@@ -210,7 +220,7 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 					return Configuration{}, fmt.Errorf("%s.api_keys[%d].key: API key is required", path, j)
 				}
 			}
-			strategy, err := newProviderStrategy(protocol, connection, &http.Client{})
+			strategy, err := newProviderStrategy(protocol, connection, client)
 			if err != nil {
 				return Configuration{}, fmt.Errorf("%s.protocol: %w", path, err)
 			}

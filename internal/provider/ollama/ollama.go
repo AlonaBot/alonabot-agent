@@ -34,7 +34,7 @@ type OllamaProvider struct {
 
 // NewOllamaProvider 构造 Ollama 策略，地址无效时返回校验错误。
 func NewOllamaProvider(connection provider.Connection, httpClient *http.Client) (*OllamaProvider, error) {
-	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, false, transport.BearerHeaders(connection.APIKey), httpClient)
+	httpConnection, err := transport.NewConnection(connection, false, transport.BearerHeaders(connection.APIKey), httpClient)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,19 @@ func (c *OllamaProvider) Stream(ctx context.Context, request provider.Request, e
 		return provider.Result{}, err
 	}
 
-	// 2. 发起 NDJSON 请求并按行读取，收到终止标记后结束。
+	// 2. 完整响应直接作为终止块处理，流式响应按行读取。
+	if c.connection.NonStreaming {
+		body["stream"] = false
+		var chunk ollamaChunk
+		if err := c.connection.Complete(ctx, c.connection.Endpoint(ollamaEndpoint), body, &chunk); err != nil {
+			return provider.Result{}, err
+		}
+		state := ollamaStream{emit: transport.CancelableEmit(ctx, emit), connection: c.connection}
+		if err := state.consume(&chunk); err != nil {
+			return provider.Result{}, err
+		}
+		return state.finish()
+	}
 	stream, err := c.connection.OpenStream(ctx, c.connection.Endpoint(ollamaEndpoint), ollamaAccept, body)
 	if err != nil {
 		return provider.Result{}, err
@@ -115,7 +127,6 @@ type ollamaStream struct {
 
 // chunk 解码一行 NDJSON，先交付内容再记录终止结果。
 func (s *ollamaStream) chunk(line []byte) error {
-	// 1. 解码对象并识别上游错误。
 	var chunk *ollamaChunk
 	if err := json.Unmarshal(line, &chunk); err != nil {
 		return fmt.Errorf("decode Ollama stream line: %w", err)
@@ -123,6 +134,12 @@ func (s *ollamaStream) chunk(line []byte) error {
 	if chunk == nil {
 		return errors.New("ollama stream line must be a JSON object")
 	}
+	return s.consume(chunk)
+}
+
+// consume 交付完整消息或增量，终止块同时携带用量。
+func (s *ollamaStream) consume(chunk *ollamaChunk) error {
+	// 1. 识别上游错误。
 	if len(chunk.Error) > 0 {
 		return fmt.Errorf("ollama provider reported an error%s", s.connection.DescribeError(chunk.Error))
 	}

@@ -64,28 +64,28 @@ type OpenAIResponsesProvider struct {
 
 // NewOpenAIProvider 构造官方或兼容策略，连接无效时返回校验错误。
 func NewOpenAIProvider(connection provider.Connection, httpClient *http.Client, official bool) (*OpenAIProvider, error) {
-	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, transport.BearerHeaders(connection.APIKey), httpClient)
+	httpConnection, err := transport.NewConnection(connection, true, transport.BearerHeaders(connection.APIKey), httpClient)
 	if err != nil {
 		return nil, err
 	}
 
-	service := openai.NewChatCompletionService(streamOptions(connection, httpClient)...)
+	service := openai.NewChatCompletionService(streamOptions(connection, httpConnection)...)
 	return &OpenAIProvider{connection: httpConnection, service: service, official: official}, nil
 }
 
 // NewOpenAIResponsesProvider 构造 Responses 策略，连接无效时返回校验错误。
 func NewOpenAIResponsesProvider(connection provider.Connection, httpClient *http.Client) (*OpenAIResponsesProvider, error) {
-	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, transport.BearerHeaders(connection.APIKey), httpClient)
+	httpConnection, err := transport.NewConnection(connection, true, transport.BearerHeaders(connection.APIKey), httpClient)
 	if err != nil {
 		return nil, err
 	}
 
-	service := responses.NewResponseService(streamOptions(connection, httpClient)...)
+	service := responses.NewResponseService(streamOptions(connection, httpConnection)...)
 	return &OpenAIResponsesProvider{connection: httpConnection, service: service}, nil
 }
 
 // streamOptions 配置显式 SDK 连接与流式请求头，重试交由模型目录管理。
-func streamOptions(connection provider.Connection, httpClient *http.Client) []openaioption.RequestOption {
+func streamOptions(connection provider.Connection, httpClient *transport.Connection) []openaioption.RequestOption {
 	return []openaioption.RequestOption{
 		openaioption.WithHTTPClient(httpClient), openaioption.WithBaseURL(connection.BaseURL),
 		openaioption.WithAPIKey(connection.APIKey), openaioption.WithMaxRetries(0),
@@ -149,7 +149,18 @@ func (c *OpenAIProvider) Stream(ctx context.Context, request provider.Request, e
 		return provider.Result{}, err
 	}
 	var response *http.Response
-	stream := c.service.NewStreaming(ctx, chatParams(c.official, request), openaioption.WithResponseInto(&response))
+	params := chatParams(c.official, request)
+	if c.connection.NonStreaming {
+		params.StreamOptions = openai.ChatCompletionStreamOptionsParam{}
+		params.SetExtraFields(map[string]any{"stream": false})
+		var completion openai.ChatCompletion
+		if err := c.connection.Complete(ctx, c.connection.Endpoint("chat/completions"), params, &completion); err != nil {
+			return provider.Result{}, err
+		}
+		state := chatStream{emit: transport.CancelableEmit(ctx, emit), calls: make(map[int64]*provider.ToolCall)}
+		return state.complete(completion)
+	}
+	stream := c.service.NewStreaming(ctx, params, openaioption.WithResponseInto(&response))
 	defer func() { _ = stream.Close() }()
 	if response != nil && transport.FailedStatus(response.StatusCode) {
 		return provider.Result{}, sdkError(c.connection, stream.Err(), response)
@@ -190,10 +201,9 @@ func (s *chatStream) chunk(chunk openai.ChatCompletionChunk) error {
 	}
 
 	if chunk.JSON.Usage.Valid() {
-		if !transport.SDKFieldsValid[int64](chunk.Usage.JSON.PromptTokens, chunk.Usage.JSON.CompletionTokens) {
-			return errors.New(invalidChatField)
+		if err := s.usage(chunk.Usage); err != nil {
+			return err
 		}
-		s.result.Usage = &provider.Usage{InputTokens: int(chunk.Usage.PromptTokens), OutputTokens: int(chunk.Usage.CompletionTokens)}
 	}
 	for _, choice := range chunk.Choices {
 		if err := s.choice(choice); err != nil {
@@ -203,25 +213,65 @@ func (s *chatStream) chunk(chunk openai.ChatCompletionChunk) error {
 	return nil
 }
 
+// usage 核对并记录对话用量。
+func (s *chatStream) usage(u openai.CompletionUsage) error {
+	if !transport.SDKFieldsValid[int64](u.JSON.PromptTokens, u.JSON.CompletionTokens) {
+		return errors.New(invalidChatField)
+	}
+	s.result.Usage = &provider.Usage{InputTokens: int(u.PromptTokens), OutputTokens: int(u.CompletionTokens)}
+	return nil
+}
+
+// complete 按消息顺序编号完整工具调用，复用流式结束校验与交付逻辑。
+func (s *chatStream) complete(result openai.ChatCompletion) (provider.Result, error) {
+	if !transport.SDKFieldsValid[[]struct{}](result.JSON.Choices) || !transport.SDKFieldsValid[struct{}](result.JSON.Usage) {
+		return provider.Result{}, errors.New(invalidChatField)
+	}
+	if result.JSON.Usage.Valid() {
+		if err := s.usage(result.Usage); err != nil {
+			return provider.Result{}, err
+		}
+	}
+	for _, choice := range result.Choices {
+		m := choice.Message
+		if !transport.SDKFieldsValid[string](choice.JSON.FinishReason, m.JSON.Content) || !transport.SDKFieldsValid[[]struct{}](m.JSON.ToolCalls) {
+			return provider.Result{}, errors.New(invalidChatField)
+		}
+		if err := s.message(choice.FinishReason, m.Content); err != nil {
+			return provider.Result{}, err
+		}
+		for _, part := range m.ToolCalls {
+			s.calls[int64(len(s.calls))] = &provider.ToolCall{ID: part.ID, Name: part.Function.Name, Arguments: json.RawMessage(part.Function.Arguments)}
+		}
+	}
+	return s.finish()
+}
+
 // choice 依次记录候选结束原因、交付文本并累积工具片段。
 func (s *chatStream) choice(choice openai.ChatCompletionChunkChoice) error {
 	if !transport.SDKFieldsValid[string](choice.JSON.FinishReason, choice.Delta.JSON.Content) || !transport.SDKFieldsValid[struct{}](choice.JSON.Delta) || !transport.SDKFieldsValid[[]struct{}](choice.Delta.JSON.ToolCalls) {
 		return errors.New(invalidChatField)
 	}
 
-	if choice.FinishReason != "" {
-		s.done = true
-		s.result.StopReason = openAIStopReason(choice.FinishReason)
-	}
-	if choice.Delta.Content != "" {
-		if err := s.emit(provider.Event{Text: choice.Delta.Content}); err != nil {
-			return err
-		}
+	if err := s.message(choice.FinishReason, choice.Delta.Content); err != nil {
+		return err
 	}
 	for _, part := range choice.Delta.ToolCalls {
 		if err := s.toolCall(part); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// message 记录候选结束原因并交付正文。
+func (s *chatStream) message(reason, text string) error {
+	if reason != "" {
+		s.done = true
+		s.result.StopReason = openAIStopReason(reason)
+	}
+	if text != "" {
+		return s.emit(provider.Event{Text: text})
 	}
 	return nil
 }
@@ -277,6 +327,15 @@ func (c *OpenAIResponsesProvider) Stream(ctx context.Context, request provider.R
 		return provider.Result{}, err
 	}
 	var response *http.Response
+	if c.connection.NonStreaming {
+		params.SetExtraFields(map[string]any{"stream": false})
+		var result responses.Response
+		if err := c.connection.Complete(ctx, c.connection.Endpoint("responses"), params, &result); err != nil {
+			return provider.Result{}, err
+		}
+		state := responseStream{emit: transport.CancelableEmit(ctx, emit), connection: c.connection}
+		return state.complete(result)
+	}
 	stream := c.service.NewStreaming(ctx, params, openaioption.WithResponseInto(&response))
 	defer func() { _ = stream.Close() }()
 	if response != nil && transport.FailedStatus(response.StatusCode) {
@@ -363,6 +422,35 @@ func (s *responseStream) outputItemDone(event responses.ResponseStreamEventUnion
 		return s.functionCallItem(event.Item)
 	}
 	return nil
+}
+
+// complete 按输出顺序交付正文和工具调用，再处理终止状态。
+func (s *responseStream) complete(result responses.Response) (provider.Result, error) {
+	event := responses.ResponseStreamEventUnion{Response: result}
+	switch result.Status {
+	case "failed":
+		return provider.Result{}, s.responseFailed(event)
+	case "completed", "incomplete":
+	default:
+		return provider.Result{}, fmt.Errorf("unexpected Responses status%s", s.connection.ErrorMessage(string(result.Status)))
+	}
+	for _, item := range result.Output {
+		if item.Type == "message" {
+			for _, part := range item.Content {
+				if part.Type == "output_text" && part.Text != "" {
+					if err := s.emit(provider.Event{Text: part.Text}); err != nil {
+						return provider.Result{}, err
+					}
+				}
+			}
+		} else if err := s.outputItemDone(responses.ResponseStreamEventUnion{Item: item}); err != nil {
+			return provider.Result{}, err
+		}
+	}
+	if err := s.terminalResponse(event, result.Status == "incomplete"); err != nil {
+		return provider.Result{}, err
+	}
+	return s.finish()
 }
 
 // reasoningItem 去掉推理项的响应编号，并保存重放载荷直到下一次工具调用。
@@ -489,6 +577,9 @@ func (s *responseStream) finish() (provider.Result, error) {
 func (c *OpenAIProvider) Transcribe(ctx context.Context, model string, audio []byte) (string, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
+	if err := c.connection.WriteFormFields(form); err != nil {
+		return "", fmt.Errorf("write transcription fields: %w", err)
+	}
 	if err := form.WriteField("model", model); err != nil {
 		return "", err
 	}

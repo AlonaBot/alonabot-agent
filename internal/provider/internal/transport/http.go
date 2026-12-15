@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 )
 
 // Provider 连接允许使用的 HTTP URL scheme。
@@ -43,7 +46,7 @@ func (c *Connection) RequestOnce(ctx context.Context, method string, endpoint *u
 	maps.Copy(request.Header, c.headers.Clone())
 	client := *c.httpClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := client.Do(request)
+	response, err := c.send(&client, request)
 	if err != nil {
 		return nil, fmt.Errorf("send provider request: %w", c.SafeRequestError(err))
 	}
@@ -94,25 +97,89 @@ const JSON = "application/json"
 // SSE 表示流式 SSE 响应的媒体类型。
 const SSE = "text/event-stream"
 
+// Settings 保存供应商连接策略和当前密钥，构造后只读。
+type Settings struct {
+	BaseURL      string
+	APIKey       string
+	Headers      http.Header
+	ExtraBody    map[string]json.RawMessage
+	NonStreaming bool
+	ProxyURL     *url.URL
+	Direct       bool
+	Timeout      time.Duration
+}
+
 // Connection 保存已校验的 HTTP 地址、认证头与可复用客户端。
 type Connection struct {
+	Settings
 	baseURL    *url.URL
-	apiKey     string
 	headers    http.Header
 	httpClient *http.Client
 }
 
 // NewConnection 校验连接凭据与地址，后续请求复用固定的连接配置。
-func NewConnection(baseURL, apiKey string, requireKey bool, headers http.Header, httpClient *http.Client) (*Connection, error) {
-	if requireKey && apiKey == "" {
+func NewConnection(settings Settings, requireKey bool, headers http.Header, httpClient *http.Client) (*Connection, error) {
+	if requireKey && settings.APIKey == "" {
 		return nil, ErrMissingModelOrKey
 	}
-	address, err := connectionURL(baseURL)
+	address, err := connectionURL(settings.BaseURL)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Connection{baseURL: address, apiKey: apiKey, headers: headers, httpClient: httpClient}, nil
+	return &Connection{Settings: settings, baseURL: address, headers: headers, httpClient: httpClient}, nil
+}
+
+// Do 让 SDK 与原生 HTTP 请求共用同一套连接设置。
+func (c *Connection) Do(request *http.Request) (*http.Response, error) {
+	return c.send(c.httpClient, request)
+}
+
+// send 在协议完成编码后应用自定义头和额外字段，重定向重放使用合并后的正文。
+func (c *Connection) send(client *http.Client, r *http.Request) (*http.Response, error) {
+	maps.Copy(r.Header, c.Headers.Clone())
+	if len(c.ExtraBody) > 0 && r.Body != nil && strings.HasPrefix(r.Header.Get("Content-Type"), JSON) {
+		raw, err := c.mergeBody(r.Body)
+		if err != nil {
+			return nil, fmt.Errorf("merge provider request: %w", err)
+		}
+		r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
+		r.Body, _ = r.GetBody()
+		r.ContentLength = int64(len(raw))
+	}
+	return client.Do(r)
+}
+
+// mergeBody 浅合并顶层字段，框架省略的工具、流式参数和输出上限也由框架控制。
+func (c *Connection) mergeBody(body io.ReadCloser) ([]byte, error) {
+	defer func() { _ = body.Close() }()
+	fields := maps.Clone(c.ExtraBody)
+	for _, key := range []string{"model", "messages", "tools", "stream", "stream_options", "max_tokens", "max_completion_tokens", "max_output_tokens"} {
+		delete(fields, key)
+	}
+	if err := json.NewDecoder(body).Decode(&fields); err != nil {
+		return nil, err
+	}
+	return json.Marshal(fields)
+}
+
+// WriteFormFields 将额外参数写成转写表单字段，字符串直接写入，其他类型保留 JSON。
+func (c *Connection) WriteFormFields(form *multipart.Writer) error {
+	for name, raw := range c.ExtraBody {
+		if name == "model" || name == "file" || name == "stream" {
+			continue
+		}
+		value := string(raw)
+		if raw[0] == '"' {
+			if err := json.Unmarshal(raw, &value); err != nil {
+				return err
+			}
+		}
+		if err := form.WriteField(name, value); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Endpoint 返回与当前连接地址拼接后的新端点。
@@ -134,9 +201,19 @@ func FailedStatus(status int) bool {
 	return status < 200 || status >= 300
 }
 
+// Complete 读取完整对话响应，与流式请求共用状态分类和连接策略。
+func (c *Connection) Complete(ctx context.Context, target *url.URL, body, result any) error {
+	r, err := c.OpenStream(ctx, target, JSON, body)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	return c.DecodeJSON(r, result)
+}
+
 // OpenStream 提交 JSON 请求并移交成功响应正文的所有权，失败时保留上游状态或请求错误链。
-func (c *Connection) OpenStream(ctx context.Context, target *url.URL, accept string, body map[string]any) (io.ReadCloser, error) {
-	// 1. 按连接端点和认证头构造流式请求。
+func (c *Connection) OpenStream(ctx context.Context, target *url.URL, accept string, body any) (io.ReadCloser, error) {
+	// 1. 按连接端点和认证头构造对话请求。
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("encode provider request: %w", err)
@@ -150,7 +227,7 @@ func (c *Connection) OpenStream(ctx context.Context, target *url.URL, accept str
 	maps.Copy(request.Header, c.headers.Clone())
 
 	// 2. 请求失败时保留响应阶段；仅将成功的流交给协议解析器关闭。
-	response, err := c.httpClient.Do(request)
+	response, err := c.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("send provider request: %w", c.RequestError(err, response == nil))
 	}

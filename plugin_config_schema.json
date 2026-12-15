@@ -1,4 +1,10 @@
 {
+  "proxy_url": {
+    "type": "string",
+    "description": "Default proxy URL",
+    "hint": "Supports HTTP, HTTPS and SOCKS5. Leave blank to use the process environment.",
+    "secret": true
+  },
   "providers": {
     "type": "template_list",
     "description": "Providers",
@@ -42,6 +48,59 @@
                 "required": true
               }
             }
+          },
+          "timeout": {
+            "type": "int",
+            "description": "Response header timeout (seconds)",
+            "hint": "Use a nonnegative integer. Zero disables the limit. Streaming duration is unrestricted.",
+            "default": 0
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Proxy mode",
+            "hint": "inherit uses the default proxy, direct bypasses proxies, and custom uses this provider’s proxy URL.",
+            "options": [
+              "inherit",
+              "direct",
+              "custom"
+            ],
+            "default": "inherit"
+          },
+          "proxy_url": {
+            "type": "string",
+            "description": "Provider proxy URL",
+            "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
+            "secret": true
+          },
+          "stream": {
+            "type": "bool",
+            "description": "Stream chat responses",
+            "hint": "Turn off to wait for the complete chat response.",
+            "default": true
+          },
+          "headers": {
+            "type": "list",
+            "description": "Custom headers",
+            "hint": "Applied to all requests. Names must be unique ignoring case. Authentication and message framing headers are reserved.",
+            "default": [],
+            "items": {
+              "name": {
+                "type": "string",
+                "description": "Header name",
+                "required": true
+              },
+              "value": {
+                "type": "string",
+                "description": "Header value",
+                "secret": true
+              }
+            }
+          },
+          "extra_body": {
+            "type": "text",
+            "description": "Extra request body",
+            "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
+            "default": ""
           },
           "key_order": {
             "type": "string",
@@ -110,6 +169,59 @@
               }
             }
           },
+          "timeout": {
+            "type": "int",
+            "description": "Response header timeout (seconds)",
+            "hint": "Use a nonnegative integer. Zero disables the limit. Streaming duration is unrestricted.",
+            "default": 0
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Proxy mode",
+            "hint": "inherit uses the default proxy, direct bypasses proxies, and custom uses this provider’s proxy URL.",
+            "options": [
+              "inherit",
+              "direct",
+              "custom"
+            ],
+            "default": "inherit"
+          },
+          "proxy_url": {
+            "type": "string",
+            "description": "Provider proxy URL",
+            "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
+            "secret": true
+          },
+          "stream": {
+            "type": "bool",
+            "description": "Stream chat responses",
+            "hint": "Turn off to wait for the complete chat response.",
+            "default": true
+          },
+          "headers": {
+            "type": "list",
+            "description": "Custom headers",
+            "hint": "Applied to all requests. Names must be unique ignoring case. Authentication and message framing headers are reserved.",
+            "default": [],
+            "items": {
+              "name": {
+                "type": "string",
+                "description": "Header name",
+                "required": true
+              },
+              "value": {
+                "type": "string",
+                "description": "Header value",
+                "secret": true
+              }
+            }
+          },
+          "extra_body": {
+            "type": "text",
+            "description": "Extra request body",
+            "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
+            "default": ""
+          },
           "key_order": {
             "type": "string",
             "description": "Key order",
@@ -176,6 +288,59 @@
                 "required": true
               }
             }
+          },
+          "timeout": {
+            "type": "int",
+            "description": "Response header timeout (seconds)",
+            "hint": "Use a nonnegative integer. Zero disables the limit. Streaming duration is unrestricted.",
+            "default": 0
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Proxy mode",
+            "hint": "inherit uses the default proxy, direct bypasses proxies, and custom uses this provider’s proxy URL.",
+            "options": [
+              "inherit",
+              "direct",
+              "custom"
+            ],
+            "default": "inherit"
+          },
+          "proxy_url": {
+            "type": "string",
+            "description": "Provider proxy URL",
+            "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
+            "secret": true
+          },
+          "stream": {
+            "type": "bool",
+            "description": "Stream chat responses",
+            "hint": "Turn off to wait for the complete chat response.",
+            "default": true
+          },
+          "headers": {
+            "type": "list",
+            "description": "Custom headers",
+            "hint": "Applied to all requests. Names must be unique ignoring case. Authentication and message framing headers are reserved.",
+            "default": [],
+            "items": {
+              "name": {
+                "type": "string",
+                "description": "Header name",
+                "required": true
+              },
+              "value": {
+                "type": "string",
+                "description": "Header value",
+                "secret": true
+              }
+            }
+          },
+          "extra_body": {
+            "type": "text",
+            "description": "Extra request body",
+            "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
+            "default": ""
           },
           "key_order": {
             "type": "string",
@@ -244,6 +409,59 @@
               }
             }
           },
+          "timeout": {
+            "type": "int",
+            "description": "Response header timeout (seconds)",
+            "hint": "Use a nonnegative integer. Zero disables the limit. Streaming duration is unrestricted.",
+            "default": 0
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Proxy mode",
+            "hint": "inherit uses the default proxy, direct bypasses proxies, and custom uses this provider’s proxy URL.",
+            "options": [
+              "inherit",
+              "direct",
+              "custom"
+            ],
+            "default": "inherit"
+          },
+          "proxy_url": {
+            "type": "string",
+            "description": "Provider proxy URL",
+            "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
+            "secret": true
+          },
+          "stream": {
+            "type": "bool",
+            "description": "Stream chat responses",
+            "hint": "Turn off to wait for the complete chat response.",
+            "default": true
+          },
+          "headers": {
+            "type": "list",
+            "description": "Custom headers",
+            "hint": "Applied to all requests. Names must be unique ignoring case. Authentication and message framing headers are reserved.",
+            "default": [],
+            "items": {
+              "name": {
+                "type": "string",
+                "description": "Header name",
+                "required": true
+              },
+              "value": {
+                "type": "string",
+                "description": "Header value",
+                "secret": true
+              }
+            }
+          },
+          "extra_body": {
+            "type": "text",
+            "description": "Extra request body",
+            "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
+            "default": ""
+          },
           "key_order": {
             "type": "string",
             "description": "Key order",
@@ -311,6 +529,59 @@
               }
             }
           },
+          "timeout": {
+            "type": "int",
+            "description": "Response header timeout (seconds)",
+            "hint": "Use a nonnegative integer. Zero disables the limit. Streaming duration is unrestricted.",
+            "default": 0
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Proxy mode",
+            "hint": "inherit uses the default proxy, direct bypasses proxies, and custom uses this provider’s proxy URL.",
+            "options": [
+              "inherit",
+              "direct",
+              "custom"
+            ],
+            "default": "inherit"
+          },
+          "proxy_url": {
+            "type": "string",
+            "description": "Provider proxy URL",
+            "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
+            "secret": true
+          },
+          "stream": {
+            "type": "bool",
+            "description": "Stream chat responses",
+            "hint": "Turn off to wait for the complete chat response.",
+            "default": true
+          },
+          "headers": {
+            "type": "list",
+            "description": "Custom headers",
+            "hint": "Applied to all requests. Names must be unique ignoring case. Authentication and message framing headers are reserved.",
+            "default": [],
+            "items": {
+              "name": {
+                "type": "string",
+                "description": "Header name",
+                "required": true
+              },
+              "value": {
+                "type": "string",
+                "description": "Header value",
+                "secret": true
+              }
+            }
+          },
+          "extra_body": {
+            "type": "text",
+            "description": "Extra request body",
+            "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
+            "default": ""
+          },
           "key_order": {
             "type": "string",
             "description": "Key order",
@@ -377,6 +648,59 @@
                 "required": true
               }
             }
+          },
+          "timeout": {
+            "type": "int",
+            "description": "Response header timeout (seconds)",
+            "hint": "Use a nonnegative integer. Zero disables the limit. Streaming duration is unrestricted.",
+            "default": 0
+          },
+          "proxy": {
+            "type": "string",
+            "description": "Proxy mode",
+            "hint": "inherit uses the default proxy, direct bypasses proxies, and custom uses this provider’s proxy URL.",
+            "options": [
+              "inherit",
+              "direct",
+              "custom"
+            ],
+            "default": "inherit"
+          },
+          "proxy_url": {
+            "type": "string",
+            "description": "Provider proxy URL",
+            "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
+            "secret": true
+          },
+          "stream": {
+            "type": "bool",
+            "description": "Stream chat responses",
+            "hint": "Turn off to wait for the complete chat response.",
+            "default": true
+          },
+          "headers": {
+            "type": "list",
+            "description": "Custom headers",
+            "hint": "Applied to all requests. Names must be unique ignoring case. Authentication and message framing headers are reserved.",
+            "default": [],
+            "items": {
+              "name": {
+                "type": "string",
+                "description": "Header name",
+                "required": true
+              },
+              "value": {
+                "type": "string",
+                "description": "Header value",
+                "secret": true
+              }
+            }
+          },
+          "extra_body": {
+            "type": "text",
+            "description": "Extra request body",
+            "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
+            "default": ""
           },
           "key_order": {
             "type": "string",

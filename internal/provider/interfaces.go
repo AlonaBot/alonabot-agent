@@ -1,12 +1,13 @@
 package provider
 
-import "context"
+import (
+	"context"
 
-// Connection 保存策略使用的连接地址与认证凭据。
-type Connection struct {
-	BaseURL string
-	APIKey  string
-}
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
+)
+
+// Connection 保存各协议共用的连接设置与当前密钥。
+type Connection = transport.Settings
 
 // Provider 流式调用指定模型并发现当前连接可用的模型。
 type Provider interface {

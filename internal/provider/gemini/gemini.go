@@ -30,7 +30,7 @@ type GeminiProvider struct {
 // NewGeminiProvider 构造 Gemini 策略，连接无效时返回校验错误。
 func NewGeminiProvider(connection provider.Connection, httpClient *http.Client) (*GeminiProvider, error) {
 	headers := http.Header{"X-Goog-Api-Key": {connection.APIKey}}
-	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, headers, httpClient)
+	httpConnection, err := transport.NewConnection(connection, true, headers, httpClient)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +49,18 @@ func (c *GeminiProvider) Stream(ctx context.Context, request provider.Request, e
 		return provider.Result{}, err
 	}
 
-	// 2. 发起 SSE 请求，响应成功后逐事件交付内容。
+	// 2. 完整响应与 SSE 数据块共用候选项和签名解析。
+	if c.connection.NonStreaming {
+		var chunk geminiChunk
+		if err := c.connection.Complete(ctx, c.connection.Endpoint("models", url.PathEscape(request.Model)+":generateContent"), body, &chunk); err != nil {
+			return provider.Result{}, err
+		}
+		state := geminiStream{emit: transport.CancelableEmit(ctx, emit), connection: c.connection}
+		if err := state.consume(chunk); err != nil {
+			return provider.Result{}, err
+		}
+		return state.finish()
+	}
 	stream, err := c.connection.OpenStream(ctx, c.geminiURL(request.Model), transport.SSE, body)
 	if err != nil {
 		return provider.Result{}, err
@@ -101,11 +112,16 @@ type geminiStream struct {
 
 // chunk 处理一个 SSE 数据块，按顺序记录错误、用量及首个候选项。
 func (s *geminiStream) chunk(_, data string) error {
-	// 1. 读取事件级错误与用量；结束原因之后仍可能收到最终用量。
 	var chunk geminiChunk
 	if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 		return fmt.Errorf("decode Gemini stream event: %w", err)
 	}
+	return s.consume(chunk)
+}
+
+// consume 处理完整响应或一次增量，保留结束原因之后的最终用量。
+func (s *geminiStream) consume(chunk geminiChunk) error {
+	// 1. 读取事件级错误与用量。
 	if len(chunk.Error) > 0 {
 		return fmt.Errorf("gemini provider reported an error%s", s.connection.DescribeError(chunk.Error))
 	}

@@ -1,8 +1,10 @@
 package transport
 
 import (
+	"encoding/json"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -30,8 +32,30 @@ func (c *Connection) redact(message string) string {
 		}
 		return RedactedCredential
 	})
-	if c.apiKey != "" {
-		message = strings.ReplaceAll(message, c.apiKey, RedactedCredential)
+	return c.Sanitize(message)
+}
+
+// Sanitize 清除连接凭据和上游单独回显的请求头值。
+func (s Settings) Sanitize(message string) string {
+	secrets := []string{s.APIKey}
+	for _, values := range s.Headers {
+		for _, value := range values {
+			secrets = append(secrets, value, strings.Trim(value, " \t"))
+		}
+	}
+	if s.ProxyURL != nil && s.ProxyURL.User != nil {
+		user := s.ProxyURL.User
+		password, _ := user.Password()
+		secrets = append(secrets, user.String(), user.Username(), password)
+	}
+	for _, secret := range secrets {
+		if secret != "" {
+			encoded, _ := json.Marshal(secret)
+			quoted := strconv.Quote(secret)
+			for _, value := range []string{secret, string(encoded[1 : len(encoded)-1]), quoted[1 : len(quoted)-1]} {
+				message = strings.ReplaceAll(message, value, RedactedCredential)
+			}
+		}
 	}
 	return message
 }

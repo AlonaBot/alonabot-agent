@@ -39,14 +39,14 @@ type AnthropicProvider struct {
 // NewAnthropicProvider 构造 Messages 策略，连接无效时返回校验错误。
 func NewAnthropicProvider(connection provider.Connection, httpClient *http.Client) (*AnthropicProvider, error) {
 	headers := http.Header{"X-Api-Key": {connection.APIKey}, "Anthropic-Version": {anthropicVersion}}
-	httpConnection, err := transport.NewConnection(connection.BaseURL, connection.APIKey, true, headers, httpClient)
+	httpConnection, err := transport.NewConnection(connection, true, headers, httpClient)
 	if err != nil {
 		return nil, err
 	}
 
 	service := anthropic.NewClient(
 		anthropicoption.WithoutEnvironmentDefaults(),
-		anthropicoption.WithHTTPClient(httpClient), anthropicoption.WithBaseURL(connection.BaseURL),
+		anthropicoption.WithHTTPClient(httpConnection), anthropicoption.WithBaseURL(connection.BaseURL),
 		anthropicoption.WithAPIKey(connection.APIKey), anthropicoption.WithMaxRetries(0),
 		anthropicoption.WithHeaderDel("Authorization"),
 		anthropicoption.WithHeader("x-api-key", connection.APIKey),
@@ -62,15 +62,24 @@ func (c *AnthropicProvider) Stream(ctx context.Context, request provider.Request
 	if err := provider.ValidateRequest(request); err != nil {
 		return provider.Result{}, err
 	}
+	params := anthropicParams(request.Model, request)
+	state := messageStream{emit: transport.CancelableEmit(ctx, emit), toolUses: make(map[int64]*provider.ToolCall)}
+	if c.connection.NonStreaming {
+		params.ExtraFields()["stream"] = false
+		var message anthropic.Message
+		if err := c.connection.Complete(ctx, c.connection.Endpoint("v1/messages"), params, &message); err != nil {
+			return provider.Result{}, err
+		}
+		return state.complete(message)
+	}
 	var response *http.Response
-	stream := c.service.NewStreaming(ctx, anthropicParams(request.Model, request), anthropicoption.WithResponseInto(&response))
+	stream := c.service.NewStreaming(ctx, params, anthropicoption.WithResponseInto(&response))
 	defer func() { _ = stream.Close() }()
 	if response != nil && transport.FailedStatus(response.StatusCode) {
 		return provider.Result{}, c.sdkError(stream.Err(), response)
 	}
 
 	// 2. 逐事件交付内容，收到终止事件后核对剩余工具块。
-	state := messageStream{emit: transport.CancelableEmit(ctx, emit), toolUses: make(map[int64]*provider.ToolCall)}
 	for !state.stopped && stream.Next() {
 		if err := ctx.Err(); err != nil {
 			return provider.Result{}, err
@@ -84,6 +93,32 @@ func (c *AnthropicProvider) Stream(ctx context.Context, request provider.Request
 	}
 
 	return state.finish()
+}
+
+// complete 以内容块顺序交付完整消息，沿用流式用量和工具参数校验。
+func (s *messageStream) complete(m anthropic.Message) (provider.Result, error) {
+	if err := s.messageStart(anthropic.MessageStreamEventUnion{Message: m}); err != nil {
+		return provider.Result{}, err
+	}
+	if m.StopReason == "" || !transport.SDKFieldsValid[[]struct{}](m.JSON.Content) {
+		return provider.Result{}, errors.New(invalidMessageField)
+	}
+	for _, block := range m.Content {
+		var err error
+		switch block.Type {
+		case "text":
+			if block.Text != "" {
+				err = s.emit(provider.Event{Text: block.Text})
+			}
+		case contentBlockToolUse:
+			err = s.emitTool(&provider.ToolCall{ID: block.ID, Name: block.Name, Arguments: block.Input})
+		}
+		if err != nil {
+			return provider.Result{}, err
+		}
+	}
+	s.result.StopReason = anthropicStopReason(m.StopReason)
+	return s.result, nil
 }
 
 // invalidMessageField 保留 Anthropic 流字段类型校验失败的错误文本。
@@ -227,6 +262,11 @@ func (s *messageStream) contentBlockStop(event anthropic.MessageStreamEventUnion
 		return nil
 	}
 	delete(s.toolUses, event.Index)
+	return s.emitTool(call)
+}
+
+// emitTool 校验完整输入对象后交付工具调用。
+func (s *messageStream) emitTool(call *provider.ToolCall) error {
 	if call.ID == "" || call.Name == "" || !transport.IsJSONObject(call.Arguments) {
 		return errors.New("invalid tool call in Anthropic stream")
 	}
