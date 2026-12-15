@@ -61,7 +61,7 @@ type Context struct {
 }
 
 // NewCompressionContext 按有效压缩策略区分历史、冻结记忆与检查点，拒绝序号无效的检查点。
-func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Values, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
+func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Config, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
 	policy, err := a.Configuration.Compression(values)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCompression, err)

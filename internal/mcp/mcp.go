@@ -61,7 +61,7 @@ type Server struct {
 }
 
 // ReadMCPServers 读取旧配置目录并复用服务器入口校验，拒绝重名服务器。
-func ReadMCPServers(values config.Values) ([]Server, error) {
+func ReadMCPServers(values config.Config) ([]Server, error) {
 	var servers []Server
 	names := map[string]bool{}
 	for _, value := range values.Objects("mcp_servers") {

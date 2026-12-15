@@ -176,7 +176,7 @@ type Configuration struct {
 }
 
 // ReadConfiguration 校验 Provider、模型和全局配置，错误附带对应配置路径。
-func ReadConfiguration(values config.Values) (Configuration, error) {
+func ReadConfiguration(values config.Config) (Configuration, error) {
 	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，非 Ollama 协议必须有 API Key。
 	result := Configuration{HistoryEntries: int(values.Int("history_entries"))}
 	result.LLMServiceAllowedPlugins = values.Strings("llm_service_allowed_plugins")

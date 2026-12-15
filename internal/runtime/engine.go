@@ -28,7 +28,7 @@ type Engine struct {
 // listTools 汇总 Core 与 MCP 目录，再由技能和任务所有者登记各自常驻工具。
 func (a *Engine) listTools(c interface {
 	context.Context
-	Config() config.Values
+	Config() config.Config
 }, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
 	catalog, err := a.Operations.ListTools(c, actor.Creator.User != "", actor.Admin)
 	if err != nil {
