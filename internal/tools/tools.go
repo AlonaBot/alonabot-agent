@@ -92,7 +92,7 @@ func (c *Catalog) AddLocal(operation string, tool Tool) {
 // ListTools 汇总当前身份可用的 Core、MCP 与 Shell 工具，明确标记常驻及延迟可见性。
 func (a *Reporter) ListTools(c interface {
 	context.Context
-	Config() config.Values
+	Config() config.Config
 }, interactive, admin bool) (Catalog, error) {
 	// 1. 读取 Core 准许列出的工具，并按记忆配置与当前管理员身份收窄本地工具。
 	core, err := toolapi.List(c)

@@ -15,7 +15,7 @@ type CompressionPolicy struct {
 }
 
 // Compression 解析当前 Profile 的压缩模式、阈值及摘要模型，拒绝无效引用。
-func (s *Configuration) Compression(values config.Values) (CompressionPolicy, error) {
+func (s *Configuration) Compression(values config.Config) (CompressionPolicy, error) {
 	policy := CompressionPolicy{Mode: values.String("compression_mode"), Threshold: int(values.Int("compression_threshold")), Prompt: values.String("compression_prompt")}
 	if policy.Mode != CompressionTruncate && policy.Mode != CompressionSummary {
 		return policy, fmt.Errorf("$.compression_mode: must be truncate or summary")

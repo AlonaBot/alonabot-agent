@@ -187,7 +187,7 @@ func (h *Run) effective(base []hook.Injection) []hook.Injection {
 }
 
 // AgentInjections 按配置读取技能、冻结笔记、用户档案和当前时间，保持请求段落顺序。
-func AgentInjections(values config.Values, skills string, memory *string, profile string) ([]hook.Injection, error) {
+func AgentInjections(values config.Config, skills string, memory *string, profile string) ([]hook.Injection, error) {
 	// 1. 按配置省略不可用段落，保持技能、记忆和档案的稳定顺序。
 	var result []hook.Injection
 	add := func(key, text string) {

@@ -79,7 +79,7 @@ type chatIdentity interface {
 // conversationIdentity 提供会话分流所需的可信身份和配置。
 type conversationIdentity interface {
 	chatIdentity
-	Config() config.Values
+	Config() config.Config
 	ChatType() message.ChatType
 }
 
@@ -150,7 +150,7 @@ func RegisterMemory(p *sdk.Plugin) {
 func applyMemory(c interface {
 	context.Context
 	chatIdentity
-	Config() config.Values
+	Config() config.Config
 }, in memoryRequest) error {
 	// 1. 校验开关、请求及每项操作的可信作用域。
 	if !c.Config().Bool("memory_enabled") {
@@ -261,7 +261,7 @@ func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []memo
 // MemoryText 按目标作用域读取并连接记忆条目，关闭记忆时返回空文本。
 func MemoryText(ctx context.Context, db *gorm.DB, c interface {
 	chatIdentity
-	Config() config.Values
+	Config() config.Config
 }, target string) (string, error) {
 	if !c.Config().Bool("memory_enabled") {
 		return "", nil
