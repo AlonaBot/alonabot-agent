@@ -49,14 +49,18 @@ const (
 
 // Model 关联具名模型、所属 Provider 及输入输出容量。
 type Model struct {
-	Name            string // 配置中的模型名，请求与配置引用都用它。
-	Provider        *Provider
-	ModelType       string                      // model* 常量之一。
-	MaxTokens       int                         // 单次请求的输出上限，只有 chat 模型配置。
-	Model           string                      // 发给提供商的远端模型 ID。
-	InputModalities []string                    // 文本以外的输入模态。
-	ContextWindow   int                         // 0 表示尚未配置容量，聊天沿用历史条数。
-	readyAt         []atomic.Pointer[time.Time] // 按供应商密钥顺序保存各自的恢复时间。
+	manual                     provider.Capabilities
+	catalogEntry               string
+	imageMaxEdge, imageQuality int
+	imageFormat                string
+	Name                       string // 配置中的模型名，请求与配置引用都用它。
+	Provider                   *Provider
+	ModelType                  string                      // model* 常量之一。
+	MaxOutputTokens            int                         // 单次请求的输出上限，只有 chat 模型配置。
+	Model                      string                      // 发给提供商的远端模型 ID。
+	InputModalities            []string                    // 文本以外的输入模态。
+	ContextWindow              int                         // 0 表示尚未配置容量，聊天沿用历史条数。
+	readyAt                    []atomic.Pointer[time.Time] // 按供应商密钥顺序保存各自的恢复时间。
 }
 
 // ModalityImage 对应 SDK MediaPart.Modality 对图片返回的模态名。
@@ -65,7 +69,7 @@ const ModalityImage = "image"
 // AcceptsImages 判断模型是否启用图片输入。
 func (m *Model) AcceptsImages() bool { return slices.Contains(m.InputModalities, ModalityImage) }
 
-// MigrateModels 在补默认值前迁移供应商和图片配置，已有新字段优先。
+// MigrateModels 在补默认值前迁移供应商、输出上限和图片配置，已有新字段优先。
 func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &root); err != nil {
@@ -120,6 +124,14 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 	}
 	changed = false
 	for i, m := range models {
+		if old, ok := m["max_tokens"]; ok {
+			// 只有旧键的 2048 表示缺省，新键显式填写 2048 仍是手工上限。
+			if m["max_output_tokens"] == nil && string(old) != "2048" {
+				m["max_output_tokens"] = old
+			}
+			delete(m, "max_tokens")
+			changed = true
+		}
 		old, ok := m["image_input"]
 		if !ok {
 			continue
@@ -128,8 +140,7 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 			switch string(old) {
 			case "true":
 				m["input_modalities"] = json.RawMessage(`["image"]`)
-			case "false":
-				m["input_modalities"] = json.RawMessage(`[]`)
+			case "false": // 旧版关闭图片输入对应空列表。
 			default:
 				return nil, fmt.Errorf("$.models[%d].image_input: expected boolean", i)
 			}
@@ -150,6 +161,7 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 
 // Configuration 保存启动时通过校验的 Provider、模型与全局配置，生命周期内由各领域只读使用。
 type Configuration struct {
+	capabilities             *capabilityStore
 	proxyURL                 *url.URL
 	providers                []Provider
 	Catalog                  []Model
@@ -243,23 +255,61 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 		if selected.Provider == nil {
 			return Configuration{}, fmt.Errorf("%s.provider: must name a configured provider", path)
 		}
+		selected.catalogEntry = strings.TrimSpace(item.String("catalog_entry"))
+		if selected.catalogEntry != "" {
+			vendor, id, ok := strings.Cut(selected.catalogEntry, "/")
+			if !ok || vendor == "" || id == "" {
+				return Configuration{}, fmt.Errorf("%s.catalog_entry: expected provider/model", path)
+			}
+		}
+		for key, target := range map[string]**bool{"tool_call": &selected.manual.ToolCall, "structured_output": &selected.manual.StructuredOutput} {
+			switch item.String(key) {
+			case "auto":
+			case "supported":
+				*target = new(true)
+			case "unsupported":
+				*target = new(false)
+			default:
+				return Configuration{}, fmt.Errorf("%s.%s: expected auto, supported or unsupported", path, key)
+			}
+		}
 		if selected.ModelType == ModelChat {
+			selected.imageMaxEdge = int(item.Int("image_max_edge"))
+			selected.imageQuality = int(item.Int("image_quality"))
+			selected.imageFormat = item.String("image_format")
+			if selected.imageMaxEdge < 0 || selected.imageQuality < 1 || selected.imageQuality > 100 || !slices.Contains([]string{formatKeep, formatJPEG, formatPNG}, selected.imageFormat) {
+				return Configuration{}, fmt.Errorf("%s: invalid image resizing settings", path)
+			}
 			selected.readyAt = make([]atomic.Pointer[time.Time], len(selected.Provider.keys))
-			selected.MaxTokens = int(item.Int("max_tokens"))
+			selected.MaxOutputTokens = int(item.Int("max_output_tokens"))
 			selected.InputModalities = item.Strings("input_modalities")
 			for _, modality := range selected.InputModalities {
 				switch modality {
+				case "text":
+					if len(selected.InputModalities) != 1 {
+						return Configuration{}, fmt.Errorf("%s.input_modalities: text must be the only modality", path)
+					}
+					selected.InputModalities = []string{}
+					selected.manual.InputModalities = selected.InputModalities
 				case ModalityImage, "file", "video", "audio":
 				default:
 					return Configuration{}, fmt.Errorf("%s.input_modalities: unknown modality %q", path, modality)
 				}
 			}
 			selected.ContextWindow = int(item.Int("context_window"))
-			if selected.MaxTokens < 1 {
-				return Configuration{}, fmt.Errorf("%s.max_tokens: must be at least 1", path)
+			if selected.MaxOutputTokens < 0 {
+				return Configuration{}, fmt.Errorf("%s.max_output_tokens: must be non-negative", path)
 			}
-			if selected.ContextWindow < 0 || selected.ContextWindow > 0 && selected.ContextWindow <= selected.MaxTokens {
-				return Configuration{}, fmt.Errorf("%s.context_window: must be zero or greater than max_tokens", path)
+			if selected.ContextWindow < 0 || selected.ContextWindow > 0 && selected.ContextWindow <= selected.MaxOutputTokens {
+				return Configuration{}, fmt.Errorf("%s.context_window: must be zero or greater than max_output_tokens", path)
+			}
+			selected.manual.ContextWindow = selected.ContextWindow
+			selected.manual.MaxTokens = selected.MaxOutputTokens
+			if len(selected.InputModalities) > 0 {
+				selected.manual.InputModalities = selected.InputModalities
+			}
+			if selected.MaxOutputTokens == 0 {
+				selected.MaxOutputTokens = defaultOutput
 			}
 		} else if !supportsModelType(selected.Provider.Strategy, selected.ModelType) {
 			return Configuration{}, fmt.Errorf("%s.type: %w", path, errUnsupportedModelCapability)
@@ -285,8 +335,8 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 	}
 	if name := values.String("image_caption_model"); name != "" {
 		selected := result.Model(name)
-		if selected == nil || selected.ModelType != ModelChat || !selected.AcceptsImages() {
-			return Configuration{}, fmt.Errorf("$.image_caption_model: must name a configured chat model with image in input_modalities")
+		if selected == nil || selected.ModelType != ModelChat || selected.manual.InputModalities != nil && !selected.AcceptsImages() {
+			return Configuration{}, fmt.Errorf("$.image_caption_model: expected a chat model compatible with image input")
 		}
 	}
 	result.ImageCaptionPrompt = values.String("image_caption_prompt")
@@ -322,6 +372,9 @@ func (s *Configuration) provider(name string) *Provider {
 
 // Model 返回配置名称对应的模型，缺少该名称时返回 nil。
 func (s *Configuration) Model(name string) *Model {
+	if s.capabilities != nil {
+		return s.capabilities.current.Load().models[name]
+	}
 	for i := range s.Catalog {
 		if s.Catalog[i].Name == name {
 			return &s.Catalog[i]

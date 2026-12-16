@@ -59,8 +59,8 @@ func TestContextCompression(t *testing.T) {
 	configuration, err := json.Marshal(map[string]any{
 		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": "test"}}}}},
 		"models": []any{
-			map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_tokens": 1024, "context_window": 100000},
-			map[string]any{"name": "small", "provider": "scripted", "model": "small", "type": "chat", "max_tokens": 512, "context_window": 4096},
+			map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_output_tokens": 1024, "context_window": 100000},
+			map[string]any{"name": "small", "provider": "scripted", "model": "small", "type": "chat", "max_output_tokens": 512, "context_window": 4096},
 		}, "chat_model": "chat", "compression_model": "small",
 	})
 	if err != nil {

@@ -901,31 +901,98 @@
         ],
         "default": "chat"
       },
-      "max_tokens": {
+      "max_output_tokens": {
         "type": "int",
         "description": "Maximum output tokens",
-        "hint": "Must be at least 1.",
-        "default": 2048,
+        "hint": "Set to 0 to use the provider first, then models.dev.",
         "condition": {
           "type": "chat"
-        }
+        },
+        "default": 0
       },
       "input_modalities": {
         "type": "list",
-        "description": "Input modalities (image, file, video, audio)",
-        "default": [],
+        "description": "Input modalities",
         "condition": {
           "type": "chat"
-        }
+        },
+        "hint": "Leave empty to sync. Select text alone for text only, or combine image, file, video and audio.",
+        "default": [],
+        "options": [
+          "text",
+          "image",
+          "file",
+          "video",
+          "audio"
+        ]
       },
       "context_window": {
         "type": "int",
         "description": "Context window (tokens)",
-        "hint": "Set the model context capacity. Zero keeps the existing history-entry behavior. Must exceed maximum output tokens.",
+        "hint": "Set to 0 to use the provider first, then models.dev.",
+        "condition": {
+          "type": "chat"
+        },
+        "default": 0
+      },
+      "tool_call": {
+        "type": "string",
+        "description": "Tool calling",
+        "hint": "For display only. Use auto to sync, or select supported or unsupported.",
+        "options": [
+          "auto",
+          "supported",
+          "unsupported"
+        ],
+        "default": "auto"
+      },
+      "structured_output": {
+        "type": "string",
+        "description": "Structured output",
+        "hint": "For display only. Use auto to sync, or select supported or unsupported.",
+        "options": [
+          "auto",
+          "supported",
+          "unsupported"
+        ],
+        "default": "auto"
+      },
+      "catalog_entry": {
+        "type": "string",
+        "description": "models.dev entry",
+        "hint": "Enter provider ID/model ID or leave blank for exact matching."
+      },
+      "image_max_edge": {
+        "type": "int",
+        "description": "Maximum image edge (px)",
+        "hint": "Resize oversized request copies only. Zero disables resizing.",
         "default": 0,
         "condition": {
           "type": "chat"
         }
+      },
+      "image_quality": {
+        "type": "int",
+        "description": "JPEG quality",
+        "hint": "1–100, applied only to resized JPEG output.",
+        "default": 85,
+        "condition": {
+          "type": "chat"
+        }
+      },
+      "image_format": {
+        "type": "string",
+        "description": "Resized image format",
+        "hint": "Keep JPEG or PNG. GIF and WebP use PNG with transparency, JPEG otherwise.",
+        "default": "keep",
+        "condition": {
+          "type": "chat"
+        },
+        "options": [
+          "keep",
+          "jpeg",
+          "png"
+        ]
       }
     }
   },

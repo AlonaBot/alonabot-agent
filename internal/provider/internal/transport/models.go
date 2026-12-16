@@ -12,17 +12,17 @@ var ErrMissingModelList = errors.New("provider response is missing the model lis
 
 // ModelPage 保存各模型列表响应共用的解码字段，策略选择对应的 ID 与游标。
 type ModelPage struct {
-	Entries       []struct{ ID string } `json:"data"`
-	Models        []struct{ Name, Model string }
+	Entries       []ModelEntry `json:"data"`
+	Models        []ModelEntry
 	HasMore       bool   `json:"has_more"`
 	LastID        string `json:"last_id"`
 	NextPageToken string `json:"nextPageToken"`
 }
 
 // ListModels 读取全部模型页，未提供列表时返回说明，分页失败时返回原始错误。
-func (c *Connection) ListModels(ctx context.Context, path, cursorKey string, modelIDs func(ModelPage) ([]string, string, error)) ([]string, string, error) {
+func (c *Connection) ListModels(ctx context.Context, path, cursorKey string, modelIDs func(ModelPage) ([]ListedModel, string, error)) ([]ListedModel, string, error) {
 	endpoint := c.Endpoint(path)
-	ids := []string{}
+	ids := []ListedModel{}
 	seenCursors := make(map[string]bool)
 	for {
 		// 1. 请求当前页；首页的端点错误表示不支持列表。
@@ -34,7 +34,7 @@ func (c *Connection) ListModels(ctx context.Context, path, cursorKey string, mod
 			switch response.StatusCode {
 			case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
 				_ = response.Body.Close()
-				return []string{}, "Provider does not support listing models.", nil
+				return []ListedModel{}, "Provider does not support listing models.", nil
 			}
 		}
 
@@ -44,7 +44,7 @@ func (c *Connection) ListModels(ctx context.Context, path, cursorKey string, mod
 			return nil, "", err
 		}
 		for _, id := range pageIDs {
-			if id != "" && c.redact(id) == id {
+			if id.ID != "" && c.redact(id.ID) == id.ID {
 				ids = append(ids, id)
 			}
 		}
@@ -60,7 +60,7 @@ func (c *Connection) ListModels(ctx context.Context, path, cursorKey string, mod
 }
 
 // readModelPage 解码成功响应并关闭当前页的正文。
-func (c *Connection) readModelPage(response *http.Response, modelIDs func(ModelPage) ([]string, string, error)) ([]string, string, error) {
+func (c *Connection) readModelPage(response *http.Response, modelIDs func(ModelPage) ([]ListedModel, string, error)) ([]ListedModel, string, error) {
 	defer func() { _ = response.Body.Close() }()
 	if FailedStatus(response.StatusCode) {
 		return nil, "", c.SingleStatusError(response)

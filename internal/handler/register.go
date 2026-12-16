@@ -58,11 +58,17 @@ func Register(p *sdk.Plugin) {
 		{ID: 3, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&mcp.ManagedMCPServer{})
 		}},
+		{ID: 4, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&config.ModelCapability{})
+		}},
 	})
 	p.OnStart(func(ctx context.Context) error {
 		parsed, err := config.ReadConfiguration(p.Config())
 		if err != nil {
 			return err
+		}
+		if err := parsed.LoadCapabilities(ctx); err != nil {
+			return fmt.Errorf("load model capabilities: %w", err)
 		}
 		*configuration = parsed
 		coordinator.Reset()
@@ -84,6 +90,9 @@ func Register(p *sdk.Plugin) {
 	engine.RegisterCommands(p)
 	engine.RegisterConversation(p)
 	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(configuration.DiscoverModels))
+	p.HTTP(http.MethodGet, "/models/capabilities").Handle(http.HandlerFunc(configuration.Capabilities))
+	p.HTTP(http.MethodPost, "/models/capabilities/sync").Handle(http.HandlerFunc(configuration.SyncCapabilities))
+	p.HTTP(http.MethodGet, "/models/catalog/search").Handle(http.HandlerFunc(configuration.SearchCatalog))
 	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(configuration.TestModel))
 	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(configuration.TestProviderKeys))
 	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(configuration.ModelsUsage))

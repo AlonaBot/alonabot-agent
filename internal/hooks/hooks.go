@@ -460,7 +460,7 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 		if err != nil {
 			return "", provider.Result{}, err
 		}
-		initialTokens := selected.MaxTokens
+		initialTokens := selected.MaxOutputTokens
 		if h.runMaxTokens != nil {
 			initialTokens = *h.runMaxTokens
 		}
@@ -490,7 +490,7 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
 		stream := h.agent.Configuration.RetryStream(ctx, h.agent.Configuration.Model(view.Model), fallback, messages, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
-			current.MaxTokens = model.MaxTokens
+			current.MaxTokens = model.MaxOutputTokens
 			if h.requestMaxTokens != nil && *h.requestMaxTokens > 0 {
 				current.MaxTokens = *h.requestMaxTokens
 			}
@@ -601,7 +601,7 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, selected *agentconfig.Mode
 	}
 	view := hook.RequestView{Persona: persona, Messages: hookMessages(request.Messages), Model: selected.Name, MaxOutputTokens: request.MaxTokens}
 	if view.MaxOutputTokens == 0 {
-		view.MaxOutputTokens = selected.MaxTokens
+		view.MaxOutputTokens = selected.MaxOutputTokens
 	}
 	for i, m := range messages {
 		view.Messages[i].Media = Metadata(m.Media)

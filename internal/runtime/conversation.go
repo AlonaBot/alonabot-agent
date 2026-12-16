@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -181,7 +180,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 	}()
 
-	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxTokens}}
+	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	runRequest.Input.Messages[0].Media = input.Media
 	if err := h.BeforeRun(c, &runRequest); err != nil {
 		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
@@ -201,9 +200,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	var prefix []provider.Message
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.Configuration.Model(captionName)
-	if captionName != "" && (captionModel == nil || captionModel.ModelType != agentconfig.ModelChat || !captionModel.AcceptsImages()) {
-		return fmt.Errorf("$.image_caption_model: must name a configured chat model with image in input_modalities")
-	}
 
 	var captioned *string
 	var attemptUsedCaption bool

@@ -9,10 +9,16 @@ import (
 // Connection 保存各协议共用的连接设置与当前密钥。
 type Connection = transport.Settings
 
+// ListedModel 是模型发现返回的标识和可选能力。
+type ListedModel = transport.ListedModel
+
+// Capabilities 保存上游或目录声明的模型能力。
+type Capabilities = transport.Capabilities
+
 // Provider 流式调用指定模型并发现当前连接可用的模型。
 type Provider interface {
 	Stream(ctx context.Context, request Request, emit func(Event) error) (Result, error)
-	ListModels(ctx context.Context) (ids []string, notice string, err error)
+	ListModels(ctx context.Context) (models []ListedModel, notice string, err error)
 }
 
 // Transcriber 将 WAV 音频提交给指定模型进行转写。
