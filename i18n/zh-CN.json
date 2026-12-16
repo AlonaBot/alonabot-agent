@@ -745,6 +745,10 @@
     "wake_words": {
       "description": "唤醒词"
     },
+    "respond_to_bare_mention": {"description": "响应群聊中的纯点名"},
+    "show_group_name": {"description": "向模型显示群名"},
+    "group_context": {"description": "带入近期群聊归档消息", "hint": "依赖 Core 消息归档。归档关闭时，群聊归档消息不可用。"},
+    "datetime_prompt": {"description": "在系统提示词中加入当前日期与时间"},
     "member_sessions": {
       "description": "群成员独立会话"
     },

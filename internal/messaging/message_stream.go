@@ -77,7 +77,9 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 func (r *Round) recordBody(text string, results []*message.SendResult, err error, delivery func(string, []Receipt)) {
 	receipts := make([]Receipt, 0, len(results))
 	complete := err == nil
+	var refs []string
 	for _, result := range results {
+		refs = append(refs, result.Refs()...)
 		receipts = append(receipts, SendReceipt(result, err))
 		complete = complete && result.Status == message.SendAccepted
 	}
@@ -86,13 +88,13 @@ func (r *Round) recordBody(text string, results []*message.SendResult, err error
 	}
 	delivery(text, receipts)
 	if complete {
-		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Content: text})
+		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Content: text, References: refs})
 	} else if len(results) > 0 {
 		content := "[body delivery incomplete]\n" + text + "\n" + MessageJSON(receipts)
 		if err != nil {
 			content += "\n" + err.Error()
 		}
-		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Content: content})
+		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Content: content, References: refs})
 	}
 }
 

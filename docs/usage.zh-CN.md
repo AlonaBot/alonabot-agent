@@ -117,7 +117,11 @@ INFO 记录模型请求、完成耗时与用量，以及工具调用开始和完
 
 系统提示词依次包含人格原文，以及官方 Agent（`alonabot-agent-official`）拥有的 `skills`（技能说明）、`memory`（当前历史键首轮冻结的内置记忆快照）、`profile`（本轮用户档案），然后是插件注入，最后是 `datetime`（当前日期、时间、星期和时区）。这些 Agent 段落使用 Request 作用域，RouteID 为空；关闭 `memory_enabled` 时省略 `memory`，空技能和档案省略。快照条目保留在历史存储中，模型通过系统段落读取。压缩将人格与 Agent 段落计入固定内容。
 
-`datetime_prompt` 默认关闭，可按 Profile 开启；`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。非法时区会返回配置错误。
+新配置的 `datetime_prompt` 默认开启，已显式保存的值保持不变。`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。非法时区会返回配置错误。
+
+群聊中只 @ 机器人时默认响应。将 Profile 的 `respond_to_bare_mention` 设为 `false`，纯点名会在创建轮次前跳过，历史保持不变。带正文、图片、附件或引用的提及仍按 `triggers` 处理。空白私聊会被忽略。模型按事件中的发言人 ID、显示名和时间区分消息；`show_group_name` 可额外显示群名，默认关闭。
+
+开启 Profile 的 `group_context`（默认关闭）后，群聊和群定时任务可带入同一会话近 10 分钟内的群聊归档消息，最多 10 条、共 2048 个字符，优先保留最近的完整记录。这些消息只随当轮请求发送，需开启 Core 消息归档。`/new` 同时重置当前会话的群聊归档消息起点。开启 `member_sessions` 后，成员各自保留历史（含压缩摘要）和用户档案，**会话笔记仍由全群共享**。
 
 插件通过 `RequestView.Persona` 读取人格原文，通过 `Injection(pluginID, key)` 读取指定段落。`RequestPatch.Persona` 只替换当前请求的人格。插件仅能更新自己的注入；Run 注入持续整轮，Request 注入持续一次请求，同名 Request 内容覆盖该请求的 Run 内容。注入及请求 Patch 保留在运行态，历史继续保存用户原文。重试与备用模型沿用已修改请求，每个模型请求只运行一次请求前与响应后钩子。
 

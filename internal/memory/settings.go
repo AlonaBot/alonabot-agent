@@ -4,6 +4,7 @@ import (
 	"context"
 	"hash/crc32"
 	"sync"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
@@ -18,9 +19,10 @@ const SessionLockCount = 64
 
 // Settings 记录会话重置代次及图片计数，历史追加与 reset 共用会话锁。
 type Settings struct {
-	Session         string `gorm:"primaryKey;autoIncrement:false"`
-	ResetGeneration uint64 // reset 前开始的轮次按此代次跳过历史追加。
-	ImageCount      uint64 `gorm:"not null;default:0"` // 成功保存的最大图片编号，reset 时归零。
+	ArchiveSince    time.Time // 本会话最近一次重置后的群聊归档消息起点。
+	Session         string    `gorm:"primaryKey;autoIncrement:false"`
+	ResetGeneration uint64    // reset 前开始的轮次按此代次跳过历史追加。
+	ImageCount      uint64    `gorm:"not null;default:0"` // 成功保存的最大图片编号，reset 时归零。
 }
 
 // TableName 保留已发布的数据库表名，使包和类型重命名继续读取原有记录。
@@ -71,7 +73,10 @@ func (a *Store) ResetConversation(c *sdk.CommandContext) error {
 	lock.Lock()
 	defer lock.Unlock()
 	// 与轮次最终的代次核对和追加共用锁，清空后旧轮次只能跳过追加。
-	if err := a.updateSettingsFor(c, session, func(s *Settings) { s.ResetGeneration++ }); err != nil {
+	if err := a.updateSettingsFor(c, session, func(s *Settings) {
+		s.ResetGeneration++
+		s.ArchiveSince = time.Now().UTC()
+	}); err != nil {
 		return err
 	}
 	if err := conversationapi.Clear(c, session); err != nil {

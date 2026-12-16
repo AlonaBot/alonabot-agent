@@ -1061,6 +1061,25 @@
     "default": [],
     "profile": true
   },
+  "respond_to_bare_mention": {
+    "type": "bool",
+    "description": "Reply to a group mention without a message",
+    "default": true,
+    "profile": true
+  },
+  "show_group_name": {
+    "type": "bool",
+    "description": "Include the group name in model input",
+    "default": false,
+    "profile": true
+  },
+  "group_context": {
+    "type": "bool",
+    "description": "Include recent group messages from the message archive",
+    "hint": "Requires Core message archiving. When disabled, no archived messages are added.",
+    "default": false,
+    "profile": true
+  },
   "member_sessions": {
     "type": "bool",
     "description": "Separate group conversations by member",
@@ -1120,7 +1139,7 @@
   "datetime_prompt": {
     "type": "bool",
     "description": "Add current date and time to the system prompt",
-    "default": false,
+    "default": true,
     "profile": true
   },
   "timezone": {
