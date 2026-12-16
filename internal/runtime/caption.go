@@ -43,7 +43,7 @@ func (a *Engine) describeImage(c context.Context, db *gorm.DB, model *agentconfi
 	var description strings.Builder
 	started := time.Now()
 	slog.Info(fmt.Sprintf("Agent is requesting image caption model %s", model.Name), "model", model.Name)
-	stream := a.Configuration.RetryStream(c, model, false, nil, nil)
+	stream := a.Configuration.RetryStream(c, model, false, nil, nil, nil)
 	_, result, err := stream(request, func(event provider.Event) error {
 		description.WriteString(event.Text)
 		return c.Err()

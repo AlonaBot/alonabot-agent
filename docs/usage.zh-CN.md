@@ -8,7 +8,9 @@
 
 发送 `/ask 你好` 发起对话，发送 `/new`（别名 `/reset`）清空当前会话。自由对话由当前 Profile 的 `triggers` 控制：`mention`、`wake_word`、`private`，默认为 `["private", "mention"]`（私聊与群聊提及或回复），已保存的显式值保持不变，设为 `[]` 可关闭自由对话；`wake_words` 提供唤醒词。管理员可用 `/agent on`、`/agent off` 切换自由对话，`/provider` 查看或选择聊天模型，`/persona` 查看或选择人设，`/profile` 查看或选择配置文件。
 
-群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new`（别名 `/reset`）重置共享会话，或用 `/compact` 手动压缩共享会话。其他成员在 `/help` 中看不到这两条命令，直接发送命令或别名时，Core 会拒绝执行且不回复。平台群主或群管理员身份本身不授予这些权限。私聊和群内独立会话可由本人重置或压缩。
+`/think` 查看当前聊天模型的思考等级及其可选项，`/think high` 选择等级，`/think reset` 恢复模型默认。未声明的等级会被拒绝并列出可选项。选择按会话与模型分别保存，`/new` 后仍然保留；回退到其他模型时使用该模型自己的选择或默认值。思考等级只调整推理强度，不展示思考过程。模型未声明等级、或协议无法传递等级时，回复会说明原因而不套用等级。
+
+群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new`（别名 `/reset`）重置共享会话、用 `/compact` 手动压缩共享会话，或用 `/think` 调整思考等级。其他成员在 `/help` 中看不到这些命令，直接发送命令或别名时，Core 会拒绝执行且不回复。平台群主或群管理员身份本身不授予这些权限。私聊和群内独立会话可由本人重置、压缩或调整思考等级。
 
 在供应商的 `api_keys` 中按主备顺序添加密钥，例如 `[{"key":"主密钥"},{"key":"备用密钥"}]`。除 Ollama 外至少填一个非空密钥。`key_order` 默认 `ordered`，每次从第一个可用密钥开始；设为 `round_robin` 后，同一供应商的请求轮流选择起始密钥。可恢复失败时依次换密钥。每个对话模型的所有密钥共用供应商的 `max_attempts`（默认 3，最小 1，含首次）。例如两个密钥、三次尝试，主备顺序为 1、2、1。
 
@@ -44,6 +46,7 @@ Telegram 读取同一聊天、同一话题的回复快照；OneBot 11 经 Core �
 
 - `context_window` 和 `max_output_tokens` 默认均为 `0`，表示自动。窗口未知时按历史条数重放，输出上限未知时使用 2048。显式填写 `max_output_tokens: 2048` 可固定上限。升级时删除旧键 `max_tokens`，仅当旧值与 2048 不同且新键缺失时才转移旧值。
 - `tool_call` 和 `structured_output` 仅供展示，默认 `auto` 使用同步值，也可手工选择 `supported`（支持）或 `unsupported`（不支持）。
+- `reasoning_levels` 和 `reasoning_default` 声明离散的思考等级及其默认值；默认值必须与等级一起填写，且属于该集合。`GET /models/capabilities` 显示有效的 `reasoning` 值与来源：手工值优先于上游声明，models.dev 不提供思考等级。等级原样传给 OpenAI 的 `reasoning_effort` 和 Anthropic 的 `output_config.effort`。Gemini 写入 `thinkingLevel`，因此只接受 `minimal`、`low`、`medium`、`high`、`xhigh`；Gemini 2.5 系列使用 `thinkingBudget`，暂不支持思考等级。无法传递等级的协议（如 `ollama-chat`）会忽略该设置，由 `/think` 说明原因。
 
 `models[].input_modalities` 默认 `[]`，表示自动。仅文本请填写 `["text"]`，`text` 必须单独使用。其他输入可组合填写 `image`、`file`、`video`、`audio`，文本始终可用。旧 `image_input: true` 迁移为 `["image"]`。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
 

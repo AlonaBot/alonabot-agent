@@ -50,8 +50,13 @@ func geminiBody(request provider.Request) (map[string]any, error) {
 		contents = append(contents, map[string]any{"role": role, "parts": parts})
 	}
 
-	// 2. 加入独立的 system 指令、工具声明与调用方给出的输出上限。
-	body := map[string]any{"contents": contents, "generationConfig": map[string]any{"maxOutputTokens": request.MaxTokens}}
+	// 2. 加入独立的 system 指令、工具声明、调用方给出的输出上限与推理强度。
+	generation := map[string]any{"maxOutputTokens": request.MaxTokens}
+	if request.ReasoningLevel != "" {
+		// 等级值由配置声明，按 Gemini 声明的等级名称原样传递。
+		generation["thinkingConfig"] = map[string]any{"thinkingLevel": request.ReasoningLevel}
+	}
+	body := map[string]any{"contents": contents, "generationConfig": generation}
 	if len(systems) > 0 {
 		body["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": strings.Join(systems, "\n\n")}}}
 	}

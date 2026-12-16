@@ -15,6 +15,7 @@
 | Tool Call Record（工具调用记录） | `memory.ToolCallRecord` 保存工具名、操作键、状态、耗时及脱敏摘要，JSON 字段为 `tool_calls`。 |
 | Conversation Entry（会话条目） | `memory.Entry` 保存正文、图片引用、压缩检查点或冻结笔记，Go 字段 `Category` 沿用 `kind` JSON 键。 |
 | Reset Generation（重置代次） | 会话 reset 时递增的状态；追加前核对它，避免已清空的历史重新出现。 |
+| Thinking Level（思考等级） | 模型声明的离散推理强度及默认值，来自手工配置或上游声明。选择按会话与模型保存在 `memory.Settings.ReasoningLevels`，reset 不清除。 |
 | Compression Checkpoint（压缩检查点） | 记录同一模式已覆盖的历史序号，后续请求使用其后的历史及滚动摘要。 |
 | EMA（指数移动平均） | 按实际用量校准估算，观测比值限制在 0.5～4，权重 0.2；正常样本可降低高估。 |
 | MCP Connection（MCP 连接） | `mcp.Peer` 拥有单服务器生命周期，配置收敛到组件数据目录的 `mcp.json`。 |

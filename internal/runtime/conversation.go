@@ -294,7 +294,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		messages = append(messages, viewTurn...)
 		return append(messages, request.Messages...)
-	}, prepare, compression)
+	}, prepare, compression, settings.ReasoningLevels)
 
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
