@@ -5,6 +5,7 @@ import (
 	"embed"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -32,6 +33,11 @@ func Embed(ctx context.Context, request llm.EmbedRequest) (llm.EmbedResponse, er
 // GenerateStream 通过 SDK 流式生成服务转发请求，并把实际增量交给调用方。
 func GenerateStream(ctx context.Context, request llm.Request, onDelta func(llm.Delta) error) (llm.Response, error) {
 	return llm.GenerateStream(ctx, request, onDelta)
+}
+
+// Context 通过 SDK 会话上下文服务读取会话快照，保留完整响应与错误。
+func Context(ctx context.Context, request agentapi.ContextRequest) (agentapi.Context, error) {
+	return agentapi.GetContext(ctx, request)
 }
 
 // inspectRequest 声明集成测试检查工具的空请求结构，供 SDK 扫描生成参数 Schema。

@@ -18,8 +18,16 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
-// allModelServicePlugins 表示独立模型服务配置允许所有插件。
-const allModelServicePlugins = "*"
+// allPlugins 表示允许名单配置覆盖所有插件。
+const allPlugins = "*"
+
+// allowPlugins 按允许名单配置校验插件准入，名单包含 "*" 时允许全部插件。
+func allowPlugins(caller string, allowed []string, denied string) error {
+	if caller == "" || !slices.Contains(allowed, allPlugins) && !slices.Contains(allowed, caller) {
+		return errcode.PermissionDenied.New(denied)
+	}
+	return nil
+}
 
 // Generate 应用请求级钩子并生成一次文本，失败时保留实际模型和部分正文。
 func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Response, generationError error) {
@@ -65,12 +73,7 @@ func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Re
 
 // allowModelService 按 Core 认证的直接调用方校验模型服务准入。
 func (a *Engine) allowModelService(c *sdk.RPCContext) error {
-	caller := c.Caller()
-	allowed := a.Configuration.LLMServiceAllowedPlugins
-	if caller == "" || !slices.Contains(allowed, allModelServicePlugins) && !slices.Contains(allowed, caller) {
-		return errcode.PermissionDenied.New("text generation access denied")
-	}
-	return nil
+	return allowPlugins(c.Caller(), a.Configuration.LLMServiceAllowedPlugins, "text generation access denied")
 }
 
 // prepareGenerate 校验独立生成请求并选择聊天模型，构造应用请求钩子所需的 Provider 输入。

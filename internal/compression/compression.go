@@ -211,6 +211,17 @@ func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Mess
 	return request
 }
 
+// HistoryMessages 按下一轮请求的顺序返回摘要之后的历史消息，图片以占位文本重放；
+// contextWindow 为 0 时按历史条数上限截取，与 Prepare 的模型视图选择一致。
+func (s *Context) HistoryMessages(contextWindow int) []provider.Message {
+	entries := s.visibleHistory(contextWindow == 0)
+	messages := make([]provider.Message, 0, len(entries))
+	for _, entry := range entries {
+		messages = append(messages, agentmemory.ReplayImages(entry, nil, false))
+	}
+	return messages
+}
+
 // Prepare 在副本上裁剪或摘要上下文，成功后整体发布模型视图及必要检查点。
 func (s *Context) Prepare(model *agentconfig.Model, prefix, suffix []provider.Message, request provider.Request, force bool) (provider.Request, error) {
 	// 1. 在候选副本上并入本轮新的工具循环消息，失败时 s 不变。模型未配置 context_window 时按条数截取历史（force 报错）；

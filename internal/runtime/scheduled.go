@@ -200,10 +200,12 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return compression.Prepare(model, prefix, suffix, request, false)
 	}, compression)
 
+	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
+			usedModel = model
 		}
 		return model, result, err
 	}
@@ -220,6 +222,12 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 
 	round.RecordTools()
+	// 模型记录与是否写历史无关：只调用工具或没有正文的任务同样更新最近使用的模型；与 reset 共用会话锁。
+	if usedModel != "" {
+		lock.Lock()
+		runError = errors.Join(runError, a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel))
+		lock.Unlock()
+	}
 	if len(round.History) == 0 {
 		return runError
 	}
