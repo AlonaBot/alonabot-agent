@@ -440,10 +440,10 @@ func (h *Run) Delivery(text string, receipts []agentmessaging.Receipt) {
 	h.RecordDelivery(text, receipts)
 }
 
-// HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图。
-func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context) agentconfig.ConversationStream {
+// HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图；reasoning 保存会话对各模型的思考等级选择。
+func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, reasoning map[string]string) agentconfig.ConversationStream {
 	compression.Hooks = h
-	return h.modelStream(ctx, selected, persona, base, full, prepare, compression, nil, true)
+	return h.modelStream(ctx, selected, persona, base, full, prepare, compression, reasoning, nil, true)
 }
 
 // IndependentStream 保留独立输入的媒体位置和输出上限，每次尝试使用实际模型准备媒体。
@@ -454,11 +454,11 @@ func (h *Run) IndependentStream(ctx context.Context, input llm.Request, fallback
 	return h.modelStream(ctx, h.agent.Configuration.Model(input.Model), input.System, func() ([]hook.Injection, error) { return nil, nil }, func(request provider.Request) []provider.Message { return request.Messages }, func(model *agentconfig.Model, current provider.Request, _ string) (provider.Request, error) {
 		current.Messages = slices.Clone(current.Messages)
 		return current, attach(model, current.Messages)
-	}, nil, input.Messages, fallback)
+	}, nil, nil, input.Messages, fallback)
 }
 
 // modelStream 在重试外固定请求视图，独立任务直接准备输入，对话轮次按容量压缩历史。
-func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, messages []llm.Message, fallback bool) agentconfig.ConversationStream {
+func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, reasoning map[string]string, messages []llm.Message, fallback bool) agentconfig.ConversationStream {
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		// 1. 在尝试循环外应用一次请求钩子，冻结本次 system 和工具子集。
 		injections, err := base()
@@ -486,15 +486,10 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			return "", provider.Result{}, err
 		}
 		request.Tools = providerTools(view.Tools)
-		names := []string{}
-		for _, tool := range view.Tools {
-			names = append(names, tool.Name)
-		}
-		h.RequestTools = &names
 		var text strings.Builder
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
-		stream := h.agent.Configuration.RetryStream(ctx, h.agent.Configuration.Model(view.Model), fallback, messages, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
+		stream := h.agent.Configuration.RetryStream(ctx, h.agent.Configuration.Model(view.Model), fallback, messages, reasoning, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
 			current.MaxTokens = model.MaxOutputTokens
 			if h.requestMaxTokens != nil && *h.requestMaxTokens > 0 {
 				current.MaxTokens = *h.requestMaxTokens
@@ -552,6 +547,11 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			}
 			current.Messages = slices.DeleteFunc(current.Messages, func(m provider.Message) bool { return m.Role == provider.RoleSystem })
 			current.Messages = append([]provider.Message{{Role: provider.RoleSystem, Content: system}}, current.Messages...)
+			names := make([]string, 0, len(current.Tools))
+			for _, tool := range current.Tools {
+				names = append(names, tool.Name)
+			}
+			h.RequestTools = &names
 
 			return current, nil
 		})

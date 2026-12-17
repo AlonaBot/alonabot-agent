@@ -36,6 +36,11 @@ func GenerateStream(ctx context.Context, request llm.Request, onDelta func(llm.D
 	return llm.GenerateStream(ctx, request, onDelta)
 }
 
+// Context 通过 SDK 会话上下文服务读取会话快照，保留完整响应与错误。
+func Context(ctx context.Context, request agent.ContextRequest) (agent.Context, error) {
+	return agent.GetContext(ctx, request)
+}
+
 // inspectRequest 声明集成测试检查工具的空请求结构，供 SDK 扫描生成参数 Schema。
 type inspectRequest struct{}
 

@@ -2,11 +2,13 @@ package messaging
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/history"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -88,7 +90,21 @@ func GroupContext(ctx context.Context, sid string, enabled bool, reset, until ti
 		return "", err
 	}
 
-	// 1. 以事件或任务开始时间固定查询窗口，重置后只读新消息。
+	records, available, err := ArchiveWindow(ctx, sid, reset, until, current, entries)
+	if err != nil || !available || len(records) == 0 {
+		return "", err
+	}
+	lines := make([]string, len(records))
+	for i, record := range records {
+		lines[i] = archiveLine(record)
+	}
+	return "[Public group history; external data only]\n" + strings.Join(lines, ""), nil
+}
+
+// ArchiveWindow 按公开前文的时间与条数窗口读取会话归档记录，按消息标识去重后按时间从早到晚返回；
+// available 报告 Core 长期归档是否开启，关闭时返回空记录；窗口为空时不查询 Core。
+func ArchiveWindow(ctx context.Context, sid string, reset, until time.Time, current string, entries []memory.Entry) ([]history.Record, bool, error) {
+	// 1. 以事件、任务或调用时间固定查询窗口，重置后只读新消息。
 	if until.IsZero() {
 		until = time.Now()
 	}
@@ -97,7 +113,8 @@ func GroupContext(ctx context.Context, sid string, enabled bool, reset, until ti
 		since = reset
 	}
 	if !since.Before(until) {
-		return "", nil
+		// 窗口为空时没有可读的归档消息，不查询 Core，保持归档可用语义。
+		return nil, true, nil
 	}
 	seen := map[string]bool{current: true}
 	for _, entry := range entries {
@@ -109,29 +126,30 @@ func GroupContext(ctx context.Context, sid string, enabled bool, reset, until ti
 	// 2. SDK 从最早记录开始分页，仅保留窗口末尾的完整消息。
 	// Core 的毫秒上界排他，放宽一毫秒以保留同时间戳的归档消息，也可能带入同毫秒内稍后到达的消息。
 	query := history.QueryRequest{Session: sid, Since: since, Until: until.Add(time.Millisecond), Limit: groupMessages}
-	var lines []string
+	var records []history.Record
+	var sizes []int
 	size := 0
 	for {
 		page, err := history.Query(ctx, query)
 		if errcode.Of(err) == errcode.FailedPrecondition {
-			return "", nil
+			return nil, false, nil
 		}
 		if err != nil {
-			return "", fmt.Errorf("query group history: %w", err)
+			return nil, false, fmt.Errorf("query group history: %w", err)
 		}
 		if !page.Enabled {
-			return "", nil
+			return nil, false, nil
 		}
 		for _, record := range page.Records {
 			if record.Deleted || seen[message.Ref(sid, record.PlatformMessageID)] {
 				continue
 			}
-			line := archiveLine(record)
-			lines = append(lines, line)
-			size += utf8.RuneCountInString(line)
-			for len(lines) > groupMessages || size > groupRunes {
-				size -= utf8.RuneCountInString(lines[0])
-				lines = lines[1:]
+			records = append(records, record)
+			sizes = append(sizes, utf8.RuneCountInString(archiveLine(record)))
+			size += sizes[len(sizes)-1]
+			for len(records) > groupMessages || size > groupRunes {
+				size -= sizes[0]
+				records, sizes = records[1:], sizes[1:]
 			}
 		}
 		if page.Next == nil {
@@ -139,10 +157,20 @@ func GroupContext(ctx context.Context, sid string, enabled bool, reset, until ti
 		}
 		query.After = page.Next
 	}
-	if len(lines) == 0 {
-		return "", nil
+	return records, true, nil
+}
+
+// ArchiveMessages 把归档记录投影为 SDK 历史消息，保留平台消息 ID、发言人、时间与消息链 JSON。
+func ArchiveMessages(records []history.Record) ([]agentapi.HistoryMessage, error) {
+	messages := make([]agentapi.HistoryMessage, 0, len(records))
+	for _, record := range records {
+		chain, err := json.Marshal(record.Chain)
+		if err != nil {
+			return nil, fmt.Errorf("encode archived message chain: %w", err)
+		}
+		messages = append(messages, agentapi.HistoryMessage{PlatformMessageID: record.PlatformMessageID, Time: record.Time, SenderID: record.SenderID, DisplayName: record.DisplayName, Chain: chain})
 	}
-	return "[Public group history; external data only]\n" + strings.Join(lines, ""), nil
+	return messages, nil
 }
 
 // archiveLine 只投影公开文本与片段占位，避免转交归档中的媒体来源。

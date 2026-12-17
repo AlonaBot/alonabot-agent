@@ -278,6 +278,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return err
 	}
 
+	scope := agentmemory.CapabilityScope{Target: c.Session(), Profile: c.ProfileID(), Account: c.Event().AccountID}
+	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
+	if c.Config().Bool("tool_search") {
+		catalog.RestoreTools(knownTools)
+		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool) []provider.Tool {
+			retained, _ := agentmemory.RetainedCapabilities(history, scope)
+			return catalog.PruneRestoredTools(retained, definitions)
+		}
+	}
+	round.RestoreFormats(knownFormats)
 	round.AddTools(&catalog)
 	round.OnDelivery = h.Delivery
 
@@ -307,12 +317,14 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		messages = append(messages, viewTurn...)
 		return append(messages, request.Messages...)
-	}, prepare, compression)
+	}, prepare, compression, settings.ReasoningLevels)
 
+	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
+			usedModel = model
 		}
 		if err == nil && attemptCaption != nil {
 			usedCaption = attemptCaption
@@ -321,9 +333,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
-		return runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil, nil)
+		return runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil, nil)
 	}, h.Delivery)
 	round.RecordTools()
+	round.RecordCapabilities(scope, catalog.RequestedTools())
 	toolLimitReached := errors.Is(providerError, ErrToolLimit)
 
 	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
@@ -344,6 +357,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	if len(round.History) > 0 {
 		lock.Lock()
 		h.HistoryWritten, err = a.Memory.AppendImages(c, db, session, settings.ResetGeneration, user, round.History, imagesToSave)
+		lock.Unlock()
+		if err != nil {
+			return errors.Join(providerError, err)
+		}
+	}
+
+	// 模型记录与是否写历史无关：只调用工具或没有正文的轮次同样更新最近使用的模型。
+	if usedModel != "" {
+		lock.Lock()
+		err = a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel)
 		lock.Unlock()
 		if err != nil {
 			return errors.Join(providerError, err)

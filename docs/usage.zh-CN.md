@@ -8,7 +8,9 @@
 
 发送 `/ask 你好` 发起对话，发送 `/new`（别名 `/reset`）清空当前会话。自由对话由当前 Profile 的 `triggers` 控制：`mention`、`wake_word`、`private`，默认为 `["private", "mention"]`（私聊与群聊提及或回复），已保存的显式值保持不变，设为 `[]` 可关闭自由对话；`wake_words` 提供唤醒词。管理员可用 `/agent on`、`/agent off` 切换自由对话，`/provider` 查看或选择聊天模型，`/persona` 查看或选择人设，`/profile` 查看或选择配置文件。
 
-群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new`（别名 `/reset`）重置共享会话，或用 `/compact` 手动压缩共享会话。其他成员在 `/help` 中看不到这两条命令，直接发送命令或别名时，Core 会拒绝执行且不回复。平台群主或群管理员身份本身不授予这些权限。私聊和群内独立会话可由本人重置或压缩。
+`/think` 查看当前聊天模型的思考等级及其可选项，`/think high` 选择等级，`/think reset` 恢复模型默认。未声明的等级会被拒绝并列出可选项。选择按会话与模型分别保存，`/new` 后仍然保留；回退到其他模型时使用该模型自己的选择或默认值。思考等级只调整推理强度，不展示思考过程。模型未声明等级、或协议无法传递等级时，回复会说明原因而不套用等级。
+
+群聊默认共享会话（`member_sessions: false`）。只有机器人管理员可以用 `/new`（别名 `/reset`）重置共享会话、用 `/compact` 手动压缩共享会话，或用 `/think` 调整思考等级。其他成员在 `/help` 中看不到这些命令，直接发送命令或别名时，Core 会拒绝执行且不回复。平台群主或群管理员身份本身不授予这些权限。私聊和群内独立会话可由本人重置、压缩或调整思考等级。
 
 在供应商的 `api_keys` 中按主备顺序添加密钥，例如 `[{"key":"主密钥"},{"key":"备用密钥"}]`。除 Ollama 外至少填一个非空密钥。`key_order` 默认 `ordered`，每次从第一个可用密钥开始；设为 `round_robin` 后，同一供应商的请求轮流选择起始密钥。可恢复失败时依次换密钥。每个对话模型的所有密钥共用供应商的 `max_attempts`（默认 3，最小 1，含首次）。例如两个密钥、三次尝试，主备顺序为 1、2、1。
 
@@ -44,6 +46,7 @@ Telegram 读取同一聊天、同一话题的回复快照；OneBot 11 经 Core �
 
 - `context_window` 和 `max_output_tokens` 默认均为 `0`，表示自动。窗口未知时按历史条数重放，输出上限未知时使用 2048。显式填写 `max_output_tokens: 2048` 可固定上限。升级时删除旧键 `max_tokens`，仅当旧值与 2048 不同且新键缺失时才转移旧值。
 - `tool_call` 和 `structured_output` 仅供展示，默认 `auto` 使用同步值，也可手工选择 `supported`（支持）或 `unsupported`（不支持）。
+- `reasoning_levels` 和 `reasoning_default` 声明离散的思考等级及其默认值；默认值必须与等级一起填写，且属于该集合。`GET /models/capabilities` 显示有效的 `reasoning` 值与来源：手工值优先于上游声明，models.dev 不提供思考等级。等级原样传给 OpenAI 的 `reasoning_effort` 和 Anthropic 的 `output_config.effort`。Gemini 写入 `thinkingLevel`，因此只接受 `minimal`、`low`、`medium`、`high`、`xhigh`；Gemini 2.5 系列使用 `thinkingBudget`，暂不支持思考等级。无法传递等级的协议（如 `ollama-chat`）会忽略该设置，由 `/think` 说明原因。
 
 `models[].input_modalities` 默认 `[]`，表示自动。仅文本请填写 `["text"]`，`text` 必须单独使用。其他输入可组合填写 `image`、`file`、`video`、`audio`，文本始终可用。旧 `image_input: true` 迁移为 `["image"]`。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
 
@@ -61,7 +64,9 @@ Telegram 读取同一聊天、同一话题的回复快照；OneBot 11 经 Core �
 
 ## 工具与扩展
 
-工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。工具完整定义加载后保留至本轮结束。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>` 或 `mcp__<server>__<tool>`，权限仍使用原 Core 操作键。
+工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。下一轮会按仍保留的历史恢复已加载或调用的工具、已查看的消息格式，并重新检查当前 Profile 和目标。不会把完整 Schema 写进会话；压缩会移除较旧的历史，`/new` 清空工作集。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>`、`mcp__<server>__<tool>` 或 `adapter__<qualified_action>__v<version>`，权限仍使用原 Core 操作键。
+
+Agent 只为当前会话或定时任务配置的目标发现平台动作。包括账号类、管理类和未声明副作用的动作，平台动作的缺省均为**允许**。在「配置文件 → 工具」按平台、动作和版本设为**确认**或**拒绝**可收紧权限。确认需要可信的交互用户，后台任务无法完成确认；Core 的实例、会话准入与平台权限仍然生效。
 
 普通多行回复直接在正文中使用实际换行。SendMessage 负责媒体、按钮、引用或转发等组合内容，相邻 text 片段沿用平台的行内拼接规则。执行任何工具前，Agent 先完成当前正文投递，再继续工具和后续正文。会话历史保存执行状态、耗时及脱敏的调用摘要。
 
@@ -92,6 +97,10 @@ MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_d
 ## 插件模型服务与内置记忆
 
 插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。这些服务支持可重入调用；Agent 任务复用调用方可访问的工具目录，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
+
+`agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。`hook_allowed_plugins` 控制准入：不在名单内的插件收到 `PermissionDenied`，清空名单后所有插件都无法读取，没有调用方的 Core 直接调用同样被拒。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
+
+`RecentMessages` 与 `Summary` 是下一轮发给模型的内容的文本视图：图片替换为占位文字，媒体凭据不向插件暴露；聊天模型未配置 `context_window` 时该轮不发送摘要，`Summary` 也为空。`ArchiveAvailable` 表示该会话的 Core 消息归档是否开启，归档消息沿用公开群聊前文的时间窗口与去重规则，归档关闭时不返回记录。指定其他会话的 `Session` 只在它是群聊时被接受，并且只读取该会话的归档窗口；私聊或其他非群聊 SID 返回 `Unsupported`。历史与摘要只从调用方自身会话读取；开启 `member_sessions` 时成员身份取自可信调用上下文。
 
 ### 插件轮次与结果领取
 

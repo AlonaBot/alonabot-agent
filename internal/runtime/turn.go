@@ -112,6 +112,11 @@ func (c turnCall) Config() config.Config { return c.parent.Config() }
 // T 使用当前延续的翻译资源。
 func (c turnCall) T(key string, args ...any) string { return c.parent.T(key, args...) }
 
+// AdapterFor 通过服务延续的调用身份解析本轮显式目标。
+func (c turnCall) AdapterFor(sid string) (*sdk.AdapterClient, error) {
+	return c.parent.AdapterFor(sid)
+}
+
 // AdapterID 返回目标会话所属平台。
 func (c turnCall) AdapterID() string { return c.target.adapterID }
 

@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -25,6 +26,7 @@ const (
 // Provider 保存具名连接与目录中同一连接的模型共用的策略。
 type Provider struct {
 	Name        string
+	Protocol    provider.Protocol
 	Strategy    provider.Provider
 	keys        []providerKey
 	maxAttempts int64
@@ -60,12 +62,22 @@ type Model struct {
 	MaxOutputTokens            int                         // 单次请求的输出上限，只有 chat 模型配置。
 	Model                      string                      // 发给提供商的远端模型 ID。
 	InputModalities            []string                    // 文本以外的输入模态。
+	ReasoningLevels            []string                    // 合并后的可选思考等级，空表示未声明。
+	DefaultReasoningLevel      string                      // 未选择时使用的默认等级，空表示未声明。
 	ContextWindow              int                         // 0 表示尚未配置容量，聊天沿用历史条数。
 	readyAt                    []atomic.Pointer[time.Time] // 按供应商密钥顺序保存各自的恢复时间。
 }
 
 // ModalityImage 对应 SDK MediaPart.Modality 对图片返回的模态名。
 const ModalityImage = "image"
+
+// ReasoningLevel 返回指定选择对该模型生效的思考等级；未选择或选择已不再声明时用模型默认值。
+func (m *Model) ReasoningLevel(selected string) string {
+	if slices.Contains(m.ReasoningLevels, selected) {
+		return selected
+	}
+	return m.DefaultReasoningLevel
+}
 
 // AcceptsImages 判断模型是否启用图片输入。
 func (m *Model) AcceptsImages() bool { return slices.Contains(m.InputModalities, ModalityImage) }
@@ -218,7 +230,7 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 			return Configuration{}, fmt.Errorf("%s.base_url: must be HTTP(S) without credentials, query, or fragment", path)
 		}
 		client := newProviderClient(connection)
-		p := Provider{Name: name, maxAttempts: item.Int("max_attempts"), cooldown: values.Bool("cooldown_enabled")}
+		p := Provider{Name: name, Protocol: protocol, maxAttempts: item.Int("max_attempts"), cooldown: values.Bool("cooldown_enabled")}
 		if p.maxAttempts < 1 {
 			return Configuration{}, fmt.Errorf("%s.max_attempts: must be at least 1", path)
 		}
@@ -289,6 +301,20 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 			}
 			selected.readyAt = make([]atomic.Pointer[time.Time], len(selected.Provider.keys))
 			selected.MaxOutputTokens = int(item.Int("max_output_tokens"))
+			selected.ReasoningLevels = item.Strings("reasoning_levels")
+			selected.DefaultReasoningLevel = item.String("reasoning_default")
+			if provider.AppliesReasoningLevel(selected.Provider.Protocol) {
+				if err := validateReasoningLevels(selected.Provider.Protocol, selected.ReasoningLevels); err != nil {
+					return Configuration{}, fmt.Errorf("%s.reasoning_levels: %w", path, err)
+				}
+				if err := validateReasoningDefault(selected.ReasoningLevels, selected.DefaultReasoningLevel); err != nil {
+					return Configuration{}, fmt.Errorf("%s.reasoning_default: %w", path, err)
+				}
+			} else {
+				// 无法映射思考等级的协议忽略手工值，避免填一次就让整个配置不可读；/think 会说明原因。
+				selected.ReasoningLevels = nil
+				selected.DefaultReasoningLevel = ""
+			}
 			selected.InputModalities = item.Strings("input_modalities")
 			for _, modality := range selected.InputModalities {
 				switch modality {
@@ -312,6 +338,10 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 			}
 			selected.manual.ContextWindow = selected.ContextWindow
 			selected.manual.MaxTokens = selected.MaxOutputTokens
+			if len(selected.ReasoningLevels) > 0 {
+				selected.manual.ReasoningLevels = selected.ReasoningLevels
+				selected.manual.ReasoningDefault = selected.DefaultReasoningLevel
+			}
 			if len(selected.InputModalities) > 0 {
 				selected.manual.InputModalities = selected.InputModalities
 			}
@@ -358,6 +388,38 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 	}
 	result.MCPServers = servers
 	return result, nil
+}
+
+// validateReasoningLevels 校验手工思考等级的名称是否唯一且被协议接受。
+func validateReasoningLevels(protocol provider.Protocol, levels []string) error {
+	declared := make(map[string]bool, len(levels))
+	for _, level := range levels {
+		if level == "" {
+			return errors.New("levels must be non-empty")
+		}
+		if declared[level] {
+			return fmt.Errorf("duplicate level %q", level)
+		}
+		if !provider.ReasoningLevelAllowed(protocol, level) {
+			return fmt.Errorf("level %q is not accepted by protocol %q", level, protocol)
+		}
+		declared[level] = true
+	}
+	return nil
+}
+
+// validateReasoningDefault 校验默认思考等级随等级集合一起声明且属于该集合。
+func validateReasoningDefault(levels []string, fallback string) error {
+	if fallback == "" {
+		return nil
+	}
+	if len(levels) == 0 {
+		return errors.New("must be declared together with reasoning_levels")
+	}
+	if !slices.Contains(levels, fallback) {
+		return fmt.Errorf("level %q is not declared in reasoning_levels", fallback)
+	}
+	return nil
 }
 
 // validProviderBaseURL 检查 Provider 地址的 HTTP 协议、主机及凭据和查询约束。

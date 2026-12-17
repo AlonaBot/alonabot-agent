@@ -255,7 +255,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		return compression.Prepare(model, []provider.Message{{Role: provider.RoleSystem, Content: system}}, suffix, request, false)
 	}
 
-	retry := h.HookStream(c, selected, prompt, base, full, prepare, compression)
+	retry := h.HookStream(c, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)
 	var usedCaption *string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		if err := c.CheckGeneration(); err != nil {
@@ -330,7 +330,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		publish(agentapi.TurnEvent{Kind: agentapi.TextDelta, Text: delta.Text})
 		return nil
 	}
-	runError := runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, toolEvent, execution.steer)
+	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, toolEvent, execution.steer)
 	if errors.Is(runError, ErrToolLimit) {
 		runError = errors.Join(runError, flush())
 	}

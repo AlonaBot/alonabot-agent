@@ -105,7 +105,7 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 			started := time.Now()
 			slog.Info(fmt.Sprintf("Agent is requesting compression model %s", model.Name), "model", model.Name)
 			var output strings.Builder
-			stream := s.agent.Configuration.RetryStream(s.ctx, model, false, nil, nil)
+			stream := s.agent.Configuration.RetryStream(s.ctx, model, false, nil, nil, nil)
 			_, result, err := stream(request, func(event provider.Event) error {
 				if event.ToolCall != nil {
 					return fmt.Errorf("compression model %s returned a tool call", model.Name)

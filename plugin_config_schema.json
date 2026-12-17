@@ -963,6 +963,23 @@
         ],
         "default": "auto"
       },
+      "reasoning_levels": {
+        "type": "list",
+        "description": "Thinking levels",
+        "hint": "Leave empty to sync the provider. Manually filled discrete levels such as medium, high or max take precedence. Gemini accepts minimal, low, medium, high or xhigh only; Gemini 2.5 models, which use thinkingBudget, and protocols that cannot pass a level are ignored.",
+        "condition": {
+          "type": "chat"
+        },
+        "default": []
+      },
+      "reasoning_default": {
+        "type": "string",
+        "description": "Default thinking level",
+        "hint": "Used until a conversation selects a level. Requires reasoning_levels and must be one of them.",
+        "condition": {
+          "type": "chat"
+        }
+      },
       "catalog_entry": {
         "type": "string",
         "description": "models.dev entry",

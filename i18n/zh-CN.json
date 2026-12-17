@@ -40,6 +40,14 @@
     "agent.personas": "人格：{names}",
     "agent.unknown_persona": "找不到人格：{name}",
     "agent.reset": "已清除会话历史。",
+    "agent.think.current": "{model} 当前思考等级：{level}。可选：{levels}",
+    "agent.think.selected": "已将 {model} 的思考等级设为 {level}。",
+    "agent.think.reset": "已恢复 {model} 的默认思考等级：{level}",
+    "agent.think.invalid": "无效的思考等级：{level}。可选：{levels}",
+    "agent.think.unsupported": "模型 {model} 未声明思考等级。",
+    "agent.think.unsupported_protocol": "供应商协议 {protocol} 无法设置思考等级。",
+    "agent.think.provider_default": "由上游决定",
+    "agent.think.stale": "已忽略模型不再声明思考等级时保存的选择：{level}",
     "agent.tool_limit": "本轮工具调用已达上限（{limit} 次），你可以继续发送消息接着处理。",
     "agent.tools_error": "工具服务暂时不可用，请稍后再试。",
     "agent.no_model": "当前未启用对话模型。",
@@ -203,6 +211,9 @@
     },
     "compact": {
       "description": "压缩当前会话，可指定摘要保留重点"
+    },
+    "think": {
+      "description": "查看或设置当前会话的思考等级"
     }
   },
   "config": {
@@ -701,6 +712,14 @@
         "structured_output": {
           "description": "结构化输出",
           "hint": "仅供展示。auto 使用同步值，supported 表示支持，unsupported 表示不支持。"
+        },
+        "reasoning_levels": {
+          "description": "思考等级",
+          "hint": "留空自动同步上游；手工填写的离散等级优先，例如 medium、high、max。Gemini 只接受 minimal、low、medium、high、xhigh；Gemini 2.5 及无法传递等级的协议会忽略该设置。"
+        },
+        "reasoning_default": {
+          "description": "默认思考等级",
+          "hint": "未选择等级时使用；必须与思考等级一起填写，且属于该集合。"
         },
         "catalog_entry": {
           "description": "models.dev 条目",

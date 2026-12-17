@@ -58,8 +58,8 @@ func AttemptedModel(err error) bool {
 	return errors.As(err, &failure)
 }
 
-// RetryStream 固定去重的回退链，按配置尝试当前模型；已交付内容后返回完整失败记录。
-func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
+// RetryStream 固定去重的回退链，按配置尝试当前模型；reasoning 保存会话对各模型的思考等级选择。
+func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, reasoning map[string]string, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
 	// 1. 固定去重后的回退链，保持配置中的候选顺序。
 	models := []*Model{selected}
 	seen := map[string]bool{selected.Name: true}
@@ -124,6 +124,8 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 				if current.MaxTokens == 0 || current.MaxTokens > model.MaxOutputTokens {
 					current.MaxTokens = model.MaxOutputTokens
 				}
+				// 每次尝试按实际模型解析思考等级，回退后使用目标模型自己的选择或默认值。
+				current.ReasoningLevel = model.ReasoningLevel(reasoning[model.Name])
 				if prepare != nil {
 					var err error
 					current, err = prepare(model, current)

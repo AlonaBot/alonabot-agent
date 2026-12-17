@@ -66,6 +66,8 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `models[].max_output_tokens` | 0 selects automatic resolution, with 2048 tokens when unknown | `0` |
 | `models[].context_window` | 0 selects automatic resolution; a manual window must exceed the configured output limit | `0` |
 | `models[].input_modalities` | `[]` uses synced inputs; `["text"]` selects text only | `[]` |
+| `models[].reasoning_levels` | Discrete thinking levels such as `medium`, `high`, `max`; `[]` uses synced values | `[]` |
+| `models[].reasoning_default` | Level used until a conversation selects one; requires `reasoning_levels` and must be listed in them | Unspecified |
 | `chat_model` | Configured name of the chat model to use | Unspecified |
 | `default_persona` | Persona selected for the configuration profile | Unspecified |
 | `history_entries` | History entry limit in truncate mode or when capacity is unknown | `20` |
@@ -87,7 +89,7 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 
 Provider protocols: `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`.
 
-Administrators can use `/provider`, `/persona`, and `/profile` to select a chat model, persona, or configuration profile. Free conversation defaults to private chats and group mentions or replies; `mention` covers both group triggers. Explicitly saved `triggers` values, including `[]` to disable free conversation, are preserved.
+Administrators can use `/provider`, `/persona`, and `/profile` to select a chat model, persona, or configuration profile. Users can use `/think`, `/think <level>`, and `/think reset` to show, select, or reset the thinking level of the current chat model in their conversation. Free conversation defaults to private chats and group mentions or replies; `mention` covers both group triggers. Explicitly saved `triggers` values, including `[]` to disable free conversation, are preserved.
 
 The `agent/shell` tool lets administrators run commands on the Core host in Agent's data directory and receive complete stdout, stderr, and the exit code. Its policy can be set to `allow`, `confirm`, or `deny` in WebUI tool settings.
 

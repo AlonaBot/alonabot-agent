@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,6 +45,15 @@ type field[T any] struct {
 	Source string `json:"source"`
 }
 
+// reasoningLevels 保存模型可选的思考等级及其默认值，未知时字段与来源一同标记。
+type reasoningLevels struct {
+	Levels  []string `json:"levels"`
+	Default string   `json:"default,omitempty"`
+}
+
+// declared 判断来源是否声明了可选等级；未声明时交给下一来源补充。
+func (r reasoningLevels) declared() bool { return len(r.Levels) > 0 }
+
 // effective 按字段选择首个已声明的值，保留布尔 false 和空列表。
 func effective[T any](manual, upstream, catalog, fallback T, known func(T) bool) field[T] {
 	switch {
@@ -61,23 +71,35 @@ func effective[T any](manual, upstream, catalog, fallback T, known func(T) bool)
 }
 
 type capabilityView struct {
-	Provider         string          `json:"provider"`
-	Name             string          `json:"name"`
-	Model            string          `json:"model"`
-	ContextWindow    field[int]      `json:"context_window"`
-	MaxOutputTokens  field[int]      `json:"max_output_tokens"`
-	InputModalities  field[[]string] `json:"input_modalities"`
-	ToolCall         field[*bool]    `json:"tool_call"`
-	StructuredOutput field[*bool]    `json:"structured_output"`
+	Provider         string                 `json:"provider"`
+	Name             string                 `json:"name"`
+	Model            string                 `json:"model"`
+	ContextWindow    field[int]             `json:"context_window"`
+	MaxOutputTokens  field[int]             `json:"max_output_tokens"`
+	InputModalities  field[[]string]        `json:"input_modalities"`
+	Reasoning        field[reasoningLevels] `json:"reasoning"`
+	ToolCall         field[*bool]           `json:"tool_call"`
+	StructuredOutput field[*bool]           `json:"structured_output"`
 	catalogMatch
 	SyncedAt *time.Time `json:"synced_at"`
 }
 
-// view 统一运行时与管理接口的逐字段优先级。
+// view 统一运行时与管理接口的逐字段优先级；models.dev 不声明思考等级，该字段只合并手工与上游。
 func (row ModelCapability) view(m Model) capabilityView {
 	a, b, c := m.manual, row.Upstream, row.Catalog
 	positive := func(n int) bool { return n > 0 }
 	declared := func(v *bool) bool { return v != nil }
+	levels := func(v provider.Capabilities) reasoningLevels {
+		return reasoningLevels{Levels: v.ReasoningLevels, Default: v.ReasoningDefault}
+	}
+	reasoning := effective(levels(a), levels(b), reasoningLevels{}, reasoningLevels{}, reasoningLevels.declared)
+	if reasoning.Value.Levels == nil {
+		reasoning.Value.Levels = []string{}
+	}
+	if reasoning.Value.Default != "" && !slices.Contains(reasoning.Value.Levels, reasoning.Value.Default) {
+		// 合并后的默认值不在集合内时清空，避免展示与请求使用未声明的等级。
+		reasoning.Value.Default = ""
+	}
 	window := effective(a.ContextWindow, b.ContextWindow, c.ContextWindow, 0, positive)
 	if window.Value == 0 {
 		window.Source = "default"
@@ -85,6 +107,7 @@ func (row ModelCapability) view(m Model) capabilityView {
 	return capabilityView{Provider: m.Provider.Name, Name: m.Name, Model: m.Model, catalogMatch: row.Match, SyncedAt: row.SyncedAt, ContextWindow: window,
 		MaxOutputTokens: effective(a.MaxTokens, b.MaxTokens, c.MaxTokens, defaultOutput, positive),
 		InputModalities: effective(a.InputModalities, b.InputModalities, c.InputModalities, nil, func(v []string) bool { return v != nil }),
+		Reasoning:       reasoning,
 		ToolCall:        effective(a.ToolCall, b.ToolCall, c.ToolCall, nil, declared), StructuredOutput: effective(a.StructuredOutput, b.StructuredOutput, c.StructuredOutput, nil, declared)}
 }
 
@@ -96,6 +119,8 @@ func (a *Configuration) publish(rows map[string]ModelCapability) {
 		m.ContextWindow = v.ContextWindow.Value
 		m.MaxOutputTokens = v.MaxOutputTokens.Value
 		m.InputModalities = v.InputModalities.Value
+		m.ReasoningLevels = v.Reasoning.Value.Levels
+		m.DefaultReasoningLevel = v.Reasoning.Value.Default
 		models[m.Name] = &m
 	}
 	a.capabilities.current.Store(&capabilitySnapshot{rows, models})

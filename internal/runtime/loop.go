@@ -27,7 +27,7 @@ var (
 )
 
 // runToolLoop 按实际顺序推进模型和工具，每次工具调用前完成当前正文投递并记录安全调用结果。
-func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error, steer func(bool) []string) error {
+func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog *agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error, steer func(bool) []string) error {
 	if searchTools {
 		catalog.EnableSearch()
 	}
@@ -101,7 +101,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			if err := emit(agentmessaging.Delta{Flush: true}); err != nil {
 				return err
 			}
-			tool, exists := catalog.ByName[call.Name]
+			tool, exists := catalog.ToolForCall(call.Name)
 			if h.RequestTools != nil {
 				exists = exists && slices.Contains(*h.RequestTools, call.Name)
 			}
@@ -119,6 +119,9 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			}
 			content, record := tool.Invoke(ctx, call.Arguments, outcome)
 			*records = append(*records, record)
+			if exists && record.Status == "ok" {
+				catalog.RecordUse(record.OriginalName)
+			}
 
 			// 无论工具是否执行（未知工具记为 NotFound 结果），都先记录步骤再检查取消，使 AfterRun 看到完整步骤。
 			if outcome == nil {

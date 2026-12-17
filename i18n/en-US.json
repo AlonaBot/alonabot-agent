@@ -40,6 +40,14 @@
     "agent.personas": "Personas: {names}",
     "agent.unknown_persona": "Unknown persona: {name}",
     "agent.reset": "Conversation cleared.",
+    "agent.think.current": "{model} thinking level: {level}. Available: {levels}",
+    "agent.think.selected": "Thinking level for {model} is now {level}.",
+    "agent.think.reset": "Restored the default thinking level for {model}: {level}",
+    "agent.think.invalid": "Unknown thinking level: {level}. Available: {levels}",
+    "agent.think.unsupported": "Model {model} declares no thinking levels.",
+    "agent.think.unsupported_protocol": "Provider protocol {protocol} cannot apply a thinking level.",
+    "agent.think.provider_default": "provider default",
+    "agent.think.stale": "Ignored the saved thinking level {level} because the model no longer declares it.",
     "agent.tool_limit": "The tool call limit ({limit}) was reached for this turn. Send another message to continue.",
     "agent.tools_error": "Tool services are temporarily unavailable. Please try again later.",
     "agent.no_model": "No chat model is enabled right now.",
@@ -604,6 +612,14 @@
         "structured_output": {
           "description": "Structured output",
           "hint": "For display only. Use auto to sync, or select supported or unsupported."
+        },
+        "reasoning_levels": {
+          "description": "Thinking levels",
+          "hint": "Leave empty to sync the provider. Manually filled discrete levels such as medium, high or max take precedence. Gemini accepts minimal, low, medium, high or xhigh only; Gemini 2.5 and protocols that cannot pass a level are ignored."
+        },
+        "reasoning_default": {
+          "description": "Default thinking level",
+          "hint": "Used until a conversation selects a level. Requires reasoning_levels and must be one of them."
         },
         "catalog_entry": {
           "description": "models.dev entry",

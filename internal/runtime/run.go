@@ -82,7 +82,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		return emit(event)
 	}
 	var records []memory.ToolCallRecord
-	err = runToolLoop(c, db, request, catalog, false, stream, func(delta messaging.Delta) error {
+	err = runToolLoop(c, db, request, &catalog, false, stream, func(delta messaging.Delta) error {
 		if delta.Flush {
 			return nil
 		}
