@@ -198,7 +198,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}, func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		return compression.Prepare(model, prefix, suffix, request, false)
-	}, compression)
+	}, compression, settings.ReasoningLevels)
 
 	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {

@@ -68,6 +68,10 @@ func Register(p *sdk.Plugin) {
 		{ID: 6, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
 		}},
+		// 7 为已完成迁移 6 的会话补加按模型保存的思考等级。
+		{ID: 7, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
+		}},
 	})
 	p.OnStart(func(ctx context.Context) error {
 		parsed, err := config.ReadConfiguration(p.Config())

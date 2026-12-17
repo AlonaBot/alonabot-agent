@@ -76,6 +76,7 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 		contextWindow := 0
 		if selected := a.Configuration.Model(c.Config().String("chat_model")); selected != nil && selected.ModelType == agentconfig.ModelChat {
 			contextWindow = selected.ContextWindow
+			result.ReasoningEffort = selected.ReasoningLevel(settings.ReasoningLevels[selected.Name])
 		}
 		// 容量未知时 Prepare 按历史条数发送且不带摘要，这里同样不返回摘要。
 		if contextWindow != 0 {

@@ -112,7 +112,7 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 
 // generateStream 为两种生成入口按实际候选准备媒体，系统消息占据首位。
 func (a *Engine) generateStream(ctx context.Context, c *sdk.RPCContext, selected *agentconfig.Model, input llm.Request) agentconfig.ConversationStream {
-	return a.Configuration.RetryStream(ctx, selected, input.Model == "" || input.Fallback, input.Messages, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
+	return a.Configuration.RetryStream(ctx, selected, input.Model == "" || input.Fallback, input.Messages, nil, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
 		current.Messages = slices.Clone(current.Messages)
 		return current, a.attachMedia(c, model, current.Messages[1:], input.Messages)
 	})
