@@ -648,6 +648,10 @@
     "default_persona": {
       "description": "默认人格"
     },
+    "turn_result_retention_seconds": {
+      "description": "轮次结果保留时间（秒）",
+      "hint": "填写正整数。调用插件领取终态结果后立即删除该轮次。"
+    },
     "history_entries": {
       "description": "历史条数"
     },

@@ -71,58 +71,47 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return c.Reply(c.T("agent.no_model"))
 	}
 
-	// 2. 固定整轮钩子快照，所有退出路径都由同一 defer 通知 AfterRun。
+	// 2. 排队前绑定历史代次，等待 SID 执行槽时释放分片锁。
 	session, err := agentmemory.ConversationKey(c)
 	if err != nil {
 		return agentmemory.MemoryError(c, err)
+	}
+	db, err := gormdb.Open(c)
+	if err != nil {
+		return agentmemory.MemoryError(c, err)
+	}
+	lock := a.Memory.SessionLock(session)
+	lock.Lock()
+	settings, err := a.Memory.Settings(c, session, db)
+	lock.Unlock()
+	if err != nil {
+		return err
+	}
+
+	release, err := a.sessions.acquire(c, c.Session())
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	lock.Lock()
+	queued, err := a.Memory.Settings(c, session, db)
+	lock.Unlock()
+	if err != nil || queued.ResetGeneration != settings.ResetGeneration {
+		return err
 	}
 
 	var reported error // 已在本层记录日志并回复用户的失败；只交给 AfterRun，不返回给 Core。
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false)
 	if h != nil {
+		h.SkipSupported = true
 		defer func() { h.AfterRun(c, errors.Join(reported, turnError)) }()
 	}
 	if err != nil {
 		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
 	}
 
-	// 3. 持会话锁读取设置、历史、用户档案和图片后立即解锁，建立压缩上下文；再读取本轮输入，
-	// 准备人格、技能、记忆和档案段落及发言人。
-	db, err := gormdb.Open(c)
-	if err != nil {
-		reported = err
-		return agentmemory.MemoryError(c, err)
-	}
-
-	lock := a.Memory.SessionLock(session)
-	// 等 reset 的代次递增和历史清空一起完成，再取得新轮次的代次。
-	lock.Lock()
-	settings, err := a.Memory.Settings(c, session, db)
-	if err != nil {
-		lock.Unlock()
-		return err
-	}
-
-	// 快照初始化与 reset 共用会话锁；生成期间释放，由代次保护最终追加。
-	history, profile, err := a.Memory.ConversationMemory(c, db, session)
-	if err != nil {
-		lock.Unlock()
-		reported = err
-		return agentmemory.MemoryError(c, err)
-	}
-
-	images, err := agentmemory.StoredImages(c, db, session, settings.ImageCount)
-	lock.Unlock()
-	if err != nil {
-		return err
-	}
-
-	compression, err := agentcompression.NewCompressionContext(a.Compression, c, db, session, settings.ResetGeneration, c.Config(), history, images)
-	if err != nil {
-		reported = err
-		return compressionFailure(c, err)
-	}
-
+	// 3. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再冻结记忆。
 	input, err := agentmessaging.ReadConversationInput(c, chain, explicit)
 	if err != nil {
 		slog.Error("message content read failed", "error", err)
@@ -152,15 +141,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
 	}
 
-	memory := ""
-	if compression.Snapshot != nil {
-		memory = compression.Snapshot.Content
-	}
-
-	base := func() ([]hook.Injection, error) {
-		return agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
-	}
-
 	speaker := ""
 	if c.Event().Actor != nil {
 		speaker = c.Event().Actor.ExternalUserID
@@ -187,6 +167,47 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	runRequest.Input.Messages[0].Media = input.Media
 	if err := h.BeforeRun(c, &runRequest); err != nil {
 		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
+	}
+
+	// BeforeRun 要求静默结束时本轮不调用模型、不写历史，也不再投递任何正文。
+	if h.Skip {
+		return nil
+	}
+
+	// 在同一把锁内复核代次并初始化快照，避免钩子执行期间的重置被旧消息覆盖。
+	lock.Lock()
+	current, err := a.Memory.Settings(c, session, db)
+	if err != nil || current.ResetGeneration != settings.ResetGeneration {
+		lock.Unlock()
+		return err
+	}
+	settings = current
+	history, profile, err := a.Memory.ConversationMemory(c, db, session, true)
+	if err != nil {
+		lock.Unlock()
+		reported = err
+		return agentmemory.MemoryError(c, err)
+	}
+
+	images, err := agentmemory.StoredImages(c, db, session, settings.ImageCount)
+	lock.Unlock()
+	if err != nil {
+		return err
+	}
+
+	compression, err := agentcompression.NewCompressionContext(a.Compression, c, db, session, settings.ResetGeneration, c.Config(), history, images)
+	if err != nil {
+		reported = err
+		return compressionFailure(c, err)
+	}
+
+	memory := ""
+	if compression.Snapshot != nil {
+		memory = compression.Snapshot.Content
+	}
+
+	base := func() ([]hook.Injection, error) {
+		return agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
 	}
 
 	selected = a.Configuration.Model(runRequest.Input.Model)
@@ -219,18 +240,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.Configuration.Model(captionName)
 
-	var captioned *string
-	var attemptUsedCaption bool
+	restore := a.imageRestorer(c, db, captionModel, incoming, input.ImagePaths)
+	var attemptCaption *string
 	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
-		attemptUsedCaption = !model.AcceptsImages() && captionModel != nil && len(incoming) > 0
-		if model.AcceptsImages() {
-			current.Images = incoming
-		} else if attemptUsedCaption {
-			if captioned == nil {
-				captioned = new(a.captionImages(c, db, captionModel, "", incoming, input.ImagePaths))
-			}
-			current.Content = *captioned + current.Content
-		}
+		attemptCaption = restore(model, current)
 	}
 	prepare := func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
@@ -238,7 +251,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		h.RestoreImages(model, &current)
 		if model.AcceptsImages() {
 			current.Content = agentmemory.ImageLegend(plainText, input.ImagePaths, attached)
-		} else if !attemptUsedCaption {
+		} else if attemptCaption == nil {
 			current.Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(imagesToSave)), input.ImagePaths, make([]bool, len(incoming)))
 		}
 		suffix = append(suffix, turnMessages...)
@@ -266,7 +279,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	round.AddTools(&catalog)
-	h.BindSend(&catalog, round)
+	round.OnDelivery = h.Delivery
 
 	if runRequest.Tools != nil {
 		if err := agenthooks.FilterRunTools(&catalog, runRequest.Tools.Names); err != nil {
@@ -281,7 +294,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	// 6. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
-	var usedCaption bool
+	var usedCaption *string
 	retry := h.HookStream(c, selected, prompt, base, func(request provider.Request) []provider.Message {
 		var messages []provider.Message
 		for _, entry := range compression.History {
@@ -301,14 +314,14 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		if err == nil {
 			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
 		}
-		if err == nil && attemptUsedCaption {
-			usedCaption = true
+		if err == nil && attemptCaption != nil {
+			usedCaption = attemptCaption
 		}
 		return model, result, err
 	}
 
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
-		return runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil)
+		return runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil, nil)
 	}, h.Delivery)
 	round.RecordTools()
 	toolLimitReached := errors.Is(providerError, ErrToolLimit)
@@ -319,8 +332,8 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	if ref := c.Event().Ref(); ref != "" {
 		user.References = []string{ref}
 	}
-	if usedCaption {
-		user.Content = *captioned + originalText
+	if usedCaption != nil {
+		user.Content = *usedCaption + originalText
 		imagesToSave = nil
 		user.ImagePaths = nil
 	}

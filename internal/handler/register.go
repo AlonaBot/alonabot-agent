@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -87,11 +88,14 @@ func Register(p *sdk.Plugin) {
 		return nil
 	})
 	p.OnActivated(operations.PublishOperations)
-	p.OnStop(connections.CloseMCP)
+	p.OnStop(func(ctx context.Context) error {
+		return errors.Join(engine.Turns.Stop(ctx), connections.CloseMCP(ctx))
+	})
 
 	// 3. 登记交互与后台入口，全部复用相同领域对象。
 	engine.RegisterCommands(p)
 	engine.RegisterConversation(p)
+	engine.RegisterTurns(p)
 	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(configuration.DiscoverModels))
 	p.HTTP(http.MethodGet, "/models/capabilities").Handle(http.HandlerFunc(configuration.Capabilities))
 	p.HTTP(http.MethodPost, "/models/capabilities/sync").Handle(http.HandlerFunc(configuration.SyncCapabilities))

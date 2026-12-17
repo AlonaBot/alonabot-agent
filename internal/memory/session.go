@@ -14,18 +14,13 @@ var (
 	LegacySessionUnescape = strings.NewReplacer("%25", "%", "%23", "#")
 )
 
-// sessionKey 将当前 SID 转回已发布的会话存储键，保留平台兼容编码。
-func sessionKey(c interface {
-	Session() string
-	AdapterID() string
-}) (string, error) {
-	sid := c.Session()
+// sessionKey 按平台和 SID 转回已发布的会话存储键，保留平台兼容编码。
+func sessionKey(platform, sid string) (string, error) {
 	instance, chatType, chat, thread, err := message.ParseSID(sid)
 	if err != nil {
 		return "", fmt.Errorf("read storage key session: %w", err)
 	}
 
-	platform := c.AdapterID()
 	_, typedChat, _ := strings.Cut(sid, ":")
 	typeName, _, _ := strings.Cut(typedChat, ":")
 	switch {

@@ -23,6 +23,8 @@ type Engine struct {
 	Hooks         *hooks.Dispatcher
 	Compression   *compression.Coordinator
 	Operations    *tools.Reporter
+	Turns         *TurnService
+	sessions      sessionQueues // sessions 按目标会话 SID 串行对话、任务与插件轮次。
 }
 
 // listTools 汇总 Core 与 MCP 目录，再由技能和任务所有者登记各自常驻工具。

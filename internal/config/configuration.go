@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -165,7 +166,8 @@ type Configuration struct {
 	proxyURL                 *url.URL
 	providers                []Provider
 	Catalog                  []Model
-	HistoryEntries           int // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
+	TurnResultRetention      time.Duration // 插件轮次终态等待领取的最长时间。
+	HistoryEntries           int           // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
 	MCPServers               []agentmcp.Server
 	SkillsDir                string
 	LLMServiceAllowedPlugins []string // 可调用 llm 服务的插件 ID，"*" 表示全部。
@@ -179,6 +181,11 @@ type Configuration struct {
 func ReadConfiguration(values config.Config) (Configuration, error) {
 	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，非 Ollama 协议必须有 API Key。
 	result := Configuration{HistoryEntries: int(values.Int("history_entries"))}
+	seconds := values.Int("turn_result_retention_seconds")
+	if seconds <= 0 || seconds > math.MaxInt64/int64(time.Second) {
+		return Configuration{}, fmt.Errorf("$.turn_result_retention_seconds: expected positive seconds within duration range")
+	}
+	result.TurnResultRetention = time.Duration(seconds) * time.Second
 	result.LLMServiceAllowedPlugins = values.Strings("llm_service_allowed_plugins")
 	result.HookAllowedPlugins = values.Strings("hook_allowed_plugins")
 	if _, err := PromptTimezone(values.String("timezone")); err != nil {

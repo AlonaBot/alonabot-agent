@@ -53,7 +53,7 @@ type Context struct {
 	images         map[uint64]agentmemory.Image // 按图片编号索引的已保存图片；缺失的图片以占位文本重放，nil 表示全部缺失
 	covered        uint64                       // 已被检查点覆盖的最后一条历史序号（含）；0 表示没有覆盖
 	Summary        string                       // 覆盖范围内历史的滚动摘要；truncate 模式或尚未摘要时为空
-	Working        []provider.Message           // 本轮工具循环中仍原样发送的消息，assistant 调用与 user 结果成对出现
+	Working        []provider.Message           // 本轮原样发送的转向、回复与工具活动
 	WorkingCount   int                          // 调用方 request.Messages 中已并入 working 的条数；prepare 只追加其后的新消息
 	WorkingSummary string                       // 已移出 working 的工具活动摘要；truncate 模式下为空
 	warnedCapacity map[string]bool              // 已警告缺少 context_window 的模型名，每轮每个模型只警告一次
@@ -374,16 +374,29 @@ func (s *Context) reduce(model *agentconfig.Model, target, needed int, force boo
 		return true, nil
 	}
 
-	// 2. 历史用尽后处理工具活动。工具循环一次追加 assistant 调用和 user 结果，按整组处理，保留最新一组。
-	if len(s.Working) > 2 {
+	// 2. 看到下一组调用后才移出最早一组。转向和正文留在原位，钩子拆开的多条工具结果随调用一起处理。
+	start := -1
+	for i, message := range s.Working {
+		if len(message.ToolCalls) == 0 {
+			continue
+		}
+		if start < 0 {
+			start = i
+			continue
+		}
+
+		end := start + 1
+		for end < i && len(s.Working[end].ToolResults) > 0 {
+			end++
+		}
 		if s.Policy.Mode == agentconfig.CompressionSummary {
-			summary, err := s.summarize(s.summaryModel(model), s.WorkingSummary, s.Working[:2], target/summaryBudgetParts)
+			summary, err := s.summarize(s.summaryModel(model), s.WorkingSummary, s.Working[start:end], target/summaryBudgetParts)
 			if err != nil {
 				return false, err
 			}
 			s.WorkingSummary = summary
 		}
-		s.Working = s.Working[2:]
+		s.Working = slices.Delete(s.Working, start, end)
 		return true, nil
 	}
 
@@ -426,7 +439,7 @@ func (s *Context) publish() (bool, error) {
 	}
 
 	if settings.ResetGeneration != s.generation {
-		return false, errors.New("conversation was reset during compression")
+		return false, agentmemory.ErrConversationReset
 	}
 
 	entries, err := agentmemory.ReadConversation(s.ctx, s.session)

@@ -52,6 +52,12 @@ func (e *attemptFailure) Error() string {
 // Unwrap 返回原始失败原因以保留错误码和取消语义。
 func (e *attemptFailure) Unwrap() error { return e.cause }
 
+// AttemptedModel 判断错误链是否记录了至少一次实际模型请求；没有请求时 model 字段不可信。
+func AttemptedModel(err error) bool {
+	var failure *attemptFailure
+	return errors.As(err, &failure)
+}
+
 // RetryStream 固定去重的回退链，按配置尝试当前模型；已交付内容后返回完整失败记录。
 func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
 	// 1. 固定去重后的回退链，保持配置中的候选顺序。
@@ -130,6 +136,12 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 				}
 
 				current.Messages = model.resizeImages(current.Messages)
+				// 插件轮次在请求准备完成后复核代次，覆盖转述、摘要及主模型的重试与回退。
+				if turn, ok := ctx.(interface{ CheckGeneration() error }); ok {
+					if err := turn.CheckGeneration(); err != nil {
+						return fail(err)
+					}
+				}
 				started := time.Now()
 				previous = index
 				fields := []any{"provider", p.Name, "model", model.Name, "key", fmt.Sprintf("%d/%d", index+1, len(p.keys)), "attempt", attempt}

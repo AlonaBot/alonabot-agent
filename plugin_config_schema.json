@@ -739,6 +739,12 @@
       "source": "@agent/personas"
     }
   },
+  "turn_result_retention_seconds": {
+    "type": "int",
+    "description": "Turn result retention (seconds)",
+    "hint": "Use a positive integer. Reading the terminal result removes the turn immediately.",
+    "default": 3600
+  },
   "history_entries": {
     "type": "int",
     "description": "History entries",

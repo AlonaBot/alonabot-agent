@@ -87,7 +87,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 			return nil
 		}
 		return publish(agent.RunEvent{Kind: agent.TextDelta, Text: delta.Text})
-	}, h, &records, publish)
+	}, h, &records, publish, nil)
 	return result, err
 }
 
