@@ -1,13 +1,12 @@
 package messaging
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/sdk/action"
+	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -62,14 +61,21 @@ func legacyTaskSID(instance, previousChat, thread string) (sid string, needsChat
 	return sid, needsChatType, err
 }
 
-// ResolveTelegramTaskSID 向 Telegram 查询旧地址的实际类型，群查询权限受拒时再查频道。
-func ResolveTelegramTaskSID(ctx context.Context, sid string) (string, error) {
+// ResolveTelegramTaskSID 查询旧地址的真实类型。若群目标不能发现目录，只在频道目标独立通过准入后查询。
+func ResolveTelegramTaskSID(ctx *sdk.TaskContext, sid string) (string, error) {
 	instance, _, chat, thread, _ := message.ParseSID(sid)
-	client := action.NewClient(ctx)
-	result, err := client.CallAction(message.SID(instance, message.ChatGroup, chat, thread), telegramGetChat, 1, struct{}{})
+	client, catalog, err := telegramTaskTarget(ctx, message.SID(instance, message.ChatGroup, chat, thread))
 	if errcode.Of(err) == errcode.PermissionDenied {
-		result, err = client.CallAction(message.SID(instance, message.ChatChannel, chat, thread), telegramGetChat, 1, struct{}{})
+		client, catalog, err = telegramTaskTarget(ctx, message.SID(instance, message.ChatChannel, chat, thread))
 	}
+	if err != nil {
+		return "", err
+	}
+	const lookupVersion = 1
+	if _, available := catalog.Action(telegramGetChat, lookupVersion); !available {
+		return "", errcode.PermissionDenied.New("telegram get_chat is unavailable for this task target")
+	}
+	result, err := client.Call(telegramGetChat, lookupVersion, struct{}{})
 	if err != nil {
 		return "", err
 	}
@@ -88,4 +94,14 @@ func ResolveTelegramTaskSID(ctx context.Context, sid string) (string, error) {
 		chatType = message.ChatChannel
 	}
 	return message.SID(instance, chatType, chat, thread), nil
+}
+
+// telegramTaskTarget 发现候选会话的已授权动作并绑定该实例代次。
+func telegramTaskTarget(ctx *sdk.TaskContext, sid string) (*sdk.AdapterClient, *sdk.AdapterDiscovery, error) {
+	client, err := ctx.AdapterFor(sid)
+	if err != nil {
+		return nil, nil, err
+	}
+	catalog, err := client.Discover()
+	return client, catalog, err
 }

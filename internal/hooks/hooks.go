@@ -481,11 +481,6 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			return "", provider.Result{}, err
 		}
 		request.Tools = providerTools(view.Tools)
-		names := []string{}
-		for _, tool := range view.Tools {
-			names = append(names, tool.Name)
-		}
-		h.RequestTools = &names
 		var text strings.Builder
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
@@ -547,6 +542,11 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			}
 			current.Messages = slices.DeleteFunc(current.Messages, func(m provider.Message) bool { return m.Role == provider.RoleSystem })
 			current.Messages = append([]provider.Message{{Role: provider.RoleSystem, Content: system}}, current.Messages...)
+			names := make([]string, 0, len(current.Tools))
+			for _, tool := range current.Tools {
+				names = append(names, tool.Name)
+			}
+			h.RequestTools = &names
 
 			return current, nil
 		})

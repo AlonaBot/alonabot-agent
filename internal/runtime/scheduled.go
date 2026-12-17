@@ -137,6 +137,16 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 
+	scope := agentmemory.CapabilityScope{Target: task.Target.SID, Profile: c.ProfileID(), Account: catalog.AccountID}
+	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
+	if c.Config().Bool("tool_search") {
+		catalog.RestoreTools(knownTools)
+		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool) []provider.Tool {
+			retained, _ := agentmemory.RetainedCapabilities(history, scope)
+			return catalog.PruneRestoredTools(retained, definitions)
+		}
+	}
+	round.RestoreFormats(knownFormats)
 	round.AddTools(&catalog)
 	h.BindSend(&catalog, round)
 
@@ -210,7 +220,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return model, result, err
 	}
 
-	runError := runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
+	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
 		if delta.Flush {
 			return flush()
 		}
@@ -222,6 +232,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 
 	round.RecordTools()
+	round.RecordCapabilities(scope, catalog.RequestedTools())
 	// 模型记录与是否写历史无关：只调用工具或没有正文的任务同样更新最近使用的模型；与 reset 共用会话锁。
 	if usedModel != "" {
 		lock.Lock()
