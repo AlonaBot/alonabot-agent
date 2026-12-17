@@ -31,7 +31,7 @@ English · [简体中文](README.zh-CN.md)
 
 The WebUI Models page manages the providers and models used by Agent, with model testing and daily token usage.
 
-![WebUI Models page showing a provider, its chat model, the test button, and token usage](docs/images/en-US/models.png)
+![WebUI Models page showing a provider, its chat model, the test button, and token usage](docs/assets/images/en-US/models.png)
 
 ## Installation
 
@@ -91,15 +91,15 @@ Administrators can use `/provider`, `/persona`, and `/profile` to select a chat 
 
 The `agent/shell` tool lets administrators run commands on the Core host in Agent's data directory and receive complete stdout, stderr, and the exit code. Its policy can be set to `allow`, `confirm`, or `deny` in WebUI tool settings.
 
-See the [usage guide](docs/guide/en/usage.md) for quoted messages, media, tool permissions, MCP, and skills.
+See the [usage guide](docs/README.md) for quoted messages, media, tool permissions, MCP, and skills.
 
 ## Development
 
-From the repository root, run `go run ./cmd/alonabot-agent` and type `/new` in the terminal. To chat with a model, [configure a Provider and run `/ask`](docs/agent/en/development.md#run-in-a-terminal).
+From the repository root, run `go run ./cmd/alonabot-agent` and type `/new` in the terminal. To chat with a model, [configure a Provider and run `/ask`](docs/guide/quickstart.md).
 
-- [Development and checks](docs/agent/en/development.md)
+- [Development and checks](CONTRIBUTING.md#development)
 - [Contribution guide](CONTRIBUTING.md)
-- [Packaging and releases](docs/agent/en/releasing.md)
+- [Packaging and releases](CONTRIBUTING.md#packaging-and-releases)
 - [AlonaBot documentation](https://alonabot.github.io/)
 - [AlonaBot Core repository](https://github.com/AlonaBot/AlonaBot)
 

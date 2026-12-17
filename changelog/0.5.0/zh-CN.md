@@ -7,7 +7,7 @@
 - 为插件提供 `@agent/llm.embed` 向量化和 `@agent/llm.generate.stream` 流式生成服务，与 `llm.generate` 共用 `llm_service_allowed_plugins` 准入，三者都允许在钩子调用链中重入。新增全局 `embedding_model`；`memory_enabled` 可按 Profile 关闭内置记忆，关闭时保留已有数据。 ([#38](https://github.com/AlonaBot/alonabot-agent/pull/38))
 - MCP 服务器改存数据目录下的 `mcp.json`（兼容 `mcpServers` 结构），管理页可新增、编辑、启停、删除和编辑原始 JSON；首次启动时从旧配置和数据库迁移，旧数据保留。`mcp.json` 以明文保存密钥，请勿提交或分享。 ([#40](https://github.com/AlonaBot/alonabot-agent/pull/40))
 - 管理页可创建、编辑和删除外部技能，管理人格（重命名或删除时同步改写各配置文件中的引用）和定时任务。 ([#40](https://github.com/AlonaBot/alonabot-agent/pull/40))
-- 可以脱离 Core 直接运行：`go run ./cmd/alonabot-agent` 后在终端直接对话；Go 程序也可以用 `embedded.New().Plugin(agent.New())` 嵌入。见[在终端运行](../../docs/development.zh-CN.md#在终端运行)。 ([#50](https://github.com/AlonaBot/alonabot-agent/pull/50))
+- 可以脱离 Core 直接运行：`go run ./cmd/alonabot-agent` 后在终端直接对话；Go 程序也可以用 `embedded.New().Plugin(agent.New())` 嵌入。见[在终端运行](../../docs/guide/quickstart.zh-CN.md)。 ([#50](https://github.com/AlonaBot/alonabot-agent/pull/50))
 - 用 Core 0.6.0 构建后，Agent 的日志自动归到对应的调用，可在管理端按调用查看。 ([#51](https://github.com/AlonaBot/alonabot-agent/pull/51), [Core #431](https://github.com/AlonaBot/AlonaBot/pull/431))
 
 ### 变更

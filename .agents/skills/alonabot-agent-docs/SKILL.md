@@ -1,0 +1,10 @@
+---
+name: alonabot-agent-docs
+description: 维护双语文档和项目技能时使用。
+---
+
+# 维护双语文档和项目技能
+
+1. 先读[仓库约定](../../../AGENTS.md)、[Agent 维护入口](../../../docs/agent/README.md)、[Agent 术语表](../../../docs/agent/concepts/glossary.md)。
+2. 按使用、契约和扩展任务选择公开页面，同步英文及中文。维护者知识归入中文维护目录，字段与默认值对照 Schema。
+3. 检查双语对应、相对链接、锚点、图片及技能入口。
