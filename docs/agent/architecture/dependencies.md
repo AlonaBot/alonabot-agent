@@ -1,5 +1,7 @@
 # 依赖方向
 
+[架构](README.md) · [维护入口](../README.md)
+
 下表列出本仓 Go 静态 import 的允许方向。标准库、Core SDK/contracts 及已声明第三方依赖按领域职责使用。根集成测试从公开 Agent 入口驱动 Core 与协议协作方。
 
 | 来源 | 允许依赖的本仓包 |

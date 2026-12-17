@@ -20,8 +20,8 @@
 - [AI hooks and prompt sections](reference/en/hooks.md)
 - [Skill format](reference/en/skills.md)
 
-## Extensions
+## [Extensions](extending/en/README.md)
 
-- [Write a skill](extending/skills.md)
-- [Register a hook](extending/hooks.md)
-- [Call a model](extending/model-services.md)
+- [Write a skill](extending/en/skills.md)
+- [Register a hook](extending/en/hooks.md)
+- [Call a model](extending/en/model-services.md)

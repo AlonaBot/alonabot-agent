@@ -1,5 +1,7 @@
 # 模块与状态所有者
 
+[架构](README.md) · [维护入口](../README.md)
+
 公开入口 `agent.New()` 读取内嵌清单、Schema、翻译和资源，再调用 `handler.Register(p)`。装配层建立领域对象，运行层组合它们执行对话。
 
 | 包 | 职责与状态 |

@@ -12,17 +12,10 @@
 
 组件与 Core 共享的操作键、SDK 接口及协议值由 Core 定义。跨仓变更先与 Router 协调共享契约；持久化表名、迁移编号及历史 JSON 字段保持兼容。
 
+## 维护目录
 
-## 按任务查阅
-
-- [状态归属](architecture/state-ownership.md)
-- [组件生命周期](architecture/lifecycle.md)
-- [对话轮次](concepts/conversation.md)
-- [上下文与历史重放](concepts/context.md)
-- [工具发现与执行](concepts/tools.md)
-- [开发 Provider](development/providers.md)
-- [开发工具](development/tools.md)
-- [开发管理页面](development/pages.md)
-- [终端与 CLI](development/cli.md)
-- [验证改动](development/verification.md)
+- [架构](architecture/README.md) — 模块与状态所有者、依赖方向、状态归属、组件生命周期
+- [领域概念](concepts/README.md) — Agent 术语表、对话轮次、上下文与历史重放、工具发现与执行
+- [开发指南](development/README.md) — 环境准备、CLI 与终端开发、开发 Provider、开发工具、开发管理页面、验证改动
+- [编码规范](standards/README.md)
 - [打包与发布](releasing.md)

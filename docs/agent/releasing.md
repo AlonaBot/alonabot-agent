@@ -1,5 +1,7 @@
 # 打包与发布
 
+[维护入口](README.md)
+
 先按[开发指南](development/environment.md)准备锁定 SDK 的 CLI。支持 linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64 五目标。
 
 ```fish

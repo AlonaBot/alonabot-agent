@@ -1,5 +1,7 @@
 # Agent 编码规范
 
+[维护入口](../README.md)
+
 先定位[模块所有者](../architecture/modules.md)，确认[依赖方向](../architecture/dependencies.md)，再修改实现与调用方。新概念使用[术语表](../concepts/glossary.md)中的名字。
 
 1. Go 风格、命名、组织与注释以 [Core 编码规范](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/standards/README.md)为准。新依赖先说明必要性并取得维护者同意。

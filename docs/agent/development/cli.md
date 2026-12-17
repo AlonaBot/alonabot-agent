@@ -1,5 +1,7 @@
 # CLI 与终端开发
 
+[开发指南](README.md) · [维护入口](../README.md)
+
 ## 在终端运行
 
 ```fish

@@ -1,5 +1,7 @@
 # Agent 术语表
 
+[领域概念](README.md) · [维护入口](../README.md)
+
 | 名称 | 含义与代码所有者 |
 | --- | --- |
 | Built-in Tool（内置工具） | Shell、Memory、SendMessage、GetMessageFormat、Skill、ScheduleTask、ListTasks、CancelTask。可用时采用 `VisibilityAlways`。 |

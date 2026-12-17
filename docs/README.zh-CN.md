@@ -20,8 +20,8 @@
 - [AI 钩子与提示词段落](reference/zh-CN/hooks.md)
 - [技能格式](reference/zh-CN/skills.md)
 
-## 扩展
+## [扩展](extending/zh-CN/README.md)
 
-- [编写技能](extending/skills.zh-CN.md)
-- [注册钩子](extending/hooks.zh-CN.md)
-- [插件调用模型](extending/model-services.zh-CN.md)
+- [编写技能](extending/zh-CN/skills.md)
+- [注册钩子](extending/zh-CN/hooks.md)
+- [插件调用模型](extending/zh-CN/model-services.md)
