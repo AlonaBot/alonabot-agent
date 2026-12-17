@@ -18,7 +18,7 @@
 4. [PR metadata](.github/workflows/pr-metadata.yml) 校验标题、正文及相对 base 的全部新增提交；工作流读取受信 base，PR 内容与 head Git 对象仅作为数据校验。维护者核对确认项与实际改动。
 5. 合并前用 `go run github.com/AlonaBot/AlonaBot/scripts/commitcheck <消息文件>` 校验最终 squash 消息。`main` 要求当前 head 的必需检查通过、同步主分支并解决讨论；仅开放 squash merge，规则同样约束管理员。
 
-在仓库根执行 `git config --local core.hooksPath scripts/hooks` 启用提交消息校验；该设置对本仓库及关联 worktree 生效。Dependabot 保持每日 SDK 升级，生成的提交与 PR 同样遵循上述规范。
+在仓库根执行 `git config --local core.hooksPath .githooks` 启用提交消息校验；该设置对本仓库及关联 worktree 生效。Dependabot 保持每日 SDK 升级，生成的提交与 PR 同样遵循上述规范。
 
 ## 本仓差异
 
@@ -26,8 +26,8 @@
 
 SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build(deps): 升级 AlonaBot SDK` PR 升级。
 
-具体工具链、生成器、前端和组件命令见[开发指南](docs/development.zh-CN.md)。CI 始终检查实际提交范围空白，再按路径选择 Go、前端与组件检查。
+具体工具链、生成器、前端和组件命令见[开发指南](docs/agent/development/environment.md)。CI 始终检查实际提交范围空白，再按路径选择 Go、前端与组件检查。
 
-涉及跨组件行为时，与 Core 维护者协调组件锁文件与整合验证。[打包与发布](docs/releasing.zh-CN.md)说明维护者流程。
+涉及跨组件行为时，与 Core 维护者协调组件锁文件与整合验证。[打包与发布](docs/agent/releasing.md)说明维护者流程。
 
 贡献采用 [MIT License](LICENSE)。

@@ -26,19 +26,23 @@
 
 | 任务 | 阅读入口 | 完成前检查 |
 | --- | --- | --- |
+| 开发或修改 Agent 组件 | [alonabot-agent-develop](.agents/skills/alonabot-agent-develop/SKILL.md) | 核对状态所有者、依赖边及受影响入口的运行结果 |
+| 选择验证范围或复现故障 | [alonabot-agent-test](.agents/skills/alonabot-agent-test/SKILL.md) | 列出已运行命令、平台和未覆盖的外部行为 |
+| 审查 Agent 分支或 PR | [alonabot-agent-review](.agents/skills/alonabot-agent-review/SKILL.md) | 按严重性给出文件位置、触发条件、影响和修复建议 |
+| 维护双语文档和项目技能 | [alonabot-agent-docs](.agents/skills/alonabot-agent-docs/SKILL.md) | 检查双语对应、相对链接、锚点、图片及技能入口 |
+| 准备提交、PR 或发行检查 | [alonabot-agent-pr](.agents/skills/alonabot-agent-pr/SKILL.md) | 记录检查结果和未运行项，按明确授权执行远程操作 |
 | 了解项目与状态所有者 | [维护导读](docs/agent/README.md)、[模块地图](docs/agent/architecture/modules.md) | 改动归属明确，锁与连接有唯一所有者 |
 | 新增或调整跨包调用 | [依赖方向](docs/agent/architecture/dependencies.md) | 依赖表与实际 import 一致，无循环依赖 |
 | 工具、提示词与历史 | [术语表](docs/agent/concepts/glossary.md) | 常驻可见性、操作键及序列化兼容 |
 | 编码与注释 | [编码规范](docs/agent/standards/README.md)、[Core 注释规范](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/standards/comments.md) | 所有具名函数职责准确，commentcheck 零错误 |
-| 修改测试与构建 | [开发指南](docs/development.zh-CN.md) | 集成主路径及所需平台验证有实际结果 |
-| 修改公开文档 | [使用指南](docs/usage.zh-CN.md)及英文对应页 | 中英行为同步，维护知识单一来源 |
+| 修改测试与构建 | [开发指南](docs/agent/development/verification.md) | 集成主路径及所需平台验证有实际结果 |
+| 修改公开文档 | [使用指南](docs/README.zh-CN.md)及英文对应页 | 中英行为同步，维护知识单一来源 |
 
 ## 开发入口
-
 
 - 提交消息、PR 标题和 squash 消息采用 `type(scope): 中文摘要`；破坏性变更用 `!` 与独立 `BREAKING CHANGE:` 说明。按 [贡献指南](CONTRIBUTING.zh-CN.md)运行提交校验并完成 PR 模板。
 - 贡献、编码与测试提交规则：[本仓指南](CONTRIBUTING.zh-CN.md)及其引用的 Core 现行贡献指南。
 - 改实现前读受影响代码、调用方和当前 diff，保留其他维护者改动；Git 写操作在独立 worktree，提交与远端操作按明确授权执行。
-- 使用与能力：[使用指南](docs/usage.zh-CN.md)；环境、生成器和检查：[开发指南](docs/development.zh-CN.md)；打包：[发布指南](docs/releasing.zh-CN.md)。
+- 使用与能力：[使用指南](docs/README.zh-CN.md)；环境、生成器和检查：[开发指南](docs/agent/development/verification.md)；打包：[发布指南](docs/agent/releasing.md)。
 - 文档与 GitHub 变更检查链接、YAML、脚本及 `git diff --check`；代码按开发指南运行 gofmt、vet、golangci-lint、race、五平台 pure-Go 构建和 `alonabot check .`。
 - 新维护说明和代码注释用简体中文，日志与错误用英文；公开文档中英同步，依赖变更先获批准。

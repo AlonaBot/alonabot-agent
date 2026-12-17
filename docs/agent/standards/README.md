@@ -1,5 +1,7 @@
 # Agent 编码规范
 
+[维护入口](../README.md)
+
 先定位[模块所有者](../architecture/modules.md)，确认[依赖方向](../architecture/dependencies.md)，再修改实现与调用方。新概念使用[术语表](../concepts/glossary.md)中的名字。
 
 1. Go 风格、命名、组织与注释以 [Core 编码规范](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/standards/README.md)为准。新依赖先说明必要性并取得维护者同意。
@@ -12,4 +14,4 @@
 8. 保留迁移编号、表名及历史 JSON 键；内部签名或语义变化时同步全部调用方。
 9. 长期测试保留真实 Core、SDK Session、数据库、文件系统和协议协作的主路径场景；单元与回归验证放 `*_local_test.go`，一次性脚本放 `tmp/`。
 
-验证见[源码开发](../../development.zh-CN.md#验证改动)。Go 改动运行 gofmt、commentcheck、vet、golangci-lint、race、五平台 pure-Go 构建及 `alonabot check .`。失败的命令、原始原因与影响写在交付回复中。
+验证见[源码开发](../development/verification.md)。Go 改动运行 gofmt、commentcheck、vet、golangci-lint、race、五平台 pure-Go 构建及 `alonabot check .`。失败的命令、原始原因与影响写在交付回复中。

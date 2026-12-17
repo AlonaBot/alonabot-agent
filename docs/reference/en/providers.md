@@ -1,0 +1,21 @@
+# Providers and fallback
+
+[简体中文](../zh-CN/providers.md) · [Index](README.md)
+
+After installation, add a provider in the WebUI model settings with a name, protocol, base URL, and API key. Add a chat model referencing that provider and select it as `chat_model`. Provider protocols are `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`. [plugin_config_schema.json](../../../plugin_config_schema.json) defines the configuration.
+
+Add keys to each provider's `api_keys` in priority order, for example `[{"key":"primary"},{"key":"backup"}]`. All providers except Ollama require at least one nonempty key. The default `key_order` is `ordered`, starting with the first available key. With `round_robin`, requests to the same provider rotate their starting key. Retryable failures advance to the next key. Each chat model shares its provider's `max_attempts` across all keys (default 3, minimum 1, including the first call). With two available keys and three attempts, ordered mode tries 1, 2, 1.
+
+Global `cooldown_enabled` defaults to true. Each provider's `cooldown` can `inherit` this setting (default) or override it with `enabled` or `disabled`. When enabled, an HTTP 429 with a recovery time suspends that provider, key and model combination until then. Without a recovery time, key switching only affects the current request. Rotation and cooldown state reset on restart.
+
+When all keys are cooling down or retryable failures exhaust the budget, Agent tries `fallback_chat_models` in order, using each model's own budget and context window. It skips models whose `input_modalities` do not cover the request's media. Delivery of text or a tool call stops automatic replay. For `llm.Generate`, `agent.Run` and their streaming variants, leaving `Model` empty enables fallback. An explicit `Model` requires `Fallback: true` to enable it.
+
+Discovering models for a configured provider syncs its capabilities. Use `POST /models/capabilities/sync` to sync all models and `GET /models/capabilities` to inspect effective values and sources. Manual settings take precedence over provider declarations, then models.dev. For ambiguous matches, use `GET /models/catalog/search?q=model` to find a full ID, set `catalog_entry`, and sync again.
+
+- `context_window` and `max_output_tokens` default to `0` for automatic resolution. An unknown window uses the history entry count. An unknown output limit uses 2048 tokens. Set `max_output_tokens: 2048` to pin that limit. Migration removes `max_tokens`, copying its value only when it differs from 2048 and the new key is absent.
+- `tool_call` and `structured_output` are for display only. The default `auto` uses synced values. Choose `supported` or `unsupported` to override them.
+- `reasoning_levels` and `reasoning_default` declare the discrete thinking levels and the default one; the default requires levels and must be one of them. `GET /models/capabilities` reports the effective `reasoning` value and its source: manual values win over provider declarations, and models.dev declares no thinking levels. Levels pass through unchanged to OpenAI `reasoning_effort` and Anthropic `output_config.effort`. Gemini writes them to `thinkingLevel`, so it accepts `minimal`, `low`, `medium`, `high`, or `xhigh` only; Gemini 2.5 models use `thinkingBudget` instead and do not support thinking levels yet. Levels declared for protocols that cannot pass one (`ollama-chat`) are ignored, and `/think` reports the reason.
+
+`models[].input_modalities` defaults to `[]` for automatic resolution. Use `["text"]` alone for text only, or combine `image`, `file`, `video`, and `audio` with implicit text support. Legacy `image_input: true` becomes `["image"]`. Providers currently accept user images directly. Conversations retain text placeholders for files, video and audio.
+
+Set `image_max_edge` in pixels to resize only oversized request copies. The default of 0 disables resizing. History retains originals. Fallback and caption models use their own settings. `image_format` accepts `jpeg`, `png`, or the default `keep`. With `keep`, JPEG and PNG retain their format; WebP and the first frame of a GIF become PNG with transparency or JPEG otherwise. `image_quality` applies only to JPEG (1–100, default 85).

@@ -1,0 +1,44 @@
+# 模型服务与记忆
+
+[English](../en/model-services.md) · [目录](README.md)
+
+插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。这些服务支持可重入调用；Agent 任务复用调用方可访问的工具目录，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
+
+`agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。`hook_allowed_plugins` 控制准入：不在名单内的插件收到 `PermissionDenied`，清空名单后所有插件都无法读取，没有调用方的 Core 直接调用同样被拒。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
+
+`RecentMessages` 与 `Summary` 是下一轮发给模型的内容的文本视图：图片替换为占位文字，媒体凭据不向插件暴露；聊天模型未配置 `context_window` 时该轮不发送摘要，`Summary` 也为空。`ArchiveAvailable` 表示该会话的 Core 消息归档是否开启，归档消息沿用公开群聊前文的时间窗口与去重规则，归档关闭时不返回记录。指定其他会话的 `Session` 只在它是群聊时被接受，并且只读取该会话的归档窗口；私聊或其他非群聊 SID 返回 `Unsupported`。历史与摘要只从调用方自身会话读取；开启 `member_sessions` 时成员身份取自可信调用上下文。
+
+## 插件轮次与结果领取
+
+`agent.RunTurn` 返回带 ID 的 `Turn`，Agent 自动投递回复。`Input` 放真实事件内容，`Instruction` 只在本轮生效且不记为成员发言，`Metadata` 只交给 BeforeRun 钩子。`Session` 默认取调用方会话。显式目标须与调用方在同一适配器实例，Agent 才能解析历史键。定时任务须指定目标；调用上下文缺少可信实例或平台时，即使指定了 `Session`，提交也会返回 `FailedPrecondition`。
+
+`RunTurn` 和 `FollowUp` 在提交时读取并保存已授权的图片。文件、视频和语音暂不支持，转发和引用快照中的这些片段也会使提交返回 `FailedPrecondition`，错误中包含片段路径和类型。`BeforeRequest` 替换消息后，Agent 按实际模型能力恢复图片或转述。调用链重入 Agent 时跳过钩子。
+
+`RunTurn` 和 `FollowUp` 分别在 Core 服务延续中排队和执行。每次延续沿用本次调用的插件链、Scopes、发送限制、Profile、Actor、默认目标和会话类型，`Event()` 为空。工具授权和交互确认以父调用为准；缺少 Actor 或默认目标时，Core 拒绝需要相应身份或交互确认的操作。每次提交（含 `FollowUp`）都按本次调用身份判断：仅在当前会话或能确认属于发起人本人的私聊中读取其档案，其他私聊、频道和群聊只读取目标公共前文。成员专属历史键发生变化时，`FollowUp` 返回 `FailedPrecondition`。显式目标不改变确认会话。当前 Core 对跨会话投递检查目标会话准入及 Agent 的实例许可，工具目录和调用也按 Agent 的插件身份检查访问权，并未额外核对提交插件的相同许可。
+
+同一会话的对话、任务和插件轮次串行执行。`FollowUp` 先等原轮次结束，再申请会话执行槽。两段等待都计入本次延续的 `CONTINUATION_TIMEOUT`（默认 15 分钟），超时或延续被取消时轮次进入 `interrupted`，`Failure` 记录原因。达到 Core 的 `CONTINUATION_MAX`（默认 128）时，提交返回 `ResourceExhausted`，不生成可查询的轮次。
+
+`/new` 重置会话后，旧轮次在出队、请求模型、执行每个工具、投递和写入历史前核对提交时的会话代次。代次失效的轮次以 `failed` 结束，`Failure` 记录 `FailedPrecondition`，已生效的操作仍保留。对保留中的旧句柄调用 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。
+
+轮次服务使用 `@agent/agent.turn.` 前缀：
+
+- `Status` 查询 `queued`、`running` 或终态 `completed`、`silent`、`failed`、`cancelled`、`interrupted`。`Events` 只订阅实时增量、工具、`output_ready`、`sent` 和 `ended`，不回放事件。正文和富消息的每次投递尝试都产生 `sent`，`ended` 沿用同一轮的事件序号递增。
+- `Steer` 只接受文本类片段，返回 `accepted` 或 `rejected`。下一次模型请求前，Agent 按接收顺序把转向追加到本轮消息中。压缩时保留转向和最新一组工具调用及其结果。投递期间收到的转向也沿用已加载的工具和整轮 20 次工具调用上限。
+- `Cancel` 在每次投递前检查取消状态。已发出的平台请求无法中途撤回；取消在当前请求返回后生效，已确认的部分投递结果和已生效的操作仍保留。主动取消优先于中断。暂不支持手动交付或 `pending_delivery` 相位。
+- `Result` 等待并领取终态结果，包含候选输出、实际模型、用量、步骤和分段投递回执。**如需继续同一会话，先调用 `FollowUp` 取得新 ID，再领取原轮次结果。**
+
+`Deliveries` 按顺序保留尝试投递的内容、已确认的消息句柄和失败原因。聊天历史只记平台确认接受的内容，即使平台未返回消息 ID。部分成功时按物理回执筛选；同一片段拆分后只有部分操作成功，无法确定送达的子串时，历史略去该片段。执行遇到 panic 时，轮次以 `failed` 结束，保留已有结果并在 `Failure` 中记录 `Internal` 和原始原因。
+
+只有原调用插件能访问保留中的轮次，其他插件收到 `PermissionDenied`。插件重载后可用 `agent.GetTurn(ctx, id)` 重新关联。原插件首次成功领取终态结果，或轮次结束后经过 `turn_result_retention_seconds`（正整数，默认 3600 秒，即 1 小时），以先到者为准，Agent 立即删除该轮次。Core 接受延续后未能送达回调（例如延续名额或期限耗尽）时，轮次在提交后经过同一时长仍未开始，就以 `interrupted` 结束，失败原因写明延续未开始。查询状态、订阅事件或取消等待均不消耗结果。删除后，`GetTurn` 及旧句柄上的查询、订阅和控制调用（包括 `Result` 和 `FollowUp`）均返回 `NotFound`。Agent 服务中断时可能返回 `Unavailable`。
+
+BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史，终态为 `silent`；异常空响应按 `failed` 处理。`Run` 不携带对话历史，跳过语义只适用于对话轮次；`Skip` 生效后同一 Patch 的其余字段不再校验。
+
+## 媒体、生成、向量与记忆
+
+在 `llm.Message.Media` 中按顺序传入 token 和 MIME。使用入站令牌或先用 `media.Upload` 上传，SDK 负责授权。图片排在同条消息的文本前。需要转述时，每张图片额外调用一次 `image_caption_model`；缺少转述模型或传入文件、视频、音频时返回 `FailedPrecondition`，错误包含模型和模态。
+
+生成请求的 `Model` 留空使用 `chat_model`。流式回调收到同一 `RequestID` 和从 0 递增的 `Sequence`；成功结果的 `Text` 为已交付增量的拼接。回调返回错误时取消请求，并返回已交付文本与错误。
+
+在全局配置中选择类型为 `embedding` 的 `embedding_model`，然后用 `llm.Embed(ctx, llm.EmbedRequest{Inputs: []string{"第一条", "第二条"}})` 批量生成向量。响应的 `Vectors` 与输入同序，`Model` 为实际模型配置名，`InputTokens` 在 Provider 提供用量时返回。请求可显式指定 `Model`；留空且未配置时返回 `FailedPrecondition`。`embedding_model` 仅支持全局配置，换模型后由调用插件重建向量索引。
+
+`memory_enabled` 默认为 true，可按 Profile 覆盖。设为 false 时，本轮工具目录隐藏 memory，直接调用其服务返回 `FailedPrecondition`（`built-in memory is disabled`）；对话和 `/compact` 跳过用户档案及已有记忆快照，也停止新快照写入。已有数据保留，重新开启后继续使用。

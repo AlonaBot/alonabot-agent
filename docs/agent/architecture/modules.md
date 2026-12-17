@@ -1,5 +1,7 @@
 # 模块与状态所有者
 
+[架构](README.md) · [维护入口](../README.md)
+
 公开入口 `agent.New()` 读取内嵌清单、Schema、翻译和资源，再调用 `handler.Register(p)`。装配层建立领域对象，运行层组合它们执行对话。
 
 | 包 | 职责与状态 |
@@ -11,7 +13,7 @@
 | `messaging` | 入站引用与转发展开、目标声明、SendMessage/GetMessageFormat、分段正文流、完整投递回执及公开群聊前文窗口与归档投影。 |
 | `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属、最近使用的模型、思考等级选择和 reset 代次，媒体读取与历史重放共用图片校验。 |
 | `compression` | `Coordinator` 拥有并发 EMA 状态；`Context` 拥有单轮窗口视图、裁剪、摘要及检查点发布。 |
-| `skills` | `Directory` 拥有编辑锁与目录快照；技能文件、压缩包管理及 Skill 工具共用内容校验。 |
+| `skills` | `Directory` 拥有编辑锁与目录快照；技能由 `catalog.go` 合并目录、`document.go` 校验正文；`files.go` 和 `archive.go` 负责落盘，`directory.go` 发布快照，页面和工具分别位于 `page.go` 与 `tool.go`。 |
 | `mcp` | `Connections` 拥有文件管理锁与连接快照锁；`Peer` 的门禁保护连接、发现、重连和关闭。 |
 | `tasks` | 调度工具、载荷、旧目标解码及管理接口；工具与页面共用触发规则校验，后台轮次由 runtime 执行。 |
 | `personas` | 人格存储、基础人格快照锁及 Core Profile 引用维护。 |
