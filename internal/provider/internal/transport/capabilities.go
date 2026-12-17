@@ -10,6 +10,8 @@ type Capabilities struct {
 	ContextWindow    int      `json:"context_window"`
 	MaxTokens        int      `json:"max_tokens"`
 	InputModalities  []string `json:"input_modalities"`
+	ReasoningLevels  []string `json:"reasoning_levels"`  // 可选思考等级，nil 表示该来源未声明。
+	ReasoningDefault string   `json:"reasoning_default"` // 默认思考等级，空值表示未声明。
 	ToolCall         *bool    `json:"tool_call"`
 	StructuredOutput *bool    `json:"structured_output"`
 }

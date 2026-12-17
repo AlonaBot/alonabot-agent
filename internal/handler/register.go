@@ -64,6 +64,14 @@ func Register(p *sdk.Plugin) {
 		{ID: 5, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
 		}},
+		// 6 在已有 chat_settings 表上补加最近使用的模型列，旧行取空字符串。
+		{ID: 6, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
+		}},
+		// 7 为已完成迁移 6 的会话补加按模型保存的思考等级。
+		{ID: 7, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
+		}},
 	})
 	p.OnStart(func(ctx context.Context) error {
 		parsed, err := config.ReadConfiguration(p.Config())
@@ -103,6 +111,7 @@ func Register(p *sdk.Plugin) {
 	memory.RegisterMemory(p)
 	p.RPC(agent.RunService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Run)
 	p.RPCStream(agent.RunStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.RunStream)
+	p.RPC(agent.ContextService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Context)
 	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Generate)
 	p.RPCStream(llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.GenerateStream)
 	p.RPC(llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Embed)

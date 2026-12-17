@@ -304,12 +304,14 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		messages = append(messages, viewTurn...)
 		return append(messages, request.Messages...)
-	}, prepare, compression)
+	}, prepare, compression, settings.ReasoningLevels)
 
+	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
+			usedModel = model
 		}
 		if err == nil && attemptUsedCaption {
 			usedCaption = true
@@ -342,6 +344,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	if len(round.History) > 0 {
 		lock.Lock()
 		h.HistoryWritten, err = a.Memory.AppendImages(c, db, session, settings.ResetGeneration, user, round.History, imagesToSave)
+		lock.Unlock()
+		if err != nil {
+			return errors.Join(providerError, err)
+		}
+	}
+
+	// 模型记录与是否写历史无关：只调用工具或没有正文的轮次同样更新最近使用的模型。
+	if usedModel != "" {
+		lock.Lock()
+		err = a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel)
 		lock.Unlock()
 		if err != nil {
 			return errors.Join(providerError, err)

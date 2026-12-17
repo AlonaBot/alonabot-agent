@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"slices"
 )
 
 // Protocol 标识 Provider 的 HTTP API 协议。
@@ -22,6 +23,28 @@ const (
 	// OllamaChat 选择 Ollama Chat 协议。
 	OllamaChat Protocol = "ollama-chat"
 )
+
+// AppliesReasoningLevel 判断协议能否把思考等级写入请求参数，无法映射的协议忽略该等级。
+func AppliesReasoningLevel(protocol Protocol) bool {
+	switch protocol {
+	case OpenAI, OpenAICompatible, OpenAIResponses, AnthropicMessages, GeminiGenerateContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// geminiThinkingLevels 是 Gemini 3 系列 thinkingLevel 接受的等级名称，对应官方 REST 枚举的小写形式；
+// Gemini 2.5 系列使用 thinkingBudget（token 数），不按等级声明。
+var geminiThinkingLevels = []string{"minimal", "low", "medium", "high", "xhigh"}
+
+// ReasoningLevelAllowed 判断协议是否接受该等级名称；没有声明取值约束的协议接受任意非空名称。
+func ReasoningLevelAllowed(protocol Protocol, level string) bool {
+	if protocol == GeminiGenerateContent {
+		return slices.Contains(geminiThinkingLevels, level)
+	}
+	return level != ""
+}
 
 // Image 保留输入图片的原始内容及其归属信息。
 type Image struct {
@@ -45,12 +68,13 @@ type Tool struct {
 	InputSchema json.RawMessage // JSON Schema，必须是 JSON 对象
 }
 
-// Request 携带一次流式模型请求的消息、工具声明和明确输出上限。
+// Request 携带一次流式模型请求的消息、工具声明、输出上限与推理强度。
 type Request struct {
-	Model     string // 本次请求使用的远端模型 ID。
-	Messages  []Message
-	Tools     []Tool
-	MaxTokens int // 必须大于 0；由调用方显式给出，不猜缺省值
+	Model          string // 本次请求使用的远端模型 ID。
+	Messages       []Message
+	Tools          []Tool
+	MaxTokens      int    // 必须大于 0；由调用方显式给出，不猜缺省值
+	ReasoningLevel string // 推理强度，空值表示沿用供应商默认；只影响推理强度，不返回思考过程
 }
 
 // ToolCall 保存一次模型工具调用的编号、名称、完整参数和当前协议重放载荷。
