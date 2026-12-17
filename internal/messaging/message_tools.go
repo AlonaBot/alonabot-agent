@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
@@ -29,22 +30,24 @@ const (
 	messageFormatPageSize = 20 // 格式发现按用途分页，每页最多 20 个声明。
 )
 
-// messageCall 供交互与任务共用取消、翻译和显式发送；SendTo 保留原调用的父链。
-type messageCall interface {
+// BackgroundCall 提供本轮调用上下文、翻译、配置与显式目标发送。
+type BackgroundCall interface {
 	context.Context
+	Config() config.Config
 	T(string, ...any) string
 	SendTo(string, message.Content, ...sendapi.Options) (*message.SendResult, error)
 }
 
 // Round 固定目标格式与本轮附件，按投递顺序保存正文、富消息及工具活动记录。
 type Round struct {
-	ToolCalls []agentmemory.ToolCallRecord
+	ToolCalls  []agentmemory.ToolCallRecord
+	OnDelivery func(string, []Receipt) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
 
-	context                messageCall
-	conversation           *sdk.ContinuationContext // 定时轮次为 nil。
+	context                BackgroundCall
+	conversation           *sdk.ContinuationContext // 仅定时任务为 nil，服务延续没有入站事件。
 	target                 Target
 	accountID              string                         // 当前交互事件所属实例的机器人平台账号；定时轮次没有入站事件。
-	scheduled              bool                           // 构造时由 conversation 是否为 nil 确定。
+	scheduled              bool                           // 无入站事件时按显式目标投递，禁用交互附件与本地路径。
 	description            *message.OutboundDescription   // 本轮开始时查询的目标声明。
 	attachments            map[string]message.MediaSource // 借用当前输入的路径映射；定时轮次为 nil。
 	retainedFormats        map[agentmemory.FormatReference]bool
@@ -54,13 +57,15 @@ type Round struct {
 }
 
 // NewMessageRound 查询当前目标的格式声明，固定本轮发送权限与可用输入附件。
-func NewMessageRound(c messageCall, target Target, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*Round, error) {
-	r := &Round{context: c, conversation: conversation, target: target, scheduled: conversation == nil, attachments: attachments}
+func NewMessageRound(c BackgroundCall, target Target, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*Round, error) {
+	r := &Round{context: c, conversation: conversation, target: target, scheduled: conversation == nil || conversation.Event() == nil, attachments: attachments}
 	var err error
-	if r.scheduled {
+	if conversation == nil {
 		r.description, err = sendapi.GetMessageFormats(c, target.SID)
 	} else {
-		r.accountID = conversation.Event().AccountID
+		if !r.scheduled {
+			r.accountID = conversation.Event().AccountID
+		}
 		r.description, err = conversation.GetMessageFormats(target.SID)
 	}
 	return r, err

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -42,6 +41,9 @@ type Run struct {
 	routes            []rpc.Descriptor                            // routes 保存开始时准入并排序的服务快照，整轮保持不变。
 	injections        []hook.Injection                            // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
 	Inputs            []hook.TurnInput                            // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
+	Metadata          map[string]string                           // metadata 保存插件提交轮次时的注释，只交给钩子，不进入提示词。
+	Skip              bool                                        // skip 记录 BeforeRun 要求静默结束本轮；此时不调用模型也不写历史。
+	SkipSupported     bool                                        // skipSupported 表示该入口支持轮次跳过语义，独立任务保持关闭。
 	deliveries        []hook.Delivery                             // deliveries 按实际投递顺序保存正文、消息句柄与失败。
 	Result            agentapi.RunResult                          // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
 	RunRequestPatched bool                                        // runRequestPatched 记录本轮是否已应用 RunPatch.Request，即使消息文本保持相同。
@@ -96,10 +98,18 @@ func schemaID[T any]() string { t := reflect.TypeFor[T](); return t.PkgPath() + 
 
 // hookCall 依次调度匹配阶段的钩子，保留必需钩子失败及可跳过调用的日志。
 func hookCall[In, Out any](ctx context.Context, h *Run, stage string, in func() In, apply func(rpc.Descriptor, Out) error, observer bool) error {
+	return hookCallUntil(ctx, h, stage, in, apply, observer, nil)
+}
+
+// hookCallUntil 在 stop 返回真时跳过剩余钩子，用于 BeforeRun 提出 Skip 后不再调度后续 Patch。
+func hookCallUntil[In, Out any](ctx context.Context, h *Run, stage string, in func() In, apply func(rpc.Descriptor, Out) error, observer bool, stop func() bool) error {
 	for _, r := range h.routes {
-		// 1. 用输入输出 Schema 匹配阶段，后序路由读取前序 Patch 的结果。
+		// 1. 用输入输出 Schema 匹配阶段，后序路由读取前序 Patch 的结果；已满足停止条件时不再调用。
 		if r.InputSchemaID != schemaID[In]() || r.OutputSchemaID != schemaID[Out]() {
 			continue
+		}
+		if stop != nil && stop() {
+			return nil
 		}
 		out, err := rpc.JSON[In, Out](r.Target).Call(ctx, in())
 		if err == nil {
@@ -215,18 +225,18 @@ func AgentInjections(values config.Config, skills string, memory *string, profil
 	return result, nil
 }
 
-// BeforeRun 按顺序应用轮次钩子的请求替换与注入变更。
+// BeforeRun 按顺序应用轮次钩子的请求替换与注入变更；任一钩子提出 Skip 后不再调用后续钩子。
 func (h *Run) BeforeRun(ctx context.Context, request *agentapi.RunRequest) error {
-	return hookCall[hook.RunInput, hook.RunPatch](ctx, h, "BeforeRun", func() hook.RunInput {
+	return hookCallUntil[hook.RunInput, hook.RunPatch](ctx, h, "BeforeRun", func() hook.RunInput {
 		view := *request
 		view.Input.Messages = slices.Clone(view.Input.Messages)
 		for i := range view.Input.Messages {
 			view.Input.Messages[i].Media = nil
 		}
-		return hook.RunInput{Meta: h.Meta, Request: view, Inputs: h.Inputs, Injections: h.effective(nil)}
+		return hook.RunInput{Meta: h.Meta, Request: view, Inputs: h.Inputs, Injections: h.effective(nil), Metadata: h.Metadata}
 	}, func(r rpc.Descriptor, p hook.RunPatch) error {
 		return h.applyRunPatch(r, p, request)
-	}, false)
+	}, false, func() bool { return h.Skip })
 }
 
 // validateModel 在插件 Patch 边界校验所选模型存在且支持聊天。
@@ -326,8 +336,8 @@ func providerMessages(messages []hook.Message) []provider.Message {
 	return result
 }
 
-// hookFailure 将错误链转换为钩子观察用失败，保留取消、超时及已有错误码。
-func hookFailure(err error) *agentapi.Failure {
+// FailureOf 将错误链转换为钩子与轮次结果共用的失败快照，保留取消、超时及已有错误码。
+func FailureOf(err error) *agentapi.Failure {
 	if err == nil {
 		return nil
 	}
@@ -348,7 +358,7 @@ func hookFailure(err error) *agentapi.Failure {
 // OnResponse 观察最终模型尝试并追加模型步骤，随后清理当前请求注入。
 func (h *Run) OnResponse(ctx context.Context, response llm.Response, err error) {
 	_ = hookCall[hook.ResponseOutcome, hook.Observed](context.WithoutCancel(ctx), h, "OnResponse", func() hook.ResponseOutcome {
-		return hook.ResponseOutcome{Meta: h.Meta, Response: response, Failure: hookFailure(err)}
+		return hook.ResponseOutcome{Meta: h.Meta, Response: response, Failure: FailureOf(err)}
 	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 	h.injections = slices.DeleteFunc(h.injections, func(v hook.Injection) bool { return v.Scope == hook.Request })
 	if h.Meta.RunID != "" {
@@ -384,7 +394,7 @@ func (h *Run) AfterRun(ctx context.Context, err error) {
 
 	// 2. 去除原调用取消信号，继续按快照通知观察者。
 	_ = hookCall[hook.RunOutcome, hook.Observed](context.WithoutCancel(ctx), h, "AfterRun", func() hook.RunOutcome {
-		return hook.RunOutcome{Meta: h.Meta, Result: h.Result, Inputs: h.Inputs, Deliveries: h.deliveries, HistoryWritten: h.HistoryWritten, Failure: hookFailure(err)}
+		return hook.RunOutcome{Meta: h.Meta, Result: h.Result, Inputs: h.Inputs, Deliveries: h.deliveries, Skipped: h.Skip, HistoryWritten: h.HistoryWritten, Failure: FailureOf(err)}
 	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 }
 
@@ -398,41 +408,36 @@ func ResponseFrom(model, text string, result provider.Result) llm.Response {
 	return response
 }
 
-// Delivery 按实际投递顺序保存句柄、正文及未确认投递的原因。
-func (h *Run) Delivery(text string, receipts []agentmessaging.Receipt) {
-	d := hook.Delivery{Text: text}
-	for _, r := range receipts {
-		for _, part := range r.Parts {
-			d.Messages = append(d.Messages, part.MessageReferences...)
+// Deliveries 返回本轮按实际顺序记录的投递正文、句柄与未确认原因。
+func (h *Run) Deliveries() []hook.Delivery { return h.deliveries }
+
+// RecordDelivery 保存一条逻辑投递并返回事件和结果共用的投递记录。
+func (h *Run) RecordDelivery(text string, receipts []agentmessaging.Receipt) agentapi.TurnDelivery {
+	delivery := agentapi.TurnDelivery{Text: text}
+	var failures []string
+	for _, receipt := range receipts {
+		if receipt.Error != "" {
+			failures = append(failures, receipt.Error)
+		} else if !receipt.Accepted() {
+			failures = append(failures, "delivery status: "+receipt.Status)
 		}
-		if !r.Accepted() || r.Error != "" {
-			d.Failure = &agentapi.Failure{Code: errcode.Unavailable.String(), Message: r.Error}
+		delivery.Messages = append(delivery.Messages, receipt.Confirmed...)
+		for _, part := range receipt.Parts {
+			if part.Error != "" {
+				failures = append(failures, fmt.Sprintf("part %d: %s", part.Index, part.Error))
+			}
 		}
 	}
-	h.deliveries = append(h.deliveries, d)
+	if len(failures) > 0 {
+		delivery.Failure = &agentapi.Failure{Code: errcode.Unavailable.String(), Message: strings.Join(failures, "; ")}
+	}
+	h.deliveries = append(h.deliveries, hook.Delivery(delivery))
+	return delivery
 }
 
-// BindSend 关联富消息工具的实际回执和轮次观察结果。
-func (h *Run) BindSend(catalog *agenttools.Catalog, r *agentmessaging.Round) {
-	t, ok := catalog.ByName[agentmessaging.SendMessageToolName]
-	if !ok {
-		return
-	}
-	send := t.Local
-	t.Local = func(args json.RawMessage) (string, error) {
-		before := len(r.History)
-		text, err := send(args)
-		if len(r.History) > before {
-			var receipt agentmessaging.Receipt
-			if decode := json.Unmarshal([]byte(text), &receipt); decode != nil {
-				return text, fmt.Errorf("decode send receipt: %w", decode)
-			}
-
-			h.Delivery(strings.TrimSuffix(r.History[len(r.History)-1].Content, "\n"+text), []agentmessaging.Receipt{receipt})
-		}
-		return text, err
-	}
-	catalog.ByName[agentmessaging.SendMessageToolName] = t
+// Delivery 按实际投递顺序保存句柄、正文及未确认投递的原因。
+func (h *Run) Delivery(text string, receipts []agentmessaging.Receipt) {
+	h.RecordDelivery(text, receipts)
 }
 
 // HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图；reasoning 保存会话对各模型的思考等级选择。
@@ -720,7 +725,13 @@ func skipHookFailure(optional, observer bool, code errcode.Code) bool {
 
 // applyRunPatch 校验并应用 BeforeRun 的请求替换及轮次注入变更。
 func (h *Run) applyRunPatch(r rpc.Descriptor, p hook.RunPatch, request *agentapi.RunRequest) error {
-	// 1. Patch 带完整请求时，校验模型与请求后整体替换 request，标记 runRequestPatched，并以新请求的 MaxOutputTokens 作为 Run 级输出上限。
+	// 1. Skip 仅在支持跳过的入口生效：本轮直接静默结束，同一 Patch 的请求替换与注入不再校验或应用。
+	if p.Skip && h.SkipSupported {
+		h.Skip = true
+		return nil
+	}
+
+	// 2. Patch 带完整请求时，校验模型与请求后整体替换 request，标记 runRequestPatched，并以新请求的 MaxOutputTokens 作为 Run 级输出上限。
 	if p.Request != nil {
 		if err := h.validateModel(p.Request.Input.Model); err != nil {
 			return err
@@ -744,7 +755,7 @@ func (h *Run) applyRunPatch(r rpc.Descriptor, p hook.RunPatch, request *agentapi
 		h.runMaxTokens = new(request.Input.MaxOutputTokens)
 	}
 
-	// 2. 请求注入留至第一次模型请求，Run 注入留至整轮结束。
+	// 3. 请求注入留至第一次模型请求，Run 注入留至整轮结束。
 	return h.changes(r, p.Injections)
 }
 

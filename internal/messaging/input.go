@@ -26,17 +26,22 @@ type conversationInput struct {
 // attachment 将可复用来源与钩子可见的描述分开保存。
 func (input *conversationInput) attachment(at string, source message.MediaSource, mime, filename string) {
 	input.Attachments[at] = source
+	input.Media = append(input.Media, mediaMetadata(source, mime, filename))
+}
+
+// mediaMetadata 按片段声明、来源声明、入站声明的顺序回填 MIME 并记录入站体积。
+func mediaMetadata(source message.MediaSource, mime, filename string) llm.MediaPart {
 	part := llm.MediaPart{MIME: mime, Filename: filename}
-	if source.MIME != "" {
+	if part.MIME == "" {
 		part.MIME = source.MIME
 	}
 	if incoming := source.Incoming; incoming != nil {
 		part.Size = incoming.Size
-		if incoming.MIME != "" {
+		if part.MIME == "" {
 			part.MIME = incoming.MIME
 		}
 	}
-	input.Media = append(input.Media, part)
+	return part
 }
 
 // resolveConversationChain 保持入站片段次序，按 SDK 结果展开转发和引用并补回命令引用。

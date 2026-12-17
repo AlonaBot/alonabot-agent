@@ -90,12 +90,18 @@ func SharedGroupConversation(c conversationIdentity) bool {
 
 // ConversationKey 沿用聊天存储键，仅为独立群成员会话追加可信用户身份。
 func ConversationKey(c conversationIdentity) (string, error) {
-	key, err := sessionKey(c)
+	return ConversationKeyFor(c.AdapterID(), c.Session(), c.ChatType(), c.User(), c.Config().Bool("member_sessions"))
+}
+
+// ConversationKeyFor 按已知平台与目标会话身份生成与 ConversationKey 一致的存储键，
+// 供显式会话、跨会话与后台轮次复用同一历史作用域。
+func ConversationKeyFor(platform, sid string, chatType message.ChatType, user string, memberSessions bool) (string, error) {
+	key, err := sessionKey(platform, sid)
 	if err != nil {
 		return "", err
 	}
-	if c.ChatType() == message.ChatGroup && !SharedGroupConversation(c) {
-		return key + "@" + c.User(), nil
+	if chatType == message.ChatGroup && memberSessions && user != "" {
+		return key + "@" + user, nil
 	}
 	return key, nil
 }
@@ -109,7 +115,7 @@ func memoryScope(c chatIdentity, target string) (MemoryRecord, error) {
 			return record, errcode.FailedPrecondition.New("memory requires a default target")
 		}
 		var err error
-		record.Scope, err = sessionKey(c)
+		record.Scope, err = sessionKey(c.AdapterID(), c.Session())
 		return record, err
 	case UserTarget:
 		_, user, err := message.ParseUID(c.User())
@@ -277,16 +283,27 @@ func MemoryText(ctx context.Context, db *gorm.DB, c interface {
 	return strings.Join(record.Entries, "\n"), nil
 }
 
-// ConversationMemory 在首次会话冻结笔记快照，再读取完整历史与当前用户档案。
-func (a *Store) ConversationMemory(c *sdk.ContinuationContext, db *gorm.DB, key string) ([]Entry, string, error) {
+// conversationMemoryIdentity 描述冻结笔记快照与读取档案所需的会话身份。
+type conversationMemoryIdentity interface {
+	context.Context
+	chatIdentity
+	Config() config.Config
+}
+
+// ConversationMemory 在首次会话冻结笔记快照，再读取完整历史和可选的用户档案。
+func (a *Store) ConversationMemory(c conversationMemoryIdentity, db *gorm.DB, key string, readProfile bool) ([]Entry, string, error) {
 	if !c.Config().Bool("memory_enabled") {
 		history, err := ReadConversation(c, key)
 		return history, "", err
 	}
 
-	profile, err := MemoryText(c, db, c, UserTarget)
-	if err != nil {
-		return nil, "", err
+	profile := ""
+	var err error
+	if readProfile {
+		profile, err = MemoryText(c, db, c, UserTarget)
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	entries, _, _, err := conversation.List(c, key, 0)
 	if err != nil {

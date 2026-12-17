@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	mediaapi "github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -162,7 +161,7 @@ func ReplayImages(entry Entry, images map[uint64]Image, enabled bool) provider.M
 }
 
 // AppendImages 核对会话代次后追加正文与工具历史，再事务保存图片；本地写入失败保留 Core 已发事实。
-func (a *Store) AppendImages(c *sdk.ContinuationContext, db *gorm.DB, session string, generation uint64, user Entry, assistants []Entry, images []provider.Image) (bool, error) {
+func (a *Store) AppendImages(c context.Context, db *gorm.DB, session string, generation uint64, user Entry, assistants []Entry, images []provider.Image) (bool, error) {
 	// 回复已发给用户，请求取消后历史仍须写入：去掉取消信号，保留 c 携带的插件 Session 身份供会话追加使用。
 	ctx := context.WithoutCancel(c)
 	var appended bool

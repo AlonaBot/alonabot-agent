@@ -54,13 +54,21 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
 	if h != nil {
+		h.SkipSupported = true
 		defer func() { h.AfterRun(c, turnError) }()
 	}
 	if err != nil {
 		return err
 	}
 
-	// 2. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
+	// 2. 按目标会话 SID 与插件轮次共用串行队列。
+	release, err := a.sessions.acquire(c, task.Target.SID)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// 3. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return err
@@ -99,7 +107,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
 	}
 
-	// 3. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
+	// 4. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
 	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	if err := h.BeforeRun(c, &request); err != nil {
 		return err
@@ -107,6 +115,11 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 
 	selected = a.Configuration.Model(request.Input.Model)
 	prompt = request.Input.System
+
+	// BeforeRun 要求静默结束时后台轮次同样不调用模型、不投递也不写历史。
+	if h.Skip {
+		return nil
+	}
 
 	var prefix []provider.Message
 	var suffix []provider.Message
@@ -148,7 +161,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 	round.RestoreFormats(knownFormats)
 	round.AddTools(&catalog)
-	h.BindSend(&catalog, round)
+	round.OnDelivery = h.Delivery
 
 	if request.Tools != nil {
 		if err := agenthooks.FilterRunTools(&catalog, request.Tools.Names); err != nil {
@@ -156,7 +169,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 	}
 
-	// 4. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
+	// 5. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
 	// 按目标会话的文本限额分块发送并记录回执；其他错误时不发送未发出的正文。
 	var assistant strings.Builder
 	flush := func() error {
@@ -169,7 +182,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		if declared := round.TextLimit(); declared != nil {
 			limit, unit = declared.Max, declared.Unit
 		}
-		chunks, err := splitTaskText(assistant.String(), limit, unit)
+		chunks, err := splitDeliveryText(assistant.String(), limit, unit)
 		if err != nil {
 			return err
 		}
@@ -226,7 +239,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 		assistant.WriteString(delta.Text)
 		return nil
-	}, h, &round.ToolCalls, nil)
+	}, h, &round.ToolCalls, nil, nil)
 	if runError == nil || errors.Is(runError, ErrToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
@@ -243,7 +256,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return runError
 	}
 
-	// 5. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
+	// 6. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
 	userJSON, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt, EventHeader: header})
 	if err != nil {
 		return err
@@ -270,8 +283,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	return errors.Join(runError, db.WithContext(ctx).Save(&agentmemory.Record{Key: session}).Error)
 }
 
-// splitTaskText 按目标声明的计量单位在码点边界分段，未声明限额时保留完整正文。
-func splitTaskText(text string, limit uint64, unit message.TextUnit) ([]string, error) {
+// splitDeliveryText 按目标声明的计量单位在码点边界分段，未声明限额时保留完整正文。
+func splitDeliveryText(text string, limit uint64, unit message.TextUnit) ([]string, error) {
 	if limit == 0 {
 		return []string{text}, nil
 	}
