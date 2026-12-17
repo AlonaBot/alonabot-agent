@@ -1,6 +1,6 @@
 # Model services and memory
 
-[简体中文](model-services.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/model-services.md) · [Index](README.md)
 
 Plugins can call the Agent task services `agent.Run` (`@agent/agent.run`) and `agent.RunStream` (`@agent/agent.run.stream`), plus the no-tool-loop services `llm.Generate` (`@agent/llm.generate`), `llm.GenerateStream` (`@agent/llm.generate.stream`), and `llm.Embed` (`@agent/llm.embed`) through the SDK. These services support reentrant calls. Agent tasks use the caller's accessible tool catalog; a nil `Tools` uses the full catalog and an empty names list disables tools. Independent model-service access shares `llm_service_allowed_plugins`, including `*`.
 

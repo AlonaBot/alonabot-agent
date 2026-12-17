@@ -1,6 +1,6 @@
 # 对话流程
 
-[English](workflow.md) · [目录](../README.zh-CN.md)
+[English](../en/workflow.md) · [目录](README.md)
 
 ## 对话与模型
 
@@ -32,4 +32,4 @@ Telegram 读取同一聊天、同一话题的回复快照；OneBot 11 经 Core �
 
 ## 插件模型服务与内置记忆
 
-[插件模型服务与内置记忆](../reference/model-services.zh-CN.md)
+[插件模型服务与内置记忆](../../reference/zh-CN/model-services.md)

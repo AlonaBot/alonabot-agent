@@ -1,6 +1,6 @@
 # Tools and MCP
 
-[简体中文](tools.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/tools.md) · [Index](README.md)
 
 Tool search is enabled by default. Turn off `tool_search` in **Profiles → AI → Tools** or the Agent configuration; each Profile can override it. Interactive conversations use their session Profile, while scheduled runs use the scheduler's default Profile. Available built-ins (Shell, Memory, SendMessage, GetMessageFormat, Skill and the three task tools) remain directly callable. Plugins can use `Visible()` to make a tool directly callable or `Visible(check)` to do so for matching callers. Administrators can still disable these tools through tool policies. For deferred tools, the system prompt lists only names and short descriptions. `ToolSearch` loads exact names with `select:Name1,Name2`, searches English or Chinese keywords (including `+required` terms), or browses with `*` or an empty query. Use `cursor` and `max_results` for pagination. Loaded definitions remain available until the turn ends. Turning search off provides all schemas immediately. External names use `plugin__<plugin>__<tool>` or `mcp__<server>__<tool>`; permissions retain the original Core operation keys.
 

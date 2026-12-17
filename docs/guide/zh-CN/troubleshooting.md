@@ -1,6 +1,6 @@
 # 故障排查
 
-[English](troubleshooting.md) · [目录](../README.zh-CN.md)
+[English](../en/troubleshooting.md) · [目录](README.md)
 
 /new 成功但 /ask 失败时，检查 chat_model 是否指向已配置的模型，再检查供应商密钥。群聊重置无响应时核对 member_sessions 和机器人管理员身份。/compact 失败时检查聊天与压缩模型的窗口及输出预留。
 

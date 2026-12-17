@@ -1,6 +1,6 @@
 # Troubleshooting
 
-[简体中文](troubleshooting.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/troubleshooting.md) · [Index](README.md)
 
 If /new works but /ask fails, check that chat_model names a configured model with a usable provider key. For silent group resets check member_sessions and bot administrator privileges. For /compact check both model windows and output reserves.
 

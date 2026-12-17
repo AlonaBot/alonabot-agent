@@ -2,23 +2,23 @@
 
 [简体中文](README.zh-CN.md) · [Tutorials](https://alonabot.github.io/)
 
-## Guides
+## [Guides](guide/en/README.md)
 
-- [Agent overview](guide/overview.md)
-- [First conversation](guide/quickstart.md)
-- [Conversation flow](guide/workflow.md)
-- [Request construction](guide/principles.md)
-- [Troubleshooting](guide/troubleshooting.md)
+- [Agent overview](guide/en/overview.md)
+- [First conversation](guide/en/quickstart.md)
+- [Conversation flow](guide/en/workflow.md)
+- [Request construction](guide/en/principles.md)
+- [Troubleshooting](guide/en/troubleshooting.md)
 
-## Reference
+## [Reference](reference/en/README.md)
 
-- [Configuration](reference/configuration.md)
-- [Commands](reference/commands.md)
-- [Providers and fallback](reference/providers.md)
-- [Model services and memory](reference/model-services.md)
-- [Tools and MCP](reference/tools.md)
-- [AI hooks and prompt sections](reference/hooks.md)
-- [Skill format](reference/skills.md)
+- [Configuration](reference/en/configuration.md)
+- [Commands](reference/en/commands.md)
+- [Providers and fallback](reference/en/providers.md)
+- [Model services and memory](reference/en/model-services.md)
+- [Tools and MCP](reference/en/tools.md)
+- [AI hooks and prompt sections](reference/en/hooks.md)
+- [Skill format](reference/en/skills.md)
 
 ## Extensions
 

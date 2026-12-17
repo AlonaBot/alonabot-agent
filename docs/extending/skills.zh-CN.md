@@ -12,4 +12,4 @@ description: 整理交班记录
 列出未完成事项、负责人和期限。
 ~~~
 
-重新加载技能，请求整理交班记录，检查 Skill 是否读取 handover。参见[格式](../reference/skills.zh-CN.md)。
+重新加载技能，请求整理交班记录，检查 Skill 是否读取 handover。参见[格式](../reference/zh-CN/skills.md)。

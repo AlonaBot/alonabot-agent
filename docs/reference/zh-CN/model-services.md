@@ -1,6 +1,6 @@
 # 模型服务与记忆
 
-[English](model-services.md) · [目录](../README.zh-CN.md)
+[English](../en/model-services.md) · [目录](README.md)
 
 插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。这些服务支持可重入调用；Agent 任务复用调用方可访问的工具目录，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
 

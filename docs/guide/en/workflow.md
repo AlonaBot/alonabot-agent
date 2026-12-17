@@ -1,6 +1,6 @@
 # Conversation flow
 
-[简体中文](workflow.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/workflow.md) · [Index](README.md)
 
 ## Conversations and models
 
@@ -32,4 +32,4 @@ If the lookup fails, the Agent returns and logs the original error. Recurring ta
 
 ## Plugin model services and built-in memory
 
-[Plugin model services and built-in memory](../reference/model-services.md)
+[Plugin model services and built-in memory](../../reference/en/model-services.md)

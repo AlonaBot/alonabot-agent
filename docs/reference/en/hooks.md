@@ -1,6 +1,6 @@
 # AI hooks and prompt sections
 
-[简体中文](hooks.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/hooks.md) · [Index](README.md)
 
 `BeforeRun` and `BeforeRequest` expose only modality, MIME, size and filename. Keep media message positions and roles when replacing messages. Agent retains the original grants.
 

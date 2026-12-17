@@ -9,4 +9,4 @@ p.AgentHook(hook.BeforeRequest, "semantic_memory").Handle(beforeRequest)
 p.AgentObserver(hook.AfterRun, "capture").Handle(afterRun)
 ~~~
 
-按 [TestAgentHooks](../../agent_hooks_test.go) 注入具名段落并核对投递结果。按[钩子语义](../reference/hooks.zh-CN.md)保留媒体位置。
+按 [TestAgentHooks](../../agent_hooks_test.go) 注入具名段落并核对投递结果。按[钩子语义](../reference/zh-CN/hooks.md)保留媒体位置。

@@ -1,8 +1,8 @@
 # 配置字段
 
-[English](configuration.md) · [目录](../README.zh-CN.md)
+[English](../en/configuration.md) · [目录](README.md)
 
-嵌套模板见 [Schema](../../plugin_config_schema.json)。横线表示未声明默认值。
+嵌套模板见 [Schema](../../../plugin_config_schema.json)。横线表示未声明默认值。
 
 | 字段 | 类型 | 默认值 | Profile 覆盖 | 用途 |
 |---|---|---|---|---|

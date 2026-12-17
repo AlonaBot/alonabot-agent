@@ -1,6 +1,6 @@
 # 技能格式
 
-[English](skills.md) · [目录](../README.zh-CN.md)
+[English](../en/skills.md) · [目录](README.md)
 
 `skills_dir` 指定可选的外部技能目录，托管技能目录始终可用；相对路径基于插件工作目录。技能管理页支持编辑与删除两类目录中的技能，手动编辑文件后使用 Reload skills。`llm_service_allowed_plugins` 指定可调用模型服务的插件，默认 `["*"]`。
 

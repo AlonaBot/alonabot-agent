@@ -1,6 +1,6 @@
 # 工具与 MCP
 
-[English](tools.md) · [目录](../README.zh-CN.md)
+[English](../en/tools.md) · [目录](README.md)
 
 工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。工具完整定义加载后保留至本轮结束。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>` 或 `mcp__<server>__<tool>`，权限仍使用原 Core 操作键。
 

@@ -1,8 +1,8 @@
 # Configuration
 
-[简体中文](configuration.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/configuration.md) · [Index](README.md)
 
-See [schema](../../plugin_config_schema.json) for nested templates. A dash means no explicit default.
+See [schema](../../../plugin_config_schema.json) for nested templates. A dash means no explicit default.
 
 | Field | Type | Default | Profile | Purpose |
 |---|---|---|---|---|

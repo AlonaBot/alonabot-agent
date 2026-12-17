@@ -12,4 +12,4 @@ description: Summarize a shift change
 List open tasks, owners and deadlines.
 ~~~
 
-Reload skills, request a shift summary and check that Skill reads handover. See [format](../reference/skills.md).
+Reload skills, request a shift summary and check that Skill reads handover. See [format](../reference/en/skills.md).

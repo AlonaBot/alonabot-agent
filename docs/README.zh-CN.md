@@ -2,23 +2,23 @@
 
 [English](README.md) · [维护导读](agent/README.md) · [教程](https://alonabot.github.io/)
 
-## 指南
+## [指南](guide/zh-CN/README.md)
 
-- [Agent 概览](guide/overview.zh-CN.md)
-- [首次对话](guide/quickstart.zh-CN.md)
-- [对话流程](guide/workflow.zh-CN.md)
-- [请求构造](guide/principles.zh-CN.md)
-- [故障排查](guide/troubleshooting.zh-CN.md)
+- [Agent 概览](guide/zh-CN/overview.md)
+- [首次对话](guide/zh-CN/quickstart.md)
+- [对话流程](guide/zh-CN/workflow.md)
+- [请求构造](guide/zh-CN/principles.md)
+- [故障排查](guide/zh-CN/troubleshooting.md)
 
-## 参考
+## [参考](reference/zh-CN/README.md)
 
-- [配置字段](reference/configuration.zh-CN.md)
-- [命令](reference/commands.zh-CN.md)
-- [供应商与回退](reference/providers.zh-CN.md)
-- [模型服务与记忆](reference/model-services.zh-CN.md)
-- [工具与 MCP](reference/tools.zh-CN.md)
-- [AI 钩子与提示词段落](reference/hooks.zh-CN.md)
-- [技能格式](reference/skills.zh-CN.md)
+- [配置字段](reference/zh-CN/configuration.md)
+- [命令](reference/zh-CN/commands.md)
+- [供应商与回退](reference/zh-CN/providers.md)
+- [模型服务与记忆](reference/zh-CN/model-services.md)
+- [工具与 MCP](reference/zh-CN/tools.md)
+- [AI 钩子与提示词段落](reference/zh-CN/hooks.md)
+- [技能格式](reference/zh-CN/skills.md)
 
 ## 扩展
 

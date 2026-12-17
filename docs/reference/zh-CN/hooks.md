@@ -1,6 +1,6 @@
 # AI 钩子与提示词段落
 
-[English](hooks.md) · [目录](../README.zh-CN.md)
+[English](../en/hooks.md) · [目录](README.md)
 
 `BeforeRun` 和 `BeforeRequest` 只提供媒体模态、MIME、大小和文件名。替换消息时保持媒体所在位置和角色，Agent 沿用原授权。
 

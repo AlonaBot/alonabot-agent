@@ -1,6 +1,6 @@
 # Request construction
 
-[简体中文](principles.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/principles.md) · [Index](README.md)
 
 `image_caption_model` selects a chat model that accepts images; leave it empty to retain image placeholders. `image_caption_prompt` supplies caption instructions. Fields marked `profile` in the schema support Profile overrides.
 
@@ -16,4 +16,4 @@ Send `/compact` to process the current conversation manually, or `/compact prese
 
 Core retains original conversation entries alongside separate compression checkpoints, which later turns and process restarts reuse. The conversation page labels checkpoints with their mode and covered sequence. Raw tool results stay in the current run; their compressed view preserves call/result pairing and avoids repeating executed tools. `/new` clears original entries and checkpoints and invalidates compression already in progress. Scheduled conversations use the same mechanism.
 
-See [fallback](../reference/providers.md) for replay limits and [hooks](../reference/hooks.md) for prompt assembly.
+See [fallback](../../reference/en/providers.md) for replay limits and [hooks](../../reference/en/hooks.md) for prompt assembly.

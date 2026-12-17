@@ -1,6 +1,6 @@
 # Skill format
 
-[简体中文](skills.zh-CN.md) · [Index](../README.md)
+[简体中文](../zh-CN/skills.md) · [Index](README.md)
 
 `skills_dir` selects an optional external skills directory; the managed skills directory is always available. Relative paths use the plugin working directory. The Skills page supports editing and deletion in both directories; use Reload skills after editing files manually. `llm_service_allowed_plugins` selects plugins allowed to call model services and defaults to `["*"]`.
 

@@ -1,6 +1,6 @@
 # 请求构造
 
-[English](principles.md) · [目录](../README.zh-CN.md)
+[English](../en/principles.md) · [目录](README.md)
 
 `image_caption_model` 选择支持图片的聊天模型，留空保留图片占位；`image_caption_prompt` 指定转述提示。Profile 可覆盖的字段以 Schema 中的 `profile` 标记为准。
 
@@ -16,4 +16,4 @@
 
 Core 在原始正文之外保存压缩检查点，后续轮次与进程重启后可继续复用；会话页面显示检查点的方式和覆盖序号。工具原始结果保留在本轮，压缩视图维持调用与结果对应，已经执行的工具继续使用原有结果。`/new` 清除原文与检查点，使在途压缩失效。定时对话使用同一机制。
 
-重放条件见[供应商选择](../reference/providers.zh-CN.md)，提示词组成见[钩子](../reference/hooks.zh-CN.md)。
+重放条件见[供应商选择](../../reference/zh-CN/providers.md)，提示词组成见[钩子](../../reference/zh-CN/hooks.md)。
