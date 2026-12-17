@@ -90,13 +90,13 @@ func TestToolSearch(t *testing.T) {
 					if _, ok := definitions["ToolSearch"]; !ok {
 						t.Error("ToolSearch is missing")
 					}
-					if !strings.Contains(system.String(), "<available-deferred-tools>") || !strings.Contains(system.String(), echo) || !strings.Contains(system.String(), external) {
+					if step == 1 && (!strings.Contains(system.String(), "<available-deferred-tools>") || !strings.Contains(system.String(), echo) || !strings.Contains(system.String(), external)) {
 						t.Errorf("deferred directory = %s", system.String())
 					}
 					if strings.Contains(system.String(), "external_schema_marker") {
 						t.Error("deferred schema leaked into the system prompt")
 					}
-					if step == 1 || step == 9 {
+					if step == 1 {
 						for _, name := range []string{echo, weather, external} {
 							if definitions[name] != nil {
 								t.Errorf("deferred tool %s is initially loaded", name)
@@ -165,6 +165,11 @@ func TestToolSearch(t *testing.T) {
 						delta["content"] = "running"
 						calls = []any{call(0, "remember", "Memory", `{"operations":[{"op":"add","target":"user","text":"remembered through Core"}]}`), call(1, "echo", "mcp__echo__echo", `{"external_schema_marker":"`+secret+`"}`), call(2, "failure", external, `{}`)}
 					case 9:
+						for _, name := range []string{echo, weather, external} {
+							if definitions[name] == nil {
+								t.Errorf("retained tool %s was not restored", name)
+							}
+						}
 						raw, _ := json.Marshal(request.Messages)
 						text := string(raw)
 						for _, fragment := range []string{"remembered through Core", "[Tool mcp__echo__echo", "[Tool " + external, "fixture inspection failed", "error,"} {

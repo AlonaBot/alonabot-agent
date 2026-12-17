@@ -61,7 +61,9 @@ Telegram 读取同一聊天、同一话题的回复快照；OneBot 11 经 Core �
 
 ## 工具与扩展
 
-工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。工具完整定义加载后保留至本轮结束。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>` 或 `mcp__<server>__<tool>`，权限仍使用原 Core 操作键。
+工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。下一轮会按仍保留的历史恢复已加载或调用的工具、已查看的消息格式，并重新检查当前 Profile 和目标。不会把完整 Schema 写进会话；压缩会移除较旧的历史，`/new` 清空工作集。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>`、`mcp__<server>__<tool>` 或 `adapter__<qualified_action>__v<version>`，权限仍使用原 Core 操作键。
+
+Agent 只为当前会话或定时任务配置的目标发现平台动作。包括账号类、管理类和未声明副作用的动作，平台动作的缺省均为**允许**。在「配置文件 → 工具」按平台、动作和版本设为**确认**或**拒绝**可收紧权限。确认需要可信的交互用户，后台任务无法完成确认；Core 的实例、会话准入与平台权限仍然生效。
 
 普通多行回复直接在正文中使用实际换行。SendMessage 负责媒体、按钮、引用或转发等组合内容，相邻 text 片段沿用平台的行内拼接规则。执行任何工具前，Agent 先完成当前正文投递，再继续工具和后续正文。会话历史保存执行状态、耗时及脱敏的调用摘要。
 

@@ -137,6 +137,16 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 
+	scope := agentmemory.CapabilityScope{Target: task.Target.SID, Profile: c.ProfileID(), Account: catalog.AccountID}
+	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
+	if c.Config().Bool("tool_search") {
+		catalog.RestoreTools(knownTools)
+		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool) []provider.Tool {
+			retained, _ := agentmemory.RetainedCapabilities(history, scope)
+			return catalog.PruneRestoredTools(retained, definitions)
+		}
+	}
+	round.RestoreFormats(knownFormats)
 	round.AddTools(&catalog)
 	h.BindSend(&catalog, round)
 
@@ -208,7 +218,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return model, result, err
 	}
 
-	runError := runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
+	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
 		if delta.Flush {
 			return flush()
 		}
@@ -220,6 +230,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 
 	round.RecordTools()
+	round.RecordCapabilities(scope, catalog.RequestedTools())
 	if len(round.History) == 0 {
 		return runError
 	}

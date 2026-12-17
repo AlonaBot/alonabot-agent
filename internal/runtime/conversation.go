@@ -265,6 +265,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return err
 	}
 
+	scope := agentmemory.CapabilityScope{Target: c.Session(), Profile: c.ProfileID(), Account: c.Event().AccountID}
+	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
+	if c.Config().Bool("tool_search") {
+		catalog.RestoreTools(knownTools)
+		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool) []provider.Tool {
+			retained, _ := agentmemory.RetainedCapabilities(history, scope)
+			return catalog.PruneRestoredTools(retained, definitions)
+		}
+	}
+	round.RestoreFormats(knownFormats)
 	round.AddTools(&catalog)
 	h.BindSend(&catalog, round)
 
@@ -308,9 +318,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
-		return runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil)
+		return runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil)
 	}, h.Delivery)
 	round.RecordTools()
+	round.RecordCapabilities(scope, catalog.RequestedTools())
 	toolLimitReached := errors.Is(providerError, ErrToolLimit)
 
 	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
