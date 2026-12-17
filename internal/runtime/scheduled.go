@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -53,13 +54,21 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
 	if h != nil {
+		h.SkipSupported = true
 		defer func() { h.AfterRun(c, turnError) }()
 	}
 	if err != nil {
 		return err
 	}
 
-	// 2. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
+	// 2. 按目标会话 SID 与插件轮次共用串行队列。
+	release, err := a.sessions.acquire(c, task.Target.SID)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// 3. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return err
@@ -98,8 +107,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
 	}
 
-	// 3. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
-	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxTokens}}
+	// 4. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
+	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	if err := h.BeforeRun(c, &request); err != nil {
 		return err
 	}
@@ -107,10 +116,28 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	selected = a.Configuration.Model(request.Input.Model)
 	prompt = request.Input.System
 
+	// BeforeRun 要求静默结束时后台轮次同样不调用模型、不投递也不写历史。
+	if h.Skip {
+		return nil
+	}
+
 	var prefix []provider.Message
 	var suffix []provider.Message
 	for _, m := range request.Input.Messages {
 		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
+	}
+
+	now := time.Now()
+	public, err := agentmessaging.GroupContext(c, task.Target.SID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+	if err != nil {
+		return err
+	}
+	header := fmt.Sprintf("[Scheduled task session=%q time=%s]\n", task.Target.SID, now.Format(time.RFC3339))
+	for i := range suffix {
+		if suffix[i].Role == provider.RoleUser {
+			suffix[i].Content = public + header + suffix[i].Content
+			break
+		}
 	}
 
 	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
@@ -123,8 +150,18 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 
+	scope := agentmemory.CapabilityScope{Target: task.Target.SID, Profile: c.ProfileID(), Account: catalog.AccountID}
+	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
+	if c.Config().Bool("tool_search") {
+		catalog.RestoreTools(knownTools)
+		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool) []provider.Tool {
+			retained, _ := agentmemory.RetainedCapabilities(history, scope)
+			return catalog.PruneRestoredTools(retained, definitions)
+		}
+	}
+	round.RestoreFormats(knownFormats)
 	round.AddTools(&catalog)
-	h.BindSend(&catalog, round)
+	round.OnDelivery = h.Delivery
 
 	if request.Tools != nil {
 		if err := agenthooks.FilterRunTools(&catalog, request.Tools.Names); err != nil {
@@ -132,7 +169,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 	}
 
-	// 4. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
+	// 5. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
 	// 按目标会话的文本限额分块发送并记录回执；其他错误时不发送未发出的正文。
 	var assistant strings.Builder
 	flush := func() error {
@@ -145,7 +182,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		if declared := round.TextLimit(); declared != nil {
 			limit, unit = declared.Max, declared.Unit
 		}
-		chunks, err := splitTaskText(assistant.String(), limit, unit)
+		chunks, err := splitDeliveryText(assistant.String(), limit, unit)
 		if err != nil {
 			return err
 		}
@@ -160,7 +197,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 				if err != nil || result.Status != message.SendAccepted {
 					content = "[body delivery incomplete]\n" + chunk + "\n" + agentmessaging.MessageJSON(agentmessaging.SendReceipt(result, err))
 				}
-				round.History = append(round.History, agentmemory.Entry{Role: provider.RoleAssistant, Content: content})
+				round.History = append(round.History, agentmemory.Entry{Role: provider.RoleAssistant, Content: content, References: result.Refs()})
 			}
 			if err != nil {
 				return err
@@ -184,34 +221,43 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}, func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		return compression.Prepare(model, prefix, suffix, request, false)
-	}, compression)
+	}, compression, settings.ReasoningLevels)
 
+	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
+			usedModel = model
 		}
 		return model, result, err
 	}
 
-	runError := runToolLoop(c, db, provider.Request{}, catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
+	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
 		if delta.Flush {
 			return flush()
 		}
 		assistant.WriteString(delta.Text)
 		return nil
-	}, h, &round.ToolCalls, nil)
+	}, h, &round.ToolCalls, nil, nil)
 	if runError == nil || errors.Is(runError, ErrToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
 
 	round.RecordTools()
+	round.RecordCapabilities(scope, catalog.RequestedTools())
+	// 模型记录与是否写历史无关：只调用工具或没有正文的任务同样更新最近使用的模型；与 reset 共用会话锁。
+	if usedModel != "" {
+		lock.Lock()
+		runError = errors.Join(runError, a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel))
+		lock.Unlock()
+	}
 	if len(round.History) == 0 {
 		return runError
 	}
 
-	// 5. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
-	userJSON, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt})
+	// 6. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
+	userJSON, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt, EventHeader: header})
 	if err != nil {
 		return err
 	}
@@ -237,8 +283,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	return errors.Join(runError, db.WithContext(ctx).Save(&agentmemory.Record{Key: session}).Error)
 }
 
-// splitTaskText 按目标声明的计量单位在码点边界分段，未声明限额时保留完整正文。
-func splitTaskText(text string, limit uint64, unit message.TextUnit) ([]string, error) {
+// splitDeliveryText 按目标声明的计量单位在码点边界分段，未声明限额时保留完整正文。
+func splitDeliveryText(text string, limit uint64, unit message.TextUnit) ([]string, error) {
 	if limit == 0 {
 		return []string{text}, nil
 	}

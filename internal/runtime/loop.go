@@ -27,18 +27,30 @@ var (
 )
 
 // runToolLoop 按实际顺序推进模型和工具，每次工具调用前完成当前正文投递并记录安全调用结果。
-func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error) error {
+func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog *agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error, steer func(bool) []string) error {
 	if searchTools {
 		catalog.EnableSearch()
 	}
 	steps := 0
+	closing := false
 
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		// 1. 收集模型响应并记录用量，正文增量先交给外层投递。
+		// 1. 转向、模型输出和工具结果共用同一序列，压缩只读取上次请求之后的新增消息。
+		if steer != nil {
+			inputs := steer(closing)
+			if closing && len(inputs) == 0 {
+				return nil
+			}
+			for _, input := range inputs {
+				request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input})
+			}
+		}
+
+		// 2. 收集模型响应并记录用量，正文增量先交给外层投递。
 		request.Tools = catalog.Definitions
 		var text strings.Builder
 		var calls []provider.ToolCall
@@ -63,13 +75,21 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(calls) == 0 {
+
+		// 3. 插件轮次投递后再决定是否收尾；迟到的输入沿用本轮工具额度和已加载目录。
+		closing = len(calls) == 0
+		if closing && steer == nil {
 			return nil
 		}
-
-		// 2. 按调用顺序执行工具，将完整调用与结果交给模型继续生成。
-		// 保留完整 ToolCall，由目标协议决定是否回传私有 Replay。
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleAssistant, Content: text.String(), ToolCalls: calls})
+		if closing {
+			if err := emit(agentmessaging.Delta{Flush: true}); err != nil {
+				return err
+			}
+			continue
+		}
+
+		// 4. 按调用顺序执行工具，完整 ToolCall 由目标协议决定是否回传私有 Replay。
 		results := make([]provider.ToolResult, 0, len(calls))
 		for _, call := range calls {
 			if err := ctx.Err(); err != nil {
@@ -81,7 +101,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			if err := emit(agentmessaging.Delta{Flush: true}); err != nil {
 				return err
 			}
-			tool, exists := catalog.ByName[call.Name]
+			tool, exists := catalog.ToolForCall(call.Name)
 			if h.RequestTools != nil {
 				exists = exists && slices.Contains(*h.RequestTools, call.Name)
 			}
@@ -99,6 +119,9 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			}
 			content, record := tool.Invoke(ctx, call.Arguments, outcome)
 			*records = append(*records, record)
+			if exists && record.Status == "ok" {
+				catalog.RecordUse(record.OriginalName)
+			}
 
 			// 无论工具是否执行（未知工具记为 NotFound 结果），都先记录步骤再检查取消，使 AfterRun 看到完整步骤。
 			if outcome == nil {

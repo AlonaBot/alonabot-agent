@@ -40,6 +40,14 @@
     "agent.personas": "人格：{names}",
     "agent.unknown_persona": "找不到人格：{name}",
     "agent.reset": "已清除会话历史。",
+    "agent.think.current": "{model} 当前思考等级：{level}。可选：{levels}",
+    "agent.think.selected": "已将 {model} 的思考等级设为 {level}。",
+    "agent.think.reset": "已恢复 {model} 的默认思考等级：{level}",
+    "agent.think.invalid": "无效的思考等级：{level}。可选：{levels}",
+    "agent.think.unsupported": "模型 {model} 未声明思考等级。",
+    "agent.think.unsupported_protocol": "供应商协议 {protocol} 无法设置思考等级。",
+    "agent.think.provider_default": "由上游决定",
+    "agent.think.stale": "已忽略模型不再声明思考等级时保存的选择：{level}",
     "agent.tool_limit": "本轮工具调用已达上限（{limit} 次），你可以继续发送消息接着处理。",
     "agent.tools_error": "工具服务暂时不可用，请稍后再试。",
     "agent.no_model": "当前未启用对话模型。",
@@ -203,6 +211,9 @@
     },
     "compact": {
       "description": "压缩当前会话，可指定摘要保留重点"
+    },
+    "think": {
+      "description": "查看或设置当前会话的思考等级"
     }
   },
   "config": {
@@ -648,6 +659,10 @@
     "default_persona": {
       "description": "默认人格"
     },
+    "turn_result_retention_seconds": {
+      "description": "轮次结果保留时间（秒）",
+      "hint": "填写正整数。调用插件领取终态结果后立即删除该轮次。"
+    },
     "history_entries": {
       "description": "历史条数"
     },
@@ -678,16 +693,49 @@
         "type": {
           "description": "模型类型"
         },
-        "max_tokens": {
+        "max_output_tokens": {
           "description": "最大输出 token 数",
-          "hint": "至少为 1。"
+          "hint": "填 0 自动同步，优先使用供应商的值，其次使用 models.dev。"
         },
         "input_modalities": {
-          "description": "输入模态（image、file、video、audio）"
+          "description": "输入模态",
+          "hint": "留空自动同步。仅文本请单选 text；其他输入可多选 image、file、video、audio。"
         },
         "context_window": {
           "description": "上下文容量（token）",
-          "hint": "填写模型容量；0 沿用现有历史条数处理。须大于最大输出 token 数。"
+          "hint": "填 0 自动同步，优先使用供应商的值，其次使用 models.dev。"
+        },
+        "tool_call": {
+          "description": "工具调用",
+          "hint": "仅供展示。auto 使用同步值，supported 表示支持，unsupported 表示不支持。"
+        },
+        "structured_output": {
+          "description": "结构化输出",
+          "hint": "仅供展示。auto 使用同步值，supported 表示支持，unsupported 表示不支持。"
+        },
+        "reasoning_levels": {
+          "description": "思考等级",
+          "hint": "留空自动同步上游；手工填写的离散等级优先，例如 medium、high、max。Gemini 只接受 minimal、low、medium、high、xhigh；Gemini 2.5 及无法传递等级的协议会忽略该设置。"
+        },
+        "reasoning_default": {
+          "description": "默认思考等级",
+          "hint": "未选择等级时使用；必须与思考等级一起填写，且属于该集合。"
+        },
+        "catalog_entry": {
+          "description": "models.dev 条目",
+          "hint": "填写供应商 ID/模型 ID，留空时自动精确匹配。"
+        },
+        "image_max_edge": {
+          "description": "图片最长边（像素）",
+          "hint": "仅缩小超限的请求副本，0 表示保留原图。"
+        },
+        "image_quality": {
+          "description": "JPEG 质量",
+          "hint": "范围 1–100，仅缩放后输出 JPEG 时生效。"
+        },
+        "image_format": {
+          "description": "缩放后图片格式",
+          "hint": "keep 保留 JPEG、PNG；GIF 首帧和 WebP 有透明时转 PNG，否则转 JPEG。"
         }
       }
     },
@@ -720,6 +768,10 @@
     "wake_words": {
       "description": "唤醒词"
     },
+    "respond_to_bare_mention": {"description": "响应群聊中的纯点名"},
+    "show_group_name": {"description": "向模型显示群名"},
+    "group_context": {"description": "带入近期群聊归档消息", "hint": "依赖 Core 消息归档。归档关闭时，群聊归档消息不可用。"},
+    "datetime_prompt": {"description": "在系统提示词中加入当前日期与时间"},
     "member_sessions": {
       "description": "群成员独立会话"
     },

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -58,11 +59,28 @@ func Register(p *sdk.Plugin) {
 		{ID: 3, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&mcp.ManagedMCPServer{})
 		}},
+		{ID: 4, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&config.ModelCapability{})
+		}},
+		{ID: 5, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
+		}},
+		// 6 在已有 chat_settings 表上补加最近使用的模型列，旧行取空字符串。
+		{ID: 6, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
+		}},
+		// 7 为已完成迁移 6 的会话补加按模型保存的思考等级。
+		{ID: 7, Up: func(ctx context.Context, tx *gorm.DB) error {
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
+		}},
 	})
 	p.OnStart(func(ctx context.Context) error {
 		parsed, err := config.ReadConfiguration(p.Config())
 		if err != nil {
 			return err
+		}
+		if err := parsed.LoadCapabilities(ctx); err != nil {
+			return fmt.Errorf("load model capabilities: %w", err)
 		}
 		*configuration = parsed
 		coordinator.Reset()
@@ -78,12 +96,18 @@ func Register(p *sdk.Plugin) {
 		return nil
 	})
 	p.OnActivated(operations.PublishOperations)
-	p.OnStop(connections.CloseMCP)
+	p.OnStop(func(ctx context.Context) error {
+		return errors.Join(engine.Turns.Stop(ctx), connections.CloseMCP(ctx))
+	})
 
 	// 3. 登记交互与后台入口，全部复用相同领域对象。
 	engine.RegisterCommands(p)
 	engine.RegisterConversation(p)
+	engine.RegisterTurns(p)
 	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(configuration.DiscoverModels))
+	p.HTTP(http.MethodGet, "/models/capabilities").Handle(http.HandlerFunc(configuration.Capabilities))
+	p.HTTP(http.MethodPost, "/models/capabilities/sync").Handle(http.HandlerFunc(configuration.SyncCapabilities))
+	p.HTTP(http.MethodGet, "/models/catalog/search").Handle(http.HandlerFunc(configuration.SearchCatalog))
 	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(configuration.TestModel))
 	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(configuration.TestProviderKeys))
 	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(configuration.ModelsUsage))
@@ -91,6 +115,7 @@ func Register(p *sdk.Plugin) {
 	memory.RegisterMemory(p)
 	p.RPC(agent.RunService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Run)
 	p.RPCStream(agent.RunStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.RunStream)
+	p.RPC(agent.ContextService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Context)
 	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Generate)
 	p.RPCStream(llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.GenerateStream)
 	p.RPC(llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Embed)

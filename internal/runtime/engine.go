@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 
+	"github.com/AlonaBot/AlonaBot/sdk"
+
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/alonabot-agent/internal/compression"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
@@ -23,18 +25,29 @@ type Engine struct {
 	Hooks         *hooks.Dispatcher
 	Compression   *compression.Coordinator
 	Operations    *tools.Reporter
+	Turns         *TurnService
+	sessions      sessionQueues // sessions 按目标会话 SID 串行对话、任务与插件轮次。
 }
 
 // listTools 汇总 Core 与 MCP 目录，再由技能和任务所有者登记各自常驻工具。
 func (a *Engine) listTools(c interface {
 	context.Context
-	Config() config.Values
+	Config() config.Config
+	AdapterFor(string) (*sdk.AdapterClient, error)
 }, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
-	catalog, err := a.Operations.ListTools(c, actor.Creator.User != "", actor.Admin)
+	catalog, err := a.Operations.ListTools(c, adapterTarget(c, actor.Target.SID), actor.Creator.User != "", actor.Admin)
 	if err != nil {
 		return catalog, err
 	}
 	skills.AddSkillTool(c, &catalog, available)
 	tasks.AddTaskTools(c, actor, &catalog)
 	return catalog, nil
+}
+
+// adapterTarget 交互回调用出站调用链中的可信账号，定时任务用已配置的显式会话。
+func adapterTarget(c context.Context, target string) string {
+	if _, interactive := c.(*sdk.ContinuationContext); interactive {
+		return ""
+	}
+	return target
 }

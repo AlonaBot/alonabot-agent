@@ -2,6 +2,8 @@ package tools
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,13 +31,15 @@ const (
 func (c *Catalog) EnableSearch() {
 	var definitions []provider.Tool
 	c.loaded = make(map[string]bool)
+	c.requested = make(map[string]bool)
+	c.called = make(map[string]bool)
 	deferred := false
 	for _, definition := range c.Definitions {
-		if c.ByName[definition.Name].Visibility == VisibilityAlways {
+		tool := c.ByName[definition.Name]
+		deferred = deferred || tool.Visibility == VisibilityDeferred
+		if tool.Visibility == VisibilityAlways || c.retained[tool.original] {
 			definitions = append(definitions, definition)
 			c.loaded[definition.Name] = true
-		} else {
-			deferred = true
 		}
 	}
 	c.Definitions = definitions
@@ -44,7 +48,7 @@ func (c *Catalog) EnableSearch() {
 	}
 	search := Tool{original: SearchToolsName, Visibility: VisibilityAlways, Local: c.search, Definition: provider.Tool{
 		Name:        SearchToolsName,
-		Description: "Load deferred tools for this turn. Use select:Name1,Name2 for exact names or original_name, keywords (English or Chinese) to search, and +term to require a match. Use * or an empty query to browse. Follow next_cursor with the same query; max_results controls page size. Loaded tools remain callable until this turn ends.",
+		Description: "Load deferred tools for this turn. Use select:Name1,Name2 for exact names or original_name, keywords (English or Chinese) to search, and +term to require a match. Use * or an empty query to browse. Follow next_cursor with the same query; max_results controls page size. Loaded tools stay available in this conversation while retained in history and still permitted.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"cursor":{"type":"string"},"max_results":{"type":"integer","minimum":1}},"required":["query"],"additionalProperties":false}`),
 	}}
 	search.sanitize = c.sanitize
@@ -57,7 +61,7 @@ func (c *Catalog) EnableSearch() {
 func (c *Catalog) DeferredDirectory() string {
 	var names []string
 	for name, tool := range c.ByName {
-		if tool.Visibility == VisibilityDeferred {
+		if tool.Visibility == VisibilityDeferred && !c.loaded[name] {
 			names = append(names, name)
 		}
 	}
@@ -174,6 +178,7 @@ func (c *Catalog) search(arguments json.RawMessage) (string, error) {
 	for _, match := range matches[offset:end] {
 		tool := match.tool
 		entries = append(entries, map[string]string{"name": tool.Definition.Name, "original_name": tool.original, "description": tool.Definition.Description})
+		c.requested[tool.original] = true
 		if !c.loaded[tool.Definition.Name] {
 			c.loaded[tool.Definition.Name] = true
 			c.Definitions = append(c.Definitions, tool.Definition)
@@ -185,6 +190,38 @@ func (c *Catalog) search(arguments json.RawMessage) (string, error) {
 	}
 	encoded, err := json.Marshal(result)
 	return string(encoded), err
+}
+
+// RestoreTools 只接受可在本轮目录中重新查找的历史身份，不信任历史中的旧定义。
+func (c *Catalog) RestoreTools(allowedHistory map[string]bool) {
+	c.retained = allowedHistory
+}
+
+// PruneRestoredTools 从已通过钩子筛选的请求中移除没被有效历史保留的工具，同时尊重本轮明确加载。
+func (c *Catalog) PruneRestoredTools(history map[string]bool, tools []provider.Tool) []provider.Tool {
+	return slices.DeleteFunc(slices.Clone(tools), func(definition provider.Tool) bool {
+		tool := c.ByName[definition.Name]
+		return tool.Visibility == VisibilityDeferred && c.retained[tool.original] &&
+			!c.requested[tool.original] && !c.called[tool.original] && !history[tool.original]
+	})
+}
+
+// RecordUse 让本轮成功使用过的工具不随上一轮保留历史缩减而卸载。
+func (c *Catalog) RecordUse(tool string) {
+	if c.called != nil {
+		c.called[tool] = true
+	}
+}
+
+// RequestedTools 返回本轮通过搜索加载的原始身份，按稳定顺序写入历史。
+func (c *Catalog) RequestedTools() []string {
+	return slices.Sorted(maps.Keys(c.requested))
+}
+
+// ToolForCall 只返回已提供给模型的工具，不因猜出延迟工具名而跳过加载。
+func (c *Catalog) ToolForCall(name string) (Tool, bool) {
+	tool, ok := c.ByName[name]
+	return tool, ok && (c.loaded == nil || c.loaded[name])
 }
 
 // keywordScore 优先整词命中；CJK 查询兼顾词片段与单字检索。

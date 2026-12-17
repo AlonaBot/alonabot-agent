@@ -739,6 +739,12 @@
       "source": "@agent/personas"
     }
   },
+  "turn_result_retention_seconds": {
+    "type": "int",
+    "description": "Turn result retention (seconds)",
+    "hint": "Use a positive integer. Reading the terminal result removes the turn immediately.",
+    "default": 3600
+  },
   "history_entries": {
     "type": "int",
     "description": "History entries",
@@ -901,31 +907,115 @@
         ],
         "default": "chat"
       },
-      "max_tokens": {
+      "max_output_tokens": {
         "type": "int",
         "description": "Maximum output tokens",
-        "hint": "Must be at least 1.",
-        "default": 2048,
+        "hint": "Set to 0 to use the provider first, then models.dev.",
         "condition": {
           "type": "chat"
-        }
+        },
+        "default": 0
       },
       "input_modalities": {
         "type": "list",
-        "description": "Input modalities (image, file, video, audio)",
-        "default": [],
+        "description": "Input modalities",
         "condition": {
           "type": "chat"
-        }
+        },
+        "hint": "Leave empty to sync. Select text alone for text only, or combine image, file, video and audio.",
+        "default": [],
+        "options": [
+          "text",
+          "image",
+          "file",
+          "video",
+          "audio"
+        ]
       },
       "context_window": {
         "type": "int",
         "description": "Context window (tokens)",
-        "hint": "Set the model context capacity. Zero keeps the existing history-entry behavior. Must exceed maximum output tokens.",
+        "hint": "Set to 0 to use the provider first, then models.dev.",
+        "condition": {
+          "type": "chat"
+        },
+        "default": 0
+      },
+      "tool_call": {
+        "type": "string",
+        "description": "Tool calling",
+        "hint": "For display only. Use auto to sync, or select supported or unsupported.",
+        "options": [
+          "auto",
+          "supported",
+          "unsupported"
+        ],
+        "default": "auto"
+      },
+      "structured_output": {
+        "type": "string",
+        "description": "Structured output",
+        "hint": "For display only. Use auto to sync, or select supported or unsupported.",
+        "options": [
+          "auto",
+          "supported",
+          "unsupported"
+        ],
+        "default": "auto"
+      },
+      "reasoning_levels": {
+        "type": "list",
+        "description": "Thinking levels",
+        "hint": "Leave empty to sync the provider. Manually filled discrete levels such as medium, high or max take precedence. Gemini accepts minimal, low, medium, high or xhigh only; Gemini 2.5 models, which use thinkingBudget, and protocols that cannot pass a level are ignored.",
+        "condition": {
+          "type": "chat"
+        },
+        "default": []
+      },
+      "reasoning_default": {
+        "type": "string",
+        "description": "Default thinking level",
+        "hint": "Used until a conversation selects a level. Requires reasoning_levels and must be one of them.",
+        "condition": {
+          "type": "chat"
+        }
+      },
+      "catalog_entry": {
+        "type": "string",
+        "description": "models.dev entry",
+        "hint": "Enter provider ID/model ID or leave blank for exact matching."
+      },
+      "image_max_edge": {
+        "type": "int",
+        "description": "Maximum image edge (px)",
+        "hint": "Resize oversized request copies only. Zero disables resizing.",
         "default": 0,
         "condition": {
           "type": "chat"
         }
+      },
+      "image_quality": {
+        "type": "int",
+        "description": "JPEG quality",
+        "hint": "1–100, applied only to resized JPEG output.",
+        "default": 85,
+        "condition": {
+          "type": "chat"
+        }
+      },
+      "image_format": {
+        "type": "string",
+        "description": "Resized image format",
+        "hint": "Keep JPEG or PNG. GIF and WebP use PNG with transparency, JPEG otherwise.",
+        "default": "keep",
+        "condition": {
+          "type": "chat"
+        },
+        "options": [
+          "keep",
+          "jpeg",
+          "png"
+        ]
       }
     }
   },
@@ -994,6 +1084,25 @@
     "default": [],
     "profile": true
   },
+  "respond_to_bare_mention": {
+    "type": "bool",
+    "description": "Reply to a group mention without a message",
+    "default": true,
+    "profile": true
+  },
+  "show_group_name": {
+    "type": "bool",
+    "description": "Include the group name in model input",
+    "default": false,
+    "profile": true
+  },
+  "group_context": {
+    "type": "bool",
+    "description": "Include recent group messages from the message archive",
+    "hint": "Requires Core message archiving. When disabled, no archived messages are added.",
+    "default": false,
+    "profile": true
+  },
   "member_sessions": {
     "type": "bool",
     "description": "Separate group conversations by member",
@@ -1053,7 +1162,7 @@
   "datetime_prompt": {
     "type": "bool",
     "description": "Add current date and time to the system prompt",
-    "default": false,
+    "default": true,
     "profile": true
   },
   "timezone": {

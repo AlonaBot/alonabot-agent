@@ -73,6 +73,10 @@ func chatParams(official bool, request provider.Request) openai.ChatCompletionNe
 	} else {
 		params.MaxTokens = openai.Int(int64(request.MaxTokens))
 	}
+	if request.ReasoningLevel != "" {
+		// 等级值由配置声明，兼容端点可能使用上游自定义名称，原样传递。
+		params.ReasoningEffort = shared.ReasoningEffort(request.ReasoningLevel)
+	}
 	for _, tool := range request.Tools {
 		function := shared.FunctionDefinitionParam{Name: tool.Name, Description: openai.String(tool.Description)}
 		// Schema 已在请求入口验证为对象，按 RawMessage 保留所有字段及数字原文。
@@ -164,6 +168,9 @@ func responsesParams(model string, request provider.Request) (responses.Response
 	}
 	if len(systems) > 0 {
 		params.Instructions = openai.String(strings.Join(systems, "\n\n"))
+	}
+	if request.ReasoningLevel != "" {
+		params.Reasoning = shared.ReasoningParam{Effort: shared.ReasoningEffort(request.ReasoningLevel)}
 	}
 	for _, tool := range request.Tools {
 		function := responses.FunctionToolParam{Name: tool.Name, Description: openai.String(tool.Description), Strict: openai.Bool(false)}

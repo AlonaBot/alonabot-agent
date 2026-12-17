@@ -26,17 +26,22 @@ type conversationInput struct {
 // attachment 将可复用来源与钩子可见的描述分开保存。
 func (input *conversationInput) attachment(at string, source message.MediaSource, mime, filename string) {
 	input.Attachments[at] = source
+	input.Media = append(input.Media, mediaMetadata(source, mime, filename))
+}
+
+// mediaMetadata 按片段声明、来源声明、入站声明的顺序回填 MIME 并记录入站体积。
+func mediaMetadata(source message.MediaSource, mime, filename string) llm.MediaPart {
 	part := llm.MediaPart{MIME: mime, Filename: filename}
-	if source.MIME != "" {
+	if part.MIME == "" {
 		part.MIME = source.MIME
 	}
 	if incoming := source.Incoming; incoming != nil {
 		part.Size = incoming.Size
-		if incoming.MIME != "" {
+		if part.MIME == "" {
 			part.MIME = incoming.MIME
 		}
 	}
-	input.Media = append(input.Media, part)
+	return part
 }
 
 // resolveConversationChain 保持入站片段次序，按 SDK 结果展开转发和引用并补回命令引用。
@@ -81,7 +86,7 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if err := input.readChain(c, chain, "message", addressed, false); err != nil {
 		return nil, errors.Join(err, referenceError)
 	}
-	if addressed && strings.TrimSpace(input.Text.String()) == "" {
+	if addressed && MentionOnly(c.Event()) {
 		input.Text.Reset()
 		input.Text.WriteString(c.T("agent.mention_only"))
 	}
@@ -102,6 +107,7 @@ func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain mess
 			text, ok := segment.(message.TextSegment)
 			prefix = ok && strings.TrimSpace(text.Text) == ""
 			if mention, ok := segment.(message.MentionSegment); ok && mention.ExternalUserID == c.Event().AccountID {
+				prefix = true
 				continue
 			}
 		}

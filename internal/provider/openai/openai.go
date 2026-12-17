@@ -94,25 +94,25 @@ func streamOptions(connection provider.Connection, httpClient *transport.Connect
 }
 
 // ListModels 读取 Chat Completions 连接的模型 ID 与可选的端点说明。
-func (c *OpenAIProvider) ListModels(ctx context.Context) ([]string, string, error) {
+func (c *OpenAIProvider) ListModels(ctx context.Context) ([]provider.ListedModel, string, error) {
 	return listModels(ctx, c.connection)
 }
 
 // ListModels 读取 Responses 连接的模型 ID 与可选的端点说明。
-func (c *OpenAIResponsesProvider) ListModels(ctx context.Context) ([]string, string, error) {
+func (c *OpenAIResponsesProvider) ListModels(ctx context.Context) ([]provider.ListedModel, string, error) {
 	return listModels(ctx, c.connection)
 }
 
 // listModels 读取 OpenAI 两种策略共用的模型列表响应。
-func listModels(ctx context.Context, connection *transport.Connection) ([]string, string, error) {
-	return connection.ListModels(ctx, "models", "", func(list transport.ModelPage) ([]string, string, error) {
+func listModels(ctx context.Context, connection *transport.Connection) ([]provider.ListedModel, string, error) {
+	return connection.ListModels(ctx, "models", "", func(list transport.ModelPage) ([]provider.ListedModel, string, error) {
 		if list.Entries == nil {
 			return nil, "", transport.ErrMissingModelList
 		}
 
-		ids := make([]string, 0, len(list.Entries))
+		ids := make([]provider.ListedModel, 0, len(list.Entries))
 		for _, entry := range list.Entries {
-			ids = append(ids, entry.ID)
+			ids = append(ids, entry.Listed(entry.ID))
 		}
 		return ids, "", nil
 	})

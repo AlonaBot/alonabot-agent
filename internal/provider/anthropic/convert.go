@@ -55,6 +55,10 @@ func anthropicParams(model string, request provider.Request) anthropic.MessageNe
 		extra["system"] = strings.Join(systems, "\n\n")
 	}
 	params.SetExtraFields(extra)
+	if request.ReasoningLevel != "" {
+		// 按配置声明的等级原样传递，取值是否被接受由管理员负责。
+		params.OutputConfig.Effort = anthropic.OutputConfigEffort(request.ReasoningLevel)
+	}
 	for _, tool := range request.Tools {
 		params.Tools = append(params.Tools, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 			Name: tool.Name, Description: anthropic.String(tool.Description),

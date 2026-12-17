@@ -63,9 +63,11 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 | `providers` | 提供商连接：名称、协议、服务地址和 API 密钥 | 未指定；协议与地址随模板变化 |
 | `models` | 模型配置，关联提供商与远端模型 ID | 未指定 |
 | `models[].type` | 模型类型；对话使用 `chat` | `chat` |
-| `models[].max_tokens` | 对话模型的最大输出 token 数，至少为 1 | `2048` |
-| `models[].context_window` | 模型上下文容量（token），应大于最大输出；0 表示未知 | `0` |
-| `models[].input_modalities` | 文本以外的输入模态，当前可直接发送图片 | `[]` |
+| `models[].max_output_tokens` | 最大输出 token 数，0 表示自动，未知时使用 2048 | `0` |
+| `models[].context_window` | 上下文容量（token），0 表示自动，手工值应大于配置的最大输出 | `0` |
+| `models[].input_modalities` | `[]` 自动同步，`["text"]` 表示仅文本 | `[]` |
+| `models[].reasoning_levels` | 离散思考等级，如 `medium`、`high`、`max`；`[]` 自动同步 | `[]` |
+| `models[].reasoning_default` | 会话未选择时使用的等级，必须与 `reasoning_levels` 同时填写并属于该集合 | 未指定 |
 | `chat_model` | 使用的对话模型配置名称 | 未指定 |
 | `default_persona` | 当前配置文件选择的人设 | 未指定 |
 | `history_entries` | 裁剪模式或容量未知时的历史条数 | `20` |
@@ -87,7 +89,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 
 提供商协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 和 `ollama-chat`。
 
-管理员可通过 `/provider`、`/persona` 和 `/profile` 切换对话模型、人设和配置文件。自由对话默认开启私聊与群聊提及或回复，其中 `mention` 包含群聊提及和回复。已保存的显式 `triggers` 值保持不变，包括用于关闭自由对话的 `[]`。
+管理员可通过 `/provider`、`/persona` 和 `/profile` 切换对话模型、人设和配置文件。用户可用 `/think`、`/think <等级>` 和 `/think reset` 查看、选择或恢复当前会话所用聊天模型的思考等级。自由对话默认开启私聊与群聊提及或回复，其中 `mention` 包含群聊提及和回复。已保存的显式 `triggers` 值保持不变，包括用于关闭自由对话的 `[]`。
 
 管理员可使用 `agent/shell` 工具在 Core 主机的 Agent 数据目录中运行命令，获取完整 stdout、stderr 和退出码；在 WebUI 工具设置中可选择 `allow`、`confirm` 或 `deny` 策略。
 

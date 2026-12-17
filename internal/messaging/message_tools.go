@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
@@ -29,35 +30,42 @@ const (
 	messageFormatPageSize = 20 // 格式发现按用途分页，每页最多 20 个声明。
 )
 
-// messageCall 供交互与任务共用取消、翻译和显式发送；SendTo 保留原调用的父链。
-type messageCall interface {
+// BackgroundCall 提供本轮调用上下文、翻译、配置与显式目标发送。
+type BackgroundCall interface {
 	context.Context
+	Config() config.Config
 	T(string, ...any) string
 	SendTo(string, message.Content, ...sendapi.Options) (*message.SendResult, error)
 }
 
 // Round 固定目标格式与本轮附件，按投递顺序保存正文、富消息及工具活动记录。
 type Round struct {
-	ToolCalls []agentmemory.ToolCallRecord
+	ToolCalls  []agentmemory.ToolCallRecord
+	OnDelivery func(string, []Receipt) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
 
-	context      messageCall
-	conversation *sdk.ContinuationContext // 定时轮次为 nil。
-	target       Target
-	accountID    string                         // 当前交互事件所属实例的机器人平台账号；定时轮次没有入站事件。
-	scheduled    bool                           // 构造时由 conversation 是否为 nil 确定。
-	description  *message.OutboundDescription   // 本轮开始时查询的目标声明。
-	attachments  map[string]message.MediaSource // 借用当前输入的路径映射；定时轮次为 nil。
-	History      []agentmemory.Entry            // 按正文与富消息提交顺序追加；富消息保存文字摘要与回执。
+	context                BackgroundCall
+	conversation           *sdk.ContinuationContext // 仅定时任务为 nil，服务延续没有入站事件。
+	target                 Target
+	accountID              string                         // 当前交互事件所属实例的机器人平台账号；定时轮次没有入站事件。
+	scheduled              bool                           // 无入站事件时按显式目标投递，禁用交互附件与本地路径。
+	description            *message.OutboundDescription   // 本轮开始时查询的目标声明。
+	attachments            map[string]message.MediaSource // 借用当前输入的路径映射；定时轮次为 nil。
+	retainedFormats        map[agentmemory.FormatReference]bool
+	inspectedFormats       map[agentmemory.FormatReference]bool
+	reuseFormatDefinitions bool
+	History                []agentmemory.Entry // 按正文与富消息提交顺序追加；富消息保存文字摘要与回执。
 }
 
 // NewMessageRound 查询当前目标的格式声明，固定本轮发送权限与可用输入附件。
-func NewMessageRound(c messageCall, target Target, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*Round, error) {
-	r := &Round{context: c, conversation: conversation, target: target, scheduled: conversation == nil, attachments: attachments}
+func NewMessageRound(c BackgroundCall, target Target, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*Round, error) {
+	r := &Round{context: c, conversation: conversation, target: target, scheduled: conversation == nil || conversation.Event() == nil, attachments: attachments}
 	var err error
-	if r.scheduled {
+	if conversation == nil {
 		r.description, err = sendapi.GetMessageFormats(c, target.SID)
 	} else {
-		r.accountID = conversation.Event().AccountID
+		if !r.scheduled {
+			r.accountID = conversation.Event().AccountID
+		}
 		r.description, err = conversation.GetMessageFormats(target.SID)
 	}
 	return r, err
@@ -65,10 +73,11 @@ func NewMessageRound(c messageCall, target Target, conversation *sdk.Continuatio
 
 // AddTools 为当前目标登记常驻发送和格式发现工具，并应用当前操作策略。
 func (r *Round) AddTools(catalog *agenttools.Catalog) {
+	r.enableFormatRestoration(catalog.Policy(agenttools.MessageFormatOperation))
 	catalog.AddLocal(agenttools.SendMessageOperation, agenttools.Tool{Local: r.sendMessage, Definition: provider.Tool{Name: SendMessageToolName, Description: r.sendDescription(), InputSchema: r.sendSchema()}})
 	catalog.AddLocal(agenttools.MessageFormatOperation, agenttools.Tool{Local: r.getMessageFormat, Definition: provider.Tool{Name: messageFormatToolName,
-		Description: "Inspect message formats supported by this target. Set type for complete fields, limits and a sendable example; add combine_with for combination rules. Use query and cursor to discover platform extensions by purpose.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"type":{"type":"string"},"combine_with":{"type":"array","items":{"type":"string"}},"query":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}`)}})
+		Description: "Inspect message formats supported by this target. Set type (and optionally version) for complete fields, limits and a sendable example; add combine_with for combination rules. Use query and cursor to discover platform extensions by purpose.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"type":{"type":"string"},"version":{"type":"integer","minimum":1},"combine_with":{"type":"array","items":{"type":"string"}},"query":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}`)}})
 }
 
 // sendDescription 说明目标支持状态、富消息用途及投递回执的处理要求。
@@ -203,6 +212,7 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 	// 1. 区分按名称查详情与按用途发现扩展，拒绝混用参数和显式 null。
 	var input struct {
 		Type        *string   `json:"type"`
+		Version     *uint32   `json:"version"`
 		CombineWith *[]string `json:"combine_with"`
 		Query       *string   `json:"query"`
 		Cursor      *string   `json:"cursor"`
@@ -218,13 +228,17 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 	_, hasQuery := fields["query"]
 	_, hasCursor := fields["cursor"]
 	_, hasCombination := fields["combine_with"]
+	_, hasVersion := fields["version"]
 	for _, value := range fields {
 		if bytes.Equal(bytes.TrimSpace(value), []byte(jsonNull)) {
 			return "", errcode.InvalidArgument.New("format arguments must be strings or arrays, not null")
 		}
 	}
-	if hasType == hasQuery || hasType && hasCursor || hasQuery && hasCombination {
-		return "", errcode.InvalidArgument.New("choose type/combine_with or query/cursor")
+	if hasType == hasQuery || hasType && hasCursor || hasQuery && (hasCombination || hasVersion) {
+		return "", errcode.InvalidArgument.New("choose type/version/combine_with or query/cursor")
+	}
+	if input.Version != nil && *input.Version == 0 {
+		return "", errcode.InvalidArgument.New("format version must be positive")
 	}
 	if err := toolapi.Authorize(r.context, agenttools.MessageFormatOperation, agenttools.ConfirmSummary(string(arguments)), toolapi.ReadOnly); err != nil {
 		return "", err
@@ -252,10 +266,10 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 				return "", errcode.InvalidArgument.New("invalid format cursor")
 			}
 		}
-		entries := make([]map[string]string, 0)
+		entries := make([]map[string]any, 0)
 		end := min(offset+messageFormatPageSize, len(matches))
 		for _, format := range matches[offset:end] {
-			entries = append(entries, map[string]string{"name": format.Name, "description": format.Description})
+			entries = append(entries, map[string]any{"name": format.Name, "version": format.Version, "description": format.Description})
 		}
 		result := map[string]any{"formats": entries}
 		if end < len(matches) {
@@ -266,14 +280,16 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 
 	// 3. 名称查询返回全部声明版本，并附上涉及所选格式的组合规则。
 	formats := []map[string]any{}
+	var inspected []message.MessageFormat
 	for _, format := range r.description.Formats {
-		if format.Name == *input.Type {
+		if format.Name == *input.Type && (input.Version == nil || format.Version == *input.Version) {
 			formats = append(formats, r.agentFormat(format, false))
 		}
 	}
 	for _, format := range r.description.Extensions {
-		if format.Name == *input.Type {
+		if format.Name == *input.Type && (input.Version == nil || format.Version == *input.Version) {
 			formats = append(formats, r.agentFormat(format, true))
+			inspected = append(inspected, format)
 		}
 	}
 	if len(formats) == 0 {
@@ -294,7 +310,7 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 			}
 		}
 	}
-	return MessageJSON(map[string]any{"formats": formats, "combinations": rules}), nil
+	return r.formatResult(formats, rules, inspected)
 }
 
 // agentFormat 生成面向模型的格式视图，保留限额、示例、来源和组合所需字段。

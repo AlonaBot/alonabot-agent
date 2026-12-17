@@ -40,6 +40,7 @@ type CompactHooks interface {
 // Context 保存一轮的原始历史与可压缩视图；成功 Prepare 后整体替换，失败保留上一份视图。
 type Context struct {
 	Hooks          CompactHooks
+	RetainTools    func([]agentmemory.Entry, []provider.Tool) []provider.Tool // 候选历史缩减时移除失效工作集，保留本轮加载。
 	Focus          string
 	pending        []hook.CompactOutcome
 	agent          *Coordinator
@@ -53,7 +54,7 @@ type Context struct {
 	images         map[uint64]agentmemory.Image // 按图片编号索引的已保存图片；缺失的图片以占位文本重放，nil 表示全部缺失
 	covered        uint64                       // 已被检查点覆盖的最后一条历史序号（含）；0 表示没有覆盖
 	Summary        string                       // 覆盖范围内历史的滚动摘要；truncate 模式或尚未摘要时为空
-	Working        []provider.Message           // 本轮工具循环中仍原样发送的消息，assistant 调用与 user 结果成对出现
+	Working        []provider.Message           // 本轮原样发送的转向、回复与工具活动
 	WorkingCount   int                          // 调用方 request.Messages 中已并入 working 的条数；prepare 只追加其后的新消息
 	WorkingSummary string                       // 已移出 working 的工具活动摘要；truncate 模式下为空
 	warnedCapacity map[string]bool              // 已警告缺少 context_window 的模型名，每轮每个模型只警告一次
@@ -61,7 +62,7 @@ type Context struct {
 }
 
 // NewCompressionContext 按有效压缩策略区分历史、冻结记忆与检查点，拒绝序号无效的检查点。
-func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Values, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
+func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Config, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
 	policy, err := a.Configuration.Compression(values)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCompression, err)
@@ -193,13 +194,22 @@ func (s *Context) visibleHistory(legacy bool) []agentmemory.Entry {
 	return history
 }
 
+// RetainedHistory 返回当前模型能重放的历史轮次，跳过压缩和容量限制移除的条目。
+func (s *Context) RetainedHistory(model *agentconfig.Model) []agentmemory.Entry {
+	return s.visibleHistory(model.ContextWindow == 0)
+}
+
 // Build 按固定前缀、摘要、历史、本轮输入和工具活动顺序组装 Provider 消息。
 func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
 	messages := slices.Clone(prefix)
 	if !legacy && s.Summary != "" {
 		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier conversation summary]\n" + s.Summary})
 	}
-	for _, entry := range s.visibleHistory(legacy) {
+	history := s.visibleHistory(legacy)
+	if s.RetainTools != nil {
+		request.Tools = s.RetainTools(history, request.Tools)
+	}
+	for _, entry := range history {
 		messages = append(messages, agentmemory.ReplayImages(entry, s.images, model.AcceptsImages()))
 	}
 	messages = append(messages, suffix...)
@@ -209,6 +219,17 @@ func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Mess
 	request.Messages = append(messages, s.Working...)
 
 	return request
+}
+
+// HistoryMessages 按下一轮请求的顺序返回摘要之后的历史消息，图片以占位文本重放；
+// contextWindow 为 0 时按历史条数上限截取，与 Prepare 的模型视图选择一致。
+func (s *Context) HistoryMessages(contextWindow int) []provider.Message {
+	entries := s.visibleHistory(contextWindow == 0)
+	messages := make([]provider.Message, 0, len(entries))
+	for _, entry := range entries {
+		messages = append(messages, agentmemory.ReplayImages(entry, nil, false))
+	}
+	return messages
 }
 
 // Prepare 在副本上裁剪或摘要上下文，成功后整体发布模型视图及必要检查点。
@@ -246,6 +267,9 @@ func (s *Context) Prepare(model *agentconfig.Model, prefix, suffix []provider.Me
 	// 2. system 区、工具定义和本轮输入原样保留，只压缩历史和已完成的工具活动；固定部分已占满输入预算时报错。
 	fixed := request
 	fixed.Messages = append(slices.Clone(prefix), suffix...)
+	if s.RetainTools != nil {
+		fixed.Tools = s.RetainTools(nil, request.Tools)
+	}
 	fixedTokens := s.agent.Estimate(model, fixed)
 	if fixedTokens >= budget {
 		return provider.Request{}, fmt.Errorf("%w: model %s input budget %d is exhausted by system instructions, tools and current input (estimated %d tokens)", ErrCompression, model.Name, budget, fixedTokens)
@@ -374,16 +398,29 @@ func (s *Context) reduce(model *agentconfig.Model, target, needed int, force boo
 		return true, nil
 	}
 
-	// 2. 历史用尽后处理工具活动。工具循环一次追加 assistant 调用和 user 结果，按整组处理，保留最新一组。
-	if len(s.Working) > 2 {
+	// 2. 看到下一组调用后才移出最早一组。转向和正文留在原位，钩子拆开的多条工具结果随调用一起处理。
+	start := -1
+	for i, message := range s.Working {
+		if len(message.ToolCalls) == 0 {
+			continue
+		}
+		if start < 0 {
+			start = i
+			continue
+		}
+
+		end := start + 1
+		for end < i && len(s.Working[end].ToolResults) > 0 {
+			end++
+		}
 		if s.Policy.Mode == agentconfig.CompressionSummary {
-			summary, err := s.summarize(s.summaryModel(model), s.WorkingSummary, s.Working[:2], target/summaryBudgetParts)
+			summary, err := s.summarize(s.summaryModel(model), s.WorkingSummary, s.Working[start:end], target/summaryBudgetParts)
 			if err != nil {
 				return false, err
 			}
 			s.WorkingSummary = summary
 		}
-		s.Working = s.Working[2:]
+		s.Working = slices.Delete(s.Working, start, end)
 		return true, nil
 	}
 
@@ -426,7 +463,7 @@ func (s *Context) publish() (bool, error) {
 	}
 
 	if settings.ResetGeneration != s.generation {
-		return false, errors.New("conversation was reset during compression")
+		return false, agentmemory.ErrConversationReset
 	}
 
 	entries, err := agentmemory.ReadConversation(s.ctx, s.session)

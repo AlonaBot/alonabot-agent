@@ -8,15 +8,33 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
 
+// imageRestorer 为整轮缓存转述，每次尝试按实际模型恢复原图或转述，包括钩子替换后的消息。
+func (a *Engine) imageRestorer(ctx context.Context, db *gorm.DB, captionModel *agentconfig.Model, images []provider.Image, paths []string) func(*agentconfig.Model, *provider.Message) *string {
+	var caption *string
+	return func(model *agentconfig.Model, current *provider.Message) *string {
+		if model.AcceptsImages() {
+			current.Images = images
+			return nil
+		}
+		if captionModel == nil || len(images) == 0 {
+			return nil
+		}
+		if caption == nil {
+			caption = new(a.captionImages(ctx, db, captionModel, "", images, paths))
+		}
+		current.Content = *caption + current.Content
+		return caption
+	}
+}
+
 // captionImages 按输入顺序转述图片并记录来源，单图失败时保留图片占位。
-func (a *Engine) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model *agentconfig.Model, text string, images []provider.Image, paths []string) string {
+func (a *Engine) captionImages(c context.Context, db *gorm.DB, model *agentconfig.Model, text string, images []provider.Image, paths []string) string {
 	var content strings.Builder
 	for index, image := range images {
 		if len(paths) > 0 {
@@ -39,11 +57,11 @@ func (a *Engine) captionImages(c *sdk.ContinuationContext, db *gorm.DB, model *a
 
 // describeImage 请求单张图片转述，空响应和上游失败交给调用路径处理。
 func (a *Engine) describeImage(c context.Context, db *gorm.DB, model *agentconfig.Model, image provider.Image) (string, error) {
-	request := provider.Request{Model: model.Model, MaxTokens: model.MaxTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
+	request := provider.Request{Model: model.Model, MaxTokens: model.MaxOutputTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
 	var description strings.Builder
 	started := time.Now()
 	slog.Info(fmt.Sprintf("Agent is requesting image caption model %s", model.Name), "model", model.Name)
-	stream := a.Configuration.RetryStream(c, model, false, nil, nil)
+	stream := a.Configuration.RetryStream(c, model, false, nil, nil, nil)
 	_, result, err := stream(request, func(event provider.Event) error {
 		description.WriteString(event.Text)
 		return c.Err()

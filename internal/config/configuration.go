@@ -3,7 +3,9 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -24,6 +26,7 @@ const (
 // Provider 保存具名连接与目录中同一连接的模型共用的策略。
 type Provider struct {
 	Name        string
+	Protocol    provider.Protocol
 	Strategy    provider.Provider
 	keys        []providerKey
 	maxAttempts int64
@@ -49,23 +52,37 @@ const (
 
 // Model 关联具名模型、所属 Provider 及输入输出容量。
 type Model struct {
-	Name            string // 配置中的模型名，请求与配置引用都用它。
-	Provider        *Provider
-	ModelType       string                      // model* 常量之一。
-	MaxTokens       int                         // 单次请求的输出上限，只有 chat 模型配置。
-	Model           string                      // 发给提供商的远端模型 ID。
-	InputModalities []string                    // 文本以外的输入模态。
-	ContextWindow   int                         // 0 表示尚未配置容量，聊天沿用历史条数。
-	readyAt         []atomic.Pointer[time.Time] // 按供应商密钥顺序保存各自的恢复时间。
+	manual                     provider.Capabilities
+	catalogEntry               string
+	imageMaxEdge, imageQuality int
+	imageFormat                string
+	Name                       string // 配置中的模型名，请求与配置引用都用它。
+	Provider                   *Provider
+	ModelType                  string                      // model* 常量之一。
+	MaxOutputTokens            int                         // 单次请求的输出上限，只有 chat 模型配置。
+	Model                      string                      // 发给提供商的远端模型 ID。
+	InputModalities            []string                    // 文本以外的输入模态。
+	ReasoningLevels            []string                    // 合并后的可选思考等级，空表示未声明。
+	DefaultReasoningLevel      string                      // 未选择时使用的默认等级，空表示未声明。
+	ContextWindow              int                         // 0 表示尚未配置容量，聊天沿用历史条数。
+	readyAt                    []atomic.Pointer[time.Time] // 按供应商密钥顺序保存各自的恢复时间。
 }
 
 // ModalityImage 对应 SDK MediaPart.Modality 对图片返回的模态名。
 const ModalityImage = "image"
 
+// ReasoningLevel 返回指定选择对该模型生效的思考等级；未选择或选择已不再声明时用模型默认值。
+func (m *Model) ReasoningLevel(selected string) string {
+	if slices.Contains(m.ReasoningLevels, selected) {
+		return selected
+	}
+	return m.DefaultReasoningLevel
+}
+
 // AcceptsImages 判断模型是否启用图片输入。
 func (m *Model) AcceptsImages() bool { return slices.Contains(m.InputModalities, ModalityImage) }
 
-// MigrateModels 在补默认值前迁移供应商和图片配置，已有新字段优先。
+// MigrateModels 在补默认值前迁移供应商、输出上限和图片配置，已有新字段优先。
 func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &root); err != nil {
@@ -120,6 +137,14 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 	}
 	changed = false
 	for i, m := range models {
+		if old, ok := m["max_tokens"]; ok {
+			// 只有旧键的 2048 表示缺省，新键显式填写 2048 仍是手工上限。
+			if m["max_output_tokens"] == nil && string(old) != "2048" {
+				m["max_output_tokens"] = old
+			}
+			delete(m, "max_tokens")
+			changed = true
+		}
 		old, ok := m["image_input"]
 		if !ok {
 			continue
@@ -128,8 +153,7 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 			switch string(old) {
 			case "true":
 				m["input_modalities"] = json.RawMessage(`["image"]`)
-			case "false":
-				m["input_modalities"] = json.RawMessage(`[]`)
+			case "false": // 旧版关闭图片输入对应空列表。
 			default:
 				return nil, fmt.Errorf("$.models[%d].image_input: expected boolean", i)
 			}
@@ -150,10 +174,12 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 
 // Configuration 保存启动时通过校验的 Provider、模型与全局配置，生命周期内由各领域只读使用。
 type Configuration struct {
+	capabilities             *capabilityStore
 	proxyURL                 *url.URL
 	providers                []Provider
 	Catalog                  []Model
-	HistoryEntries           int // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
+	TurnResultRetention      time.Duration // 插件轮次终态等待领取的最长时间。
+	HistoryEntries           int           // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
 	MCPServers               []agentmcp.Server
 	SkillsDir                string
 	LLMServiceAllowedPlugins []string // 可调用 llm 服务的插件 ID，"*" 表示全部。
@@ -164,9 +190,14 @@ type Configuration struct {
 }
 
 // ReadConfiguration 校验 Provider、模型和全局配置，错误附带对应配置路径。
-func ReadConfiguration(values config.Values) (Configuration, error) {
+func ReadConfiguration(values config.Config) (Configuration, error) {
 	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，非 Ollama 协议必须有 API Key。
 	result := Configuration{HistoryEntries: int(values.Int("history_entries"))}
+	seconds := values.Int("turn_result_retention_seconds")
+	if seconds <= 0 || seconds > math.MaxInt64/int64(time.Second) {
+		return Configuration{}, fmt.Errorf("$.turn_result_retention_seconds: expected positive seconds within duration range")
+	}
+	result.TurnResultRetention = time.Duration(seconds) * time.Second
 	result.LLMServiceAllowedPlugins = values.Strings("llm_service_allowed_plugins")
 	result.HookAllowedPlugins = values.Strings("hook_allowed_plugins")
 	if _, err := PromptTimezone(values.String("timezone")); err != nil {
@@ -199,7 +230,7 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 			return Configuration{}, fmt.Errorf("%s.base_url: must be HTTP(S) without credentials, query, or fragment", path)
 		}
 		client := newProviderClient(connection)
-		p := Provider{Name: name, maxAttempts: item.Int("max_attempts"), cooldown: values.Bool("cooldown_enabled")}
+		p := Provider{Name: name, Protocol: protocol, maxAttempts: item.Int("max_attempts"), cooldown: values.Bool("cooldown_enabled")}
 		if p.maxAttempts < 1 {
 			return Configuration{}, fmt.Errorf("%s.max_attempts: must be at least 1", path)
 		}
@@ -243,23 +274,79 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 		if selected.Provider == nil {
 			return Configuration{}, fmt.Errorf("%s.provider: must name a configured provider", path)
 		}
+		selected.catalogEntry = strings.TrimSpace(item.String("catalog_entry"))
+		if selected.catalogEntry != "" {
+			vendor, id, ok := strings.Cut(selected.catalogEntry, "/")
+			if !ok || vendor == "" || id == "" {
+				return Configuration{}, fmt.Errorf("%s.catalog_entry: expected provider/model", path)
+			}
+		}
+		for key, target := range map[string]**bool{"tool_call": &selected.manual.ToolCall, "structured_output": &selected.manual.StructuredOutput} {
+			switch item.String(key) {
+			case "auto":
+			case "supported":
+				*target = new(true)
+			case "unsupported":
+				*target = new(false)
+			default:
+				return Configuration{}, fmt.Errorf("%s.%s: expected auto, supported or unsupported", path, key)
+			}
+		}
 		if selected.ModelType == ModelChat {
+			selected.imageMaxEdge = int(item.Int("image_max_edge"))
+			selected.imageQuality = int(item.Int("image_quality"))
+			selected.imageFormat = item.String("image_format")
+			if selected.imageMaxEdge < 0 || selected.imageQuality < 1 || selected.imageQuality > 100 || !slices.Contains([]string{formatKeep, formatJPEG, formatPNG}, selected.imageFormat) {
+				return Configuration{}, fmt.Errorf("%s: invalid image resizing settings", path)
+			}
 			selected.readyAt = make([]atomic.Pointer[time.Time], len(selected.Provider.keys))
-			selected.MaxTokens = int(item.Int("max_tokens"))
+			selected.MaxOutputTokens = int(item.Int("max_output_tokens"))
+			selected.ReasoningLevels = item.Strings("reasoning_levels")
+			selected.DefaultReasoningLevel = item.String("reasoning_default")
+			if provider.AppliesReasoningLevel(selected.Provider.Protocol) {
+				if err := validateReasoningLevels(selected.Provider.Protocol, selected.ReasoningLevels); err != nil {
+					return Configuration{}, fmt.Errorf("%s.reasoning_levels: %w", path, err)
+				}
+				if err := validateReasoningDefault(selected.ReasoningLevels, selected.DefaultReasoningLevel); err != nil {
+					return Configuration{}, fmt.Errorf("%s.reasoning_default: %w", path, err)
+				}
+			} else {
+				// 无法映射思考等级的协议忽略手工值，避免填一次就让整个配置不可读；/think 会说明原因。
+				selected.ReasoningLevels = nil
+				selected.DefaultReasoningLevel = ""
+			}
 			selected.InputModalities = item.Strings("input_modalities")
 			for _, modality := range selected.InputModalities {
 				switch modality {
+				case "text":
+					if len(selected.InputModalities) != 1 {
+						return Configuration{}, fmt.Errorf("%s.input_modalities: text must be the only modality", path)
+					}
+					selected.InputModalities = []string{}
+					selected.manual.InputModalities = selected.InputModalities
 				case ModalityImage, "file", "video", "audio":
 				default:
 					return Configuration{}, fmt.Errorf("%s.input_modalities: unknown modality %q", path, modality)
 				}
 			}
 			selected.ContextWindow = int(item.Int("context_window"))
-			if selected.MaxTokens < 1 {
-				return Configuration{}, fmt.Errorf("%s.max_tokens: must be at least 1", path)
+			if selected.MaxOutputTokens < 0 {
+				return Configuration{}, fmt.Errorf("%s.max_output_tokens: must be non-negative", path)
 			}
-			if selected.ContextWindow < 0 || selected.ContextWindow > 0 && selected.ContextWindow <= selected.MaxTokens {
-				return Configuration{}, fmt.Errorf("%s.context_window: must be zero or greater than max_tokens", path)
+			if selected.ContextWindow < 0 || selected.ContextWindow > 0 && selected.ContextWindow <= selected.MaxOutputTokens {
+				return Configuration{}, fmt.Errorf("%s.context_window: must be zero or greater than max_output_tokens", path)
+			}
+			selected.manual.ContextWindow = selected.ContextWindow
+			selected.manual.MaxTokens = selected.MaxOutputTokens
+			if len(selected.ReasoningLevels) > 0 {
+				selected.manual.ReasoningLevels = selected.ReasoningLevels
+				selected.manual.ReasoningDefault = selected.DefaultReasoningLevel
+			}
+			if len(selected.InputModalities) > 0 {
+				selected.manual.InputModalities = selected.InputModalities
+			}
+			if selected.MaxOutputTokens == 0 {
+				selected.MaxOutputTokens = defaultOutput
 			}
 		} else if !supportsModelType(selected.Provider.Strategy, selected.ModelType) {
 			return Configuration{}, fmt.Errorf("%s.type: %w", path, errUnsupportedModelCapability)
@@ -285,8 +372,8 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 	}
 	if name := values.String("image_caption_model"); name != "" {
 		selected := result.Model(name)
-		if selected == nil || selected.ModelType != ModelChat || !selected.AcceptsImages() {
-			return Configuration{}, fmt.Errorf("$.image_caption_model: must name a configured chat model with image in input_modalities")
+		if selected == nil || selected.ModelType != ModelChat || selected.manual.InputModalities != nil && !selected.AcceptsImages() {
+			return Configuration{}, fmt.Errorf("$.image_caption_model: expected a chat model compatible with image input")
 		}
 	}
 	result.ImageCaptionPrompt = values.String("image_caption_prompt")
@@ -301,6 +388,38 @@ func ReadConfiguration(values config.Values) (Configuration, error) {
 	}
 	result.MCPServers = servers
 	return result, nil
+}
+
+// validateReasoningLevels 校验手工思考等级的名称是否唯一且被协议接受。
+func validateReasoningLevels(protocol provider.Protocol, levels []string) error {
+	declared := make(map[string]bool, len(levels))
+	for _, level := range levels {
+		if level == "" {
+			return errors.New("levels must be non-empty")
+		}
+		if declared[level] {
+			return fmt.Errorf("duplicate level %q", level)
+		}
+		if !provider.ReasoningLevelAllowed(protocol, level) {
+			return fmt.Errorf("level %q is not accepted by protocol %q", level, protocol)
+		}
+		declared[level] = true
+	}
+	return nil
+}
+
+// validateReasoningDefault 校验默认思考等级随等级集合一起声明且属于该集合。
+func validateReasoningDefault(levels []string, fallback string) error {
+	if fallback == "" {
+		return nil
+	}
+	if len(levels) == 0 {
+		return errors.New("must be declared together with reasoning_levels")
+	}
+	if !slices.Contains(levels, fallback) {
+		return fmt.Errorf("level %q is not declared in reasoning_levels", fallback)
+	}
+	return nil
 }
 
 // validProviderBaseURL 检查 Provider 地址的 HTTP 协议、主机及凭据和查询约束。
@@ -322,6 +441,9 @@ func (s *Configuration) provider(name string) *Provider {
 
 // Model 返回配置名称对应的模型，缺少该名称时返回 nil。
 func (s *Configuration) Model(name string) *Model {
+	if s.capabilities != nil {
+		return s.capabilities.current.Load().models[name]
+	}
 	for i := range s.Catalog {
 		if s.Catalog[i].Name == name {
 			return &s.Catalog[i]

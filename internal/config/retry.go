@@ -52,8 +52,14 @@ func (e *attemptFailure) Error() string {
 // Unwrap 返回原始失败原因以保留错误码和取消语义。
 func (e *attemptFailure) Unwrap() error { return e.cause }
 
-// RetryStream 固定去重的回退链，按配置尝试当前模型；已交付内容后返回完整失败记录。
-func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
+// AttemptedModel 判断错误链是否记录了至少一次实际模型请求；没有请求时 model 字段不可信。
+func AttemptedModel(err error) bool {
+	var failure *attemptFailure
+	return errors.As(err, &failure)
+}
+
+// RetryStream 固定去重的回退链，按配置尝试当前模型；reasoning 保存会话对各模型的思考等级选择。
+func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, reasoning map[string]string, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
 	// 1. 固定去重后的回退链，保持配置中的候选顺序。
 	models := []*Model{selected}
 	seen := map[string]bool{selected.Name: true}
@@ -115,9 +121,11 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 				}
 				current := request
 				current.Model = model.Model
-				if current.MaxTokens == 0 || current.MaxTokens > model.MaxTokens {
-					current.MaxTokens = model.MaxTokens
+				if current.MaxTokens == 0 || current.MaxTokens > model.MaxOutputTokens {
+					current.MaxTokens = model.MaxOutputTokens
 				}
+				// 每次尝试按实际模型解析思考等级，回退后使用目标模型自己的选择或默认值。
+				current.ReasoningLevel = model.ReasoningLevel(reasoning[model.Name])
 				if prepare != nil {
 					var err error
 					current, err = prepare(model, current)
@@ -129,6 +137,13 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 					return fail(err)
 				}
 
+				current.Messages = model.resizeImages(current.Messages)
+				// 插件轮次在请求准备完成后复核代次，覆盖转述、摘要及主模型的重试与回退。
+				if turn, ok := ctx.(interface{ CheckGeneration() error }); ok {
+					if err := turn.CheckGeneration(); err != nil {
+						return fail(err)
+					}
+				}
 				started := time.Now()
 				previous = index
 				fields := []any{"provider", p.Name, "model", model.Name, "key", fmt.Sprintf("%d/%d", index+1, len(p.keys)), "attempt", attempt}

@@ -40,6 +40,14 @@
     "agent.personas": "Personas: {names}",
     "agent.unknown_persona": "Unknown persona: {name}",
     "agent.reset": "Conversation cleared.",
+    "agent.think.current": "{model} thinking level: {level}. Available: {levels}",
+    "agent.think.selected": "Thinking level for {model} is now {level}.",
+    "agent.think.reset": "Restored the default thinking level for {model}: {level}",
+    "agent.think.invalid": "Unknown thinking level: {level}. Available: {levels}",
+    "agent.think.unsupported": "Model {model} declares no thinking levels.",
+    "agent.think.unsupported_protocol": "Provider protocol {protocol} cannot apply a thinking level.",
+    "agent.think.provider_default": "provider default",
+    "agent.think.stale": "Ignored the saved thinking level {level} because the model no longer declares it.",
     "agent.tool_limit": "The tool call limit ({limit}) was reached for this turn. Send another message to continue.",
     "agent.tools_error": "Tool services are temporarily unavailable. Please try again later.",
     "agent.no_model": "No chat model is enabled right now.",
@@ -585,16 +593,49 @@
         "type": {
           "description": "Model type"
         },
-        "max_tokens": {
+        "max_output_tokens": {
           "description": "Maximum output tokens",
-          "hint": "Must be at least 1."
+          "hint": "Set to 0 to use the provider first, then models.dev."
         },
         "input_modalities": {
-          "description": "Input modalities (image, file, video, audio)"
+          "description": "Input modalities",
+          "hint": "Leave empty to sync. Select text alone for text only, or combine image, file, video and audio."
         },
         "context_window": {
           "description": "Context window (tokens)",
-          "hint": "Set the model context capacity. Zero keeps the existing history-entry behavior. Must exceed maximum output tokens."
+          "hint": "Set to 0 to use the provider first, then models.dev."
+        },
+        "tool_call": {
+          "description": "Tool calling",
+          "hint": "For display only. Use auto to sync, or select supported or unsupported."
+        },
+        "structured_output": {
+          "description": "Structured output",
+          "hint": "For display only. Use auto to sync, or select supported or unsupported."
+        },
+        "reasoning_levels": {
+          "description": "Thinking levels",
+          "hint": "Leave empty to sync the provider. Manually filled discrete levels such as medium, high or max take precedence. Gemini accepts minimal, low, medium, high or xhigh only; Gemini 2.5 and protocols that cannot pass a level are ignored."
+        },
+        "reasoning_default": {
+          "description": "Default thinking level",
+          "hint": "Used until a conversation selects a level. Requires reasoning_levels and must be one of them."
+        },
+        "catalog_entry": {
+          "description": "models.dev entry",
+          "hint": "Enter provider ID/model ID or leave blank for exact matching."
+        },
+        "image_max_edge": {
+          "description": "Maximum image edge (px)",
+          "hint": "Resize oversized request copies only. Zero disables resizing."
+        },
+        "image_quality": {
+          "description": "JPEG quality",
+          "hint": "1–100, applied only to resized JPEG output."
+        },
+        "image_format": {
+          "description": "Resized image format",
+          "hint": "Keep JPEG or PNG. GIF and WebP use PNG with transparency, JPEG otherwise."
         }
       }
     },
@@ -627,6 +668,10 @@
     "wake_words": {
       "description": "Wake words"
     },
+    "respond_to_bare_mention": {"description": "Reply to a group mention without a message"},
+    "show_group_name": {"description": "Include the group name in model input"},
+    "group_context": {"description": "Include recent group messages from the message archive", "hint": "Requires Core message archiving. When disabled, no archived messages are added."},
+    "datetime_prompt": {"description": "Add current date and time to the system prompt"},
     "member_sessions": {
       "description": "Separate group conversations by member"
     },

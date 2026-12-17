@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,8 +12,12 @@ import (
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentpersonas "github.com/AlonaBot/alonabot-agent/internal/personas"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
+
+// thinkingLevelReset 是恢复模型默认思考等级的 /think 参数。
+const thinkingLevelReset = "reset"
 
 // canManageConversation 判断调用者能否重置或手动压缩当前会话，群共享会话仅允许机器人管理员操作。
 func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
@@ -33,6 +38,7 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	p.Command("persona").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
 	p.Command("provider").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
 	p.Command("profile").Args("name").Optional("name").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
+	p.Command("think").Args("level").Optional("level").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
 	p.Command("new").Alias("reset").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		if err := a.Memory.ResetConversation(c); err != nil {
@@ -40,6 +46,73 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 		}
 		return c.Reply(c.T("agent.reset"))
 	})
+}
+
+// selectThinkingLevel 查看、切换或重置当前对话模型在本会话的思考等级。
+func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, level string) error {
+	c.StopPropagation()
+
+	// 1. 按 Profile 的对话模型回答；本轮模型可被钩子替换，实际请求使用被替换模型自己的等级与默认值。
+	selected := a.Configuration.Model(c.Config().String("chat_model"))
+	if selected == nil || selected.ModelType != agentconfig.ModelChat {
+		return c.Reply(c.T("agent.no_model"))
+	}
+	if !provider.AppliesReasoningLevel(selected.Provider.Protocol) {
+		return c.Reply(c.T("agent.think.unsupported_protocol", "protocol", string(selected.Provider.Protocol)))
+	}
+
+	// 2. 读取本会话已保存的选择，用于显示失效选择和清除残留值。
+	session, err := agentmemory.ConversationKey(c)
+	if err != nil {
+		return err
+	}
+	db, err := gormdb.Open(c)
+	if err != nil {
+		return err
+	}
+	settings, err := a.Memory.Settings(c, session, db)
+	if err != nil {
+		return err
+	}
+	stored := settings.ReasoningLevels[selected.Name]
+
+	// 3. reset 无条件清除本模型的选择，模型不再声明等级时也能清理残留值。
+	if strings.EqualFold(level, thinkingLevelReset) {
+		if err := a.Memory.SetReasoningLevel(c, session, selected.Name, ""); err != nil {
+			return err
+		}
+		return c.Reply(c.T("agent.think.reset", "model", selected.Name, "level", thinkingLevelLabel(c, selected.ReasoningLevel(""))))
+	}
+	if len(selected.ReasoningLevels) == 0 {
+		return c.Reply(c.T("agent.think.unsupported", "model", selected.Name))
+	}
+
+	// 4. 无参数时报告当前等级与可选项，已保存但已不再声明的选择单独提示。
+	levels := strings.Join(selected.ReasoningLevels, ", ")
+	if level == "" {
+		text := c.T("agent.think.current", "model", selected.Name, "level", thinkingLevelLabel(c, selected.ReasoningLevel(stored)), "levels", levels)
+		if stored != "" && !slices.Contains(selected.ReasoningLevels, stored) {
+			text += "\n" + c.T("agent.think.stale", "level", stored)
+		}
+		return c.Reply(text)
+	}
+
+	// 5. 其余参数必须是当前模型声明的等级。
+	if !slices.Contains(selected.ReasoningLevels, level) {
+		return c.Reply(c.T("agent.think.invalid", "level", level, "levels", levels))
+	}
+	if err := a.Memory.SetReasoningLevel(c, session, selected.Name, level); err != nil {
+		return err
+	}
+	return c.Reply(c.T("agent.think.selected", "model", selected.Name, "level", level))
+}
+
+// thinkingLevelLabel 用可读文字表示未声明的等级，空等级表示沿用供应商默认。
+func thinkingLevelLabel(c *sdk.CommandContext, level string) string {
+	if level == "" {
+		return c.T("agent.think.provider_default")
+	}
+	return level
 }
 
 // selectPersona 列出可用人格或校验并更新当前 Profile 的人格引用。

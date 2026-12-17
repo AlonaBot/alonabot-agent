@@ -6,12 +6,12 @@
 
 | 包 | 职责与状态 |
 | --- | --- |
-| `handler` | 装配、迁移、生命周期和 SDK 注册。保留迁移 1～3 及全部已发布表名。 |
-| `runtime` | `Engine` 编排交互与后台轮次、工具循环、斜杠命令、事件、图片转述及 generate/generateStream/embed 服务。 |
+| `handler` | 装配、迁移、生命周期和 SDK 注册。保留已发布迁移编号及全部已发布表名。 |
+| `runtime` | `Engine` 编排交互与后台轮次、工具循环、斜杠命令、事件、图片转述、会话上下文读取及 generate/generateStream/embed 服务；`TurnService` 拥有插件轮次的状态、结果领取与过期计时、事件订阅及控制入口；`Engine` 按目标会话 SID 串行对话、任务与插件轮次。 |
 | `config` | 模型与 Provider 目录、策略构造、重试回退、压缩策略解析、模型管理 HTTP、选项服务及用量存储。 |
 | `tools` | `Catalog` 拥有单轮工具与加载状态；`Reporter` 拥有操作上报锁和最近成功目录；统一执行日志及安全调用记录。 |
-| `messaging` | 入站引用与转发展开、目标声明、SendMessage/GetMessageFormat、分段正文流及完整投递回执。 |
-| `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属和 reset 代次，媒体读取与历史重放共用图片校验。 |
+| `messaging` | 入站引用与转发展开、目标声明、SendMessage/GetMessageFormat、分段正文流、完整投递回执及公开群聊前文窗口与归档投影。 |
+| `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属、最近使用的模型、思考等级选择和 reset 代次，媒体读取与历史重放共用图片校验。 |
 | `compression` | `Coordinator` 拥有并发 EMA 状态；`Context` 拥有单轮窗口视图、裁剪、摘要及检查点发布。 |
 | `skills` | `Directory` 拥有编辑锁与目录快照；技能由 `catalog.go` 合并目录、`document.go` 校验正文；`files.go` 和 `archive.go` 负责落盘，`directory.go` 发布快照，页面和工具分别位于 `page.go` 与 `tool.go`。 |
 | `mcp` | `Connections` 拥有文件管理锁与连接快照锁；`Peer` 的门禁保护连接、发现、重连和关闭。 |
@@ -27,6 +27,16 @@
 
 除根入口和 `mcptest` 外，上述包均位于 `internal/`。
 
-正文发送器由轮次拥有。缓冲 channel 向 SDK Stream 交付增量；关闭当前段并等待回执后再执行工具。执行入口按顺序收集 `ToolCallRecord`，附到本轮最后一个 assistant 条目；纯工具轮次也产生条目。后续请求追加紧凑安全文本摘要，协议私有重放载荷留在当前轮次。
+`TurnService.Run` 与 `FollowUp` 在 RPC 内校验输入、读取图片、捕获 `Reentrant()`，仅在 `Continue` 成功后登记轮次。文件、视频和语音（含转发和引用快照内的片段）在提交时以 `FailedPrecondition` 拒绝。Core 校验响应后启动延续。`FollowUp` 复用原会话与历史键，权限取自本次延续，先等前驱 `done` 再申请会话槽。会话排队、记忆、工具目录、策略、授权、确认与模型请求共用延续派生的可取消上下文。等待前驱和会话空位都消耗自身延续期限，超时记录等待原因并标记中断。主动取消优先于中断。
+
+服务延续的 `Event()` 为空。格式查询与显式发送使用延续方法携带父调用，禁用交互附件与本地路径。Core 保留插件链、Scopes、SendForbidden、Profile、Actor、默认目标和会话类型；确认沿用原 Actor 和默认目标。跨会话发送遵守会话准入，但实例许可和工具访问按当前 Agent 组件检查，未另查提交插件的许可。重入时跳过钩子。`BeforeRun` 的 `Skip` 使本轮静默结束且不写历史。`BeforeRequest` 替换消息后，插件轮次与交互对话共用 `imageRestorer`，按实际模型恢复图片或缓存的转述。
+
+提交绑定 `Settings.ResetGeneration`。`/new` 后旧代次的 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。出队时先核对代次，`BeforeRun` 放行后才持锁复核并读取历史、冻结首次记忆快照。请求模型、执行每个工具及发送前均复核代次；`turnCall.SendTo` 持会话锁完成核对与投递，压缩检查点发布和 `AppendImages` 写入时也复核原代次，失效时轮次报告 `FailedPrecondition`。
+
+`runToolLoop` 持有整轮消息、工具计数和已加载目录。每次请求前按顺序追加转向；最后一段投递后，`takeSteers` 在锁内取走迟到输入或关闭接收。正文和富消息经 `Round.OnDelivery` 直接记录投递尝试并发布 `sent`。轮次历史只记平台接受的内容，无 ID 也保留；部分成功按物理回执筛选完整片段。
+
+`TurnService.mutex` 保护轮次所有权、转向队列、事件序号、终态发布和一次性领取。登记时启动 `expiry`，保留期内延续未开始则由 `abandon` 标记中断；回调开始后停止该计时器。`execute` 在退出时统一调用 `finish`，遇到 panic 也保留部分结果并向 SDK 返回 `Internal`。`finish` 在关闭 `done` 前固定 `ended` 事件并重新启动保留计时，原插件成功领取 `Result` 或经过 `turn_result_retention_seconds`（默认 3600 秒）即删除，以先到者为准。取消等待和 `Events` 不领取结果。删除后所有按 ID 的操作返回 `NotFound`。
+
+普通交互对话的正文发送器由轮次拥有。缓冲 channel 向 SDK Stream 交付增量；关闭当前段并等待回执后再执行工具。执行入口按顺序收集 `ToolCallRecord`，附到本轮最后一个 assistant 条目；普通对话的纯工具轮次也产生条目；插件轮次只把摘要附到已接受的回复，省去 `SendMessage` 的候选参数。后续请求追加紧凑安全文本摘要，协议私有重放载荷留在当前轮次。
 
 人格、技能、记忆、档案与插件钩子保持原有组合关系。排版规则和轻量 `<available-deferred-tools>` 目录独立注入：前者按目标 Markdown 支持情况指导实际换行，后者只列名称和首行摘要。

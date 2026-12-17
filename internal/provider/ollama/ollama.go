@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
@@ -74,20 +75,56 @@ func (c *OllamaProvider) Stream(ctx context.Context, request provider.Request, e
 	return c.streamOllama(stream, emit)
 }
 
+// ShowModel 从已列出的模型详情读取架构对应的上下文长度。
+func (c *OllamaProvider) ShowModel(ctx context.Context, id string) (int, error) {
+	body, err := json.Marshal(map[string]string{"model": id})
+	if err != nil {
+		return 0, err
+	}
+	res, err := c.connection.RequestOnce(ctx, http.MethodPost, c.connection.Endpoint("api/show"), "application/json", bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if transport.FailedStatus(res.StatusCode) {
+		return 0, c.connection.SingleStatusError(res)
+	}
+	var details struct {
+		Metadata map[string]json.RawMessage `json:"model_info"`
+	}
+	if err := c.connection.DecodeJSON(res.Body, &details); err != nil {
+		return 0, err
+	}
+	var architecture string
+	if raw := details.Metadata["general.architecture"]; raw != nil {
+		if err := json.Unmarshal(raw, &architecture); err != nil {
+			return 0, err
+		}
+	}
+	for key, raw := range details.Metadata {
+		if key == architecture+".context_length" || architecture == "" && strings.HasSuffix(key, ".context_length") {
+			var n int
+			err := json.Unmarshal(raw, &n)
+			return n, err
+		}
+	}
+	return 0, nil
+}
+
 // ListModels 读取 Ollama 模型，优先用 model 字段作为 ID。
-func (c *OllamaProvider) ListModels(ctx context.Context) ([]string, string, error) {
-	return c.connection.ListModels(ctx, "api/tags", "", func(list transport.ModelPage) ([]string, string, error) {
+func (c *OllamaProvider) ListModels(ctx context.Context) ([]provider.ListedModel, string, error) {
+	return c.connection.ListModels(ctx, "api/tags", "", func(list transport.ModelPage) ([]provider.ListedModel, string, error) {
 		if list.Models == nil {
 			return nil, "", transport.ErrMissingModelList
 		}
 
-		ids := make([]string, 0, len(list.Models))
+		ids := make([]provider.ListedModel, 0, len(list.Models))
 		for _, model := range list.Models {
 			id := model.Model
 			if id == "" {
 				id = model.Name
 			}
-			ids = append(ids, id)
+			ids = append(ids, model.Listed(id))
 		}
 		return ids, "", nil
 	})

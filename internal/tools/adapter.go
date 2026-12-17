@@ -1,0 +1,70 @@
+package tools
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
+)
+
+// adapterSource 固定当前目标在本轮的动作调用入口及可读模型名称。
+type adapterSource struct {
+	call func(json.RawMessage) (json.RawMessage, error)
+	base string
+}
+
+// adapterTools 使用可信显式目标查找已启用动作，不改变独立 RPC 能调用的工具范围。
+func adapterTools(c interface {
+	AdapterFor(string) (*sdk.AdapterClient, error)
+}, target string, interactive bool) ([]Tool, string, error) {
+	client, err := c.AdapterFor(target)
+	if err != nil {
+		if noAdapterTools(err) {
+			return nil, "", nil
+		}
+		return nil, "", fmt.Errorf("resolve adapter tool target: %w", err)
+	}
+	discovery, err := client.Discover()
+	if err != nil {
+		if noAdapterTools(err) {
+			return nil, "", nil
+		}
+		return nil, "", fmt.Errorf("discover adapter tools: %w", err)
+	}
+	actions := discovery.Actions()
+	entries := make([]Tool, 0, len(actions))
+	for _, action := range actions {
+		if action.Status == message.SupportUnsupported || action.Availability == message.SupportUnsupported ||
+			action.Policy == toolapi.PolicyDeny || (!interactive && action.Policy == toolapi.PolicyConfirm) {
+			continue
+		}
+		key := adapterops.ActionOperation(action.Name, action.Version)
+		source := &adapterSource{
+			base: "adapter__" + normalizedToolName(action.Name) + "__v" + strconv.FormatUint(uint64(action.Version), 10),
+			call: func(args json.RawMessage) (json.RawMessage, error) {
+				return client.Call(action.Name, action.Version, args)
+			},
+		}
+		entries = append(entries, Tool{
+			original: key, Visibility: VisibilityDeferred, source: source, effect: action.Effect,
+			Definition: provider.Tool{Description: action.Description, InputSchema: action.ParamsSchemaJSON},
+		})
+	}
+	return entries, discovery.AccountID, nil
+}
+
+// noAdapterTools 把没有可访问目录的目标与异常服务错误区分开。
+func noAdapterTools(err error) bool {
+	switch errcode.Of(err) {
+	case errcode.NoDefaultTarget, errcode.NotFound, errcode.PermissionDenied, errcode.Unsupported, errcode.Unavailable:
+		return true
+	default:
+		return false
+	}
+}

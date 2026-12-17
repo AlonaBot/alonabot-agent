@@ -31,8 +31,11 @@ const (
 	selfMentionError = "cannot mention the bot itself; omit the mention or use another user's platform ID"
 )
 
-// receiptAccepted 是 Agent 发送回执中表示已接受的状态。
-const receiptAccepted = "accepted"
+// 发送回执中可写入聊天历史的两种整体状态。
+const (
+	receiptAccepted = "accepted"
+	receiptPartial  = "partial"
+)
 
 // AgentChoice 固定 Agent 选项按钮的动作标识。
 var AgentChoice = button.Button[string]("agent.choice")
@@ -80,9 +83,10 @@ type messageButton struct {
 
 // Receipt 保留一条逻辑消息的完整物理投递状态、失败和已确认句柄。
 type Receipt struct {
-	Status string            `json:"status"`
-	Parts  []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
-	Error  string            `json:"error,omitempty"`
+	Confirmed []string          `json:"-"` // SDK 汇总去重的已确认句柄，包括无法还原物理片段的部分成功。
+	Status    string            `json:"status"`
+	Parts     []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
+	Error     string            `json:"error,omitempty"`
 }
 
 // Accepted 判断投递回执是否记录为全部接受。
@@ -110,7 +114,7 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 	}
 	paths := []string{}
 	uploads := map[string]message.MediaSource{}
-	chain, summary, err := r.messageChain(input.Parts, uploads, &paths)
+	chain, parts, err := r.messageChain(input.Parts, uploads, &paths)
 	if err != nil {
 		return "", err
 	}
@@ -156,7 +160,18 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 		result, err = r.conversation.Send(chain, sendapi.Options{KeepSegmentIndexes: true, ReplyConfig: true})
 	}
 	receipt := SendReceipt(result, err)
-	r.History = append(r.History, agentmemory.Entry{Role: agentprovider.RoleAssistant, Category: "rich", Content: summary + "\n" + MessageJSON(receipt)})
+	summary := parts.summary()
+	r.OnDelivery(summary, []Receipt{receipt})
+	if r.scheduled && r.conversation != nil {
+		// 服务延续无入站事件，聊天历史只保留已确认的片段，完整回执仍交给工具和订阅者。
+		r.recordTurnDelivery(parts, receipt, "rich")
+	} else {
+		var refs []string
+		if result != nil {
+			refs = result.Refs()
+		}
+		r.History = append(r.History, agentmemory.Entry{Role: agentprovider.RoleAssistant, Category: "rich", References: refs, Content: summary + "\n" + MessageJSON(receipt)})
+	}
 	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
 	return MessageJSON(receipt), nil
 }
@@ -174,37 +189,48 @@ func uploadMessageFile(c context.Context, path string) (message.MediaSource, err
 	return ref.Source(), nil
 }
 
-// messageChain 按输入顺序构造消息链与历史摘要，相邻文本沿用平台的行内拼接规则。
-func (r *Round) messageChain(parts []json.RawMessage, uploads map[string]message.MediaSource, paths *[]string) (message.Chain, string, error) {
-	if len(parts) == 0 {
-		return nil, "", errcode.InvalidArgument.New("parts must be non-empty")
-	}
-	var chain message.Chain
+// deliveryParts 按原始片段下标保存摘要，供部分投递时按物理回执筛选。
+type deliveryParts []struct {
+	format string
+	text   string
+}
+
+// summary 保留格式标签，相邻文本沿用平台的行内拼接规则。
+func (parts deliveryParts) summary() string {
 	var summary strings.Builder
-	for index, raw := range parts {
-		var part messagePart
-		if err := agenthttpapi.DecodeMessageArguments(raw, &part); err != nil {
-			return nil, "", fmt.Errorf("parts[%d]: %w", index, err)
-		}
-		segment, description, err := r.messageSegment(part, raw, uploads, paths)
-		if err != nil {
-			return nil, "", fmt.Errorf("parts[%d]: %w", index, err)
-		}
-		chain = append(chain, segment)
-		if index > 0 {
-			var previous messagePart
-			if err := json.Unmarshal(parts[index-1], &previous); err != nil {
-				return nil, "", err
-			}
-			if part.Type == string(message.StandardText) && previous.Type == string(message.StandardText) {
-				summary.WriteString(description)
+	for i, part := range parts {
+		if i > 0 {
+			if part.format == string(message.StandardText) && parts[i-1].format == part.format {
+				summary.WriteString(part.text)
 				continue
 			}
 			summary.WriteByte('\n')
 		}
-		fmt.Fprintf(&summary, "[%s] %s", part.Type, description)
+		fmt.Fprintf(&summary, "[%s] %s", part.format, part.text)
 	}
-	return chain, strings.TrimSuffix(summary.String(), "\n"), nil
+	return strings.TrimSuffix(summary.String(), "\n")
+}
+
+// messageChain 按输入顺序构造消息链与各片段的可读摘要。
+func (r *Round) messageChain(parts []json.RawMessage, uploads map[string]message.MediaSource, paths *[]string) (message.Chain, deliveryParts, error) {
+	if len(parts) == 0 {
+		return nil, nil, errcode.InvalidArgument.New("parts must be non-empty")
+	}
+	var chain message.Chain
+	summaries := make(deliveryParts, len(parts))
+	for index, raw := range parts {
+		var part messagePart
+		if err := agenthttpapi.DecodeMessageArguments(raw, &part); err != nil {
+			return nil, nil, fmt.Errorf("parts[%d]: %w", index, err)
+		}
+		segment, description, err := r.messageSegment(part, raw, uploads, paths)
+		if err != nil {
+			return nil, nil, fmt.Errorf("parts[%d]: %w", index, err)
+		}
+		chain = append(chain, segment)
+		summaries[index].format, summaries[index].text = part.Type, description
+	}
+	return chain, summaries, nil
 }
 
 // messageSegment 校验单个外部消息片段的字段与目标支持状态，构造对应 SDK 片段及可读摘要。
@@ -325,7 +351,7 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 					return nil, "", fmt.Errorf("nodes[%d]: %w", index, err)
 				}
 				nodes = append(nodes, message.ForwardItem{Chain: chain})
-				summaries = append(summaries, summary)
+				summaries = append(summaries, summary.summary())
 			}
 		}
 		return message.Forward(nodes...), strings.Join(summaries, "\n"), nil
@@ -442,11 +468,14 @@ func SendReceipt(result *message.SendResult, err error) Receipt {
 	if result == nil {
 		return receipt
 	}
-	receipt.Status = map[message.SendStatus]string{message.SendAccepted: receiptAccepted, message.SendPartial: "partial", message.SendRejected: "rejected", message.SendUnknown: "unknown"}[result.Status]
+	receipt.Confirmed = result.Refs()
+	receipt.Status = map[message.SendStatus]string{message.SendAccepted: receiptAccepted, message.SendPartial: receiptPartial, message.SendRejected: "rejected", message.SendUnknown: "unknown"}[result.Status]
 	for _, part := range result.PartResults {
 		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: receiptAccepted, message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], MessageReferences: []string{}}
-		for _, id := range part.PlatformMessageIDs {
-			delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id))
+		if part.Status == message.PartAccepted {
+			for _, id := range part.PlatformMessageIDs {
+				delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id))
+			}
 		}
 		delivery.IDsUnavailable = part.MessageIDsUnavailable || part.Status == message.PartAccepted && len(delivery.MessageReferences) == 0
 		delivery.ResendSafe = part.Status == message.PartRejected || part.Status == message.PartNotAttempted

@@ -63,6 +63,7 @@ type Tool struct {
 	session    *mcp.ClientSession // 本轮目录捕获的来源，不随下一轮重建映射。
 	mcpName    string
 	effect     toolapi.Effect
+	source     *adapterSource // 隔离的目标能力经 Core 动作 RPC 调用。
 	shell      bool
 	Local      func(json.RawMessage) (string, error) // 返回完整结果与执行错误，由 invoke 统一记录与编码。
 	blocked    bool                                  // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
@@ -71,10 +72,29 @@ type Tool struct {
 // Catalog 保存本轮工具目录、有效策略及已加载定义，搜索加载持续到轮次结束。
 type Catalog struct {
 	Definitions []provider.Tool
+	AccountID   string // 当前目标从发现取得的可信账号，仅用于隔离历史能力。
 	ByName      map[string]Tool
 	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
+	requested   map[string]bool // 本轮搜索明确加载的原始工具身份，不把恢复的身份无限续期。
+	called      map[string]bool // 本轮实际使用的工具，可独立于更早的历史条目继续执行。
+	retained    map[string]bool // 先前在同一目标与 Profile 下加载或调用的身份。
 	sanitize    func(string) string
 	policies    map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
+}
+
+// Contains 报告当前目录仍包含该操作，包括钩子的收窄结果。
+func (c *Catalog) Contains(operation string) bool {
+	for _, tool := range c.ByName {
+		if tool.original == operation {
+			return true
+		}
+	}
+	return false
+}
+
+// Policy 返回本轮读取的操作策略；具体执行仍由 Core 复核。
+func (c *Catalog) Policy(operation string) toolapi.Policy {
+	return c.policies[operation]
 }
 
 // AddLocal 加入 Agent 自身执行的工具；当前策略禁止 operation 时不展示给模型。
@@ -92,8 +112,9 @@ func (c *Catalog) AddLocal(operation string, tool Tool) {
 // ListTools 汇总当前身份可用的 Core、MCP 与 Shell 工具，明确标记常驻及延迟可见性。
 func (a *Reporter) ListTools(c interface {
 	context.Context
-	Config() config.Values
-}, interactive, admin bool) (Catalog, error) {
+	Config() config.Config
+	AdapterFor(string) (*sdk.AdapterClient, error)
+}, target string, interactive, admin bool) (Catalog, error) {
 	// 1. 读取 Core 准许列出的工具，并按记忆配置与当前管理员身份收窄本地工具。
 	core, err := toolapi.List(c)
 	if err != nil {
@@ -103,7 +124,10 @@ func (a *Reporter) ListTools(c interface {
 	if err != nil {
 		return Catalog{}, err
 	}
-	tools := make([]Tool, 0, len(core))
+	tools, accountID, err := adapterTools(c, target, interactive)
+	if err != nil {
+		return Catalog{}, err
+	}
 	for _, tool := range core {
 		if tool.Name == agentmemory.MemoryTool && !c.Config().Bool("memory_enabled") {
 			continue
@@ -157,6 +181,7 @@ func (a *Reporter) ListTools(c interface {
 
 	// 3. 为外部工具分配模型可用名称，并加入技能与任务工具。
 	catalog := mapTools(tools)
+	catalog.AccountID = accountID
 	catalog.policies = policies
 	catalog.sanitize = a.Sanitize
 	for name, tool := range catalog.ByName {
@@ -172,7 +197,7 @@ func mapTools(entries []Tool) Catalog {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].original < entries[j].original })
 	shortOwners := make(map[string]map[string]bool)
 	for _, tool := range entries {
-		if tool.peer != nil || tool.original == shellOperation || tool.original == agentmemory.MemoryTool {
+		if tool.source != nil || tool.peer != nil || tool.original == shellOperation || tool.original == agentmemory.MemoryTool {
 			continue
 		}
 		plugin, _, _ := strings.Cut(tool.original, "/")
@@ -191,6 +216,8 @@ func mapTools(entries []Tool) Catalog {
 			name = "Shell"
 		case tool.original == agentmemory.MemoryTool:
 			name = "Memory"
+		case tool.source != nil:
+			name = tool.source.base
 		case tool.peer != nil:
 			name = "mcp__" + normalizedToolName(tool.peer.Config.Name) + "__" + normalizedToolName(tool.mcpName)
 		default:
@@ -319,8 +346,12 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 	}
 	if t.peer == nil {
 		var result json.RawMessage
-		result, failure = toolapi.Invoke(ctx, t.original, arguments)
-		// 调用失败时 Core 不返回载荷；空 RawMessage 无法编码，保持 nil 输出 null。
+		if t.source != nil {
+			result, failure = t.source.call(arguments)
+		} else {
+			result, failure = toolapi.Invoke(ctx, t.original, arguments)
+		}
+		// 平台动作错误仍可附带部分结果，只有空 RawMessage 留空。
 		if outcome != nil && len(result) > 0 {
 			outcome.Raw = result
 		}

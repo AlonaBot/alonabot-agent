@@ -2,8 +2,10 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"hash/crc32"
 	"sync"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
@@ -16,11 +18,14 @@ import (
 // SessionLockCount 固定会话互斥锁分片数，避免随历史数量增长。
 const SessionLockCount = 64
 
-// Settings 记录会话重置代次及图片计数，历史追加与 reset 共用会话锁。
+// Settings 记录会话重置代次、图片计数、最近使用的模型和思考等级选择，历史追加与 reset 共用会话锁。
 type Settings struct {
-	Session         string `gorm:"primaryKey;autoIncrement:false"`
-	ResetGeneration uint64 // reset 前开始的轮次按此代次跳过历史追加。
-	ImageCount      uint64 `gorm:"not null;default:0"` // 成功保存的最大图片编号，reset 时归零。
+	ArchiveSince    time.Time         // 本会话最近一次重置后的群聊归档消息起点。
+	Session         string            `gorm:"primaryKey;autoIncrement:false"`
+	ReasoningLevels map[string]string `gorm:"serializer:json;type:text"` // 按模型保存的思考等级选择，reset 不清除。
+	ResetGeneration uint64            // reset 前开始的轮次按此代次跳过历史追加。
+	ImageCount      uint64            `gorm:"not null;default:0"`  // 成功保存的最大图片编号，reset 时归零。
+	LastUsedModel   string            `gorm:"not null;default:''"` // 本会话最近一次成功使用的模型配置名。
 }
 
 // TableName 保留已发布的数据库表名，使包和类型重命名继续读取原有记录。
@@ -44,6 +49,21 @@ func (a *Store) Settings(ctx context.Context, session string, db *gorm.DB) (Sett
 	return settings, nil
 }
 
+// RecordUsedModel 保存会话最近一次成功使用的模型名，只改该列并保留同一行的其他设置；空模型名不写入。
+func (a *Store) RecordUsedModel(ctx context.Context, db *gorm.DB, session, model string) error {
+	if model == "" {
+		return nil
+	}
+	row := Settings{Session: session, LastUsedModel: model}
+	if err := db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "session"}},
+		DoUpdates: clause.AssignmentColumns([]string{"last_used_model"}),
+	}).Create(&row).Error; err != nil {
+		return fmt.Errorf("record used model: %w", err)
+	}
+	return nil
+}
+
 // updateSettingsFor 在单个数据库事务内修改并保存指定会话设置。
 func (a *Store) updateSettingsFor(c context.Context, session string, update func(*Settings)) error {
 	db, err := gormdb.Open(c)
@@ -60,6 +80,42 @@ func (a *Store) updateSettingsFor(c context.Context, session string, update func
 	})
 }
 
+// SetReasoningLevel 保存指定模型在本会话的思考等级，空等级清除选择并恢复模型默认。
+func (a *Store) SetReasoningLevel(c context.Context, session, model, level string) error {
+	lock := a.SessionLock(session)
+	lock.Lock()
+	defer lock.Unlock()
+
+	db, err := gormdb.Open(c)
+	if err != nil {
+		return err
+	}
+	return db.WithContext(c).Transaction(func(tx *gorm.DB) error {
+		settings, err := a.Settings(c, session, tx)
+		if err != nil {
+			return err
+		}
+		if level == "" {
+			delete(settings.ReasoningLevels, model)
+		} else {
+			if settings.ReasoningLevels == nil {
+				settings.ReasoningLevels = map[string]string{}
+			}
+			settings.ReasoningLevels[model] = level
+		}
+
+		// 与 reset 共用会话锁，并且只写思考等级列，不覆盖并发更新的代次、归档起点和图片计数。
+		update := tx.Model(&Settings{}).Where(clause.Eq{Column: clause.PrimaryColumn, Value: session}).Select("ReasoningLevels").Updates(&Settings{ReasoningLevels: settings.ReasoningLevels})
+		if update.Error != nil {
+			return update.Error
+		}
+		if update.RowsAffected > 0 {
+			return nil
+		}
+		return tx.Create(&Settings{Session: session, ReasoningLevels: settings.ReasoningLevels}).Error
+	})
+}
+
 // ResetConversation 在会话锁内递增代次并清空 Core 历史、目录与图片，阻止旧轮次重新追加。
 func (a *Store) ResetConversation(c *sdk.CommandContext) error {
 	session, err := ConversationKey(c)
@@ -71,7 +127,10 @@ func (a *Store) ResetConversation(c *sdk.CommandContext) error {
 	lock.Lock()
 	defer lock.Unlock()
 	// 与轮次最终的代次核对和追加共用锁，清空后旧轮次只能跳过追加。
-	if err := a.updateSettingsFor(c, session, func(s *Settings) { s.ResetGeneration++ }); err != nil {
+	if err := a.updateSettingsFor(c, session, func(s *Settings) {
+		s.ResetGeneration++
+		s.ArchiveSince = time.Now().UTC()
+	}); err != nil {
 		return err
 	}
 	if err := conversationapi.Clear(c, session); err != nil {

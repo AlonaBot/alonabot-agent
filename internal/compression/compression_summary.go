@@ -48,7 +48,7 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 		instruction += "\nAdditional preservation priorities:\n" + s.Policy.Prompt
 	}
 	base := provider.Request{Messages: []provider.Message{{Role: provider.RoleSystem, Content: instruction}}}
-	limit := min(model.MaxTokens, max(1, outputBudget), (model.ContextWindow-s.agent.Estimate(model, base))/summaryCapacityParts)
+	limit := min(model.MaxOutputTokens, max(1, outputBudget), (model.ContextWindow-s.agent.Estimate(model, base))/summaryCapacityParts)
 	if limit < 1 {
 		return "", fmt.Errorf("compression model %s has no input space after summary instructions", model.Name)
 	}
@@ -105,7 +105,7 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 			started := time.Now()
 			slog.Info(fmt.Sprintf("Agent is requesting compression model %s", model.Name), "model", model.Name)
 			var output strings.Builder
-			stream := s.agent.Configuration.RetryStream(s.ctx, model, false, nil, nil)
+			stream := s.agent.Configuration.RetryStream(s.ctx, model, false, nil, nil, nil)
 			_, result, err := stream(request, func(event provider.Event) error {
 				if event.ToolCall != nil {
 					return fmt.Errorf("compression model %s returned a tool call", model.Name)

@@ -9,6 +9,7 @@
 | `proxy_url` | string | — | — | 默认代理地址 |
 | `providers` | template_list | — | — | Provider |
 | `default_persona` | string | — | ✓ | 默认人格 |
+| `turn_result_retention_seconds` | int | 3600 | — | 轮次结果保留时间（秒） |
 | `history_entries` | int | 20 | — | 历史条数 |
 | `mcp_servers` | list | — | — | 旧版 MCP 服务器（迁移至 mcp.json） |
 | `skills_dir` | string | "" | — | 外部技能目录 |
@@ -24,11 +25,14 @@
 | `image_caption_prompt` | text | — | — | 图像转述提示词 |
 | `triggers` | list | ["private", "mention"] | ✓ | 自由对话触发方式 |
 | `wake_words` | list | [] | ✓ | 唤醒词 |
+| `respond_to_bare_mention` | bool | true | ✓ | 响应群聊中的纯提及 |
+| `show_group_name` | bool | false | ✓ | 在模型输入中包含群名 |
+| `group_context` | bool | false | ✓ | 从消息归档中读取近期群聊前文 |
 | `member_sessions` | bool | false | ✓ | 群成员独立会话 |
 | `compression_mode` | string | "summary" | ✓ | 上下文压缩 |
 | `compression_model` | string | — | ✓ | 压缩模型 |
 | `compression_threshold` | int | 80 | ✓ | 压缩触发比例（%） |
 | `compression_prompt` | text | — | ✓ | 摘要保留重点 |
 | `hook_allowed_plugins` | list | ["*"] | — | 执行 AI 钩子的插件 |
-| `datetime_prompt` | bool | false | ✓ | 注入日期时间提示 |
+| `datetime_prompt` | bool | true | ✓ | 注入日期时间提示 |
 | `timezone` | string | "" | ✓ | 时区 |
