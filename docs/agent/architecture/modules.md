@@ -4,12 +4,12 @@
 
 | 包 | 职责与状态 |
 | --- | --- |
-| `handler` | 装配、迁移、生命周期和 SDK 注册。保留迁移 1～3 及全部已发布表名。 |
-| `runtime` | `Engine` 编排交互与后台轮次、工具循环、斜杠命令、事件、图片转述及 generate/generateStream/embed 服务。 |
+| `handler` | 装配、迁移、生命周期和 SDK 注册。保留已发布迁移编号及全部已发布表名。 |
+| `runtime` | `Engine` 编排交互与后台轮次、工具循环、斜杠命令、事件、图片转述、会话上下文读取及 generate/generateStream/embed 服务。 |
 | `config` | 模型与 Provider 目录、策略构造、重试回退、压缩策略解析、模型管理 HTTP、选项服务及用量存储。 |
 | `tools` | `Catalog` 拥有单轮工具与加载状态；`Reporter` 拥有操作上报锁和最近成功目录；统一执行日志及安全调用记录。 |
-| `messaging` | 入站引用与转发展开、目标声明、SendMessage/GetMessageFormat、分段正文流及完整投递回执。 |
-| `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属和 reset 代次，媒体读取与历史重放共用图片校验。 |
+| `messaging` | 入站引用与转发展开、目标声明、SendMessage/GetMessageFormat、分段正文流、完整投递回执及公开群聊前文窗口与归档投影。 |
+| `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属、最近使用的模型和 reset 代次，媒体读取与历史重放共用图片校验。 |
 | `compression` | `Coordinator` 拥有并发 EMA 状态；`Context` 拥有单轮窗口视图、裁剪、摘要及检查点发布。 |
 | `skills` | `Directory` 拥有编辑锁与目录快照；技能文件、压缩包管理及 Skill 工具共用内容校验。 |
 | `mcp` | `Connections` 拥有文件管理锁与连接快照锁；`Peer` 的门禁保护连接、发现、重连和关闭。 |

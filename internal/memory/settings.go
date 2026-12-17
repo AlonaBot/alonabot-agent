@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"hash/crc32"
 	"sync"
 	"time"
@@ -17,12 +18,13 @@ import (
 // SessionLockCount 固定会话互斥锁分片数，避免随历史数量增长。
 const SessionLockCount = 64
 
-// Settings 记录会话重置代次及图片计数，历史追加与 reset 共用会话锁。
+// Settings 记录会话重置代次、图片计数和最近使用的模型，历史追加与 reset 共用会话锁。
 type Settings struct {
 	ArchiveSince    time.Time // 本会话最近一次重置后的群聊归档消息起点。
 	Session         string    `gorm:"primaryKey;autoIncrement:false"`
 	ResetGeneration uint64    // reset 前开始的轮次按此代次跳过历史追加。
-	ImageCount      uint64    `gorm:"not null;default:0"` // 成功保存的最大图片编号，reset 时归零。
+	ImageCount      uint64    `gorm:"not null;default:0"`  // 成功保存的最大图片编号，reset 时归零。
+	LastUsedModel   string    `gorm:"not null;default:''"` // 本会话最近一次成功使用的模型配置名。
 }
 
 // TableName 保留已发布的数据库表名，使包和类型重命名继续读取原有记录。
@@ -44,6 +46,21 @@ func (a *Store) Settings(ctx context.Context, session string, db *gorm.DB) (Sett
 		return Settings{Session: session}, nil
 	}
 	return settings, nil
+}
+
+// RecordUsedModel 保存会话最近一次成功使用的模型名，只改该列并保留同一行的其他设置；空模型名不写入。
+func (a *Store) RecordUsedModel(ctx context.Context, db *gorm.DB, session, model string) error {
+	if model == "" {
+		return nil
+	}
+	row := Settings{Session: session, LastUsedModel: model}
+	if err := db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "session"}},
+		DoUpdates: clause.AssignmentColumns([]string{"last_used_model"}),
+	}).Create(&row).Error; err != nil {
+		return fmt.Errorf("record used model: %w", err)
+	}
+	return nil
 }
 
 // updateSettingsFor 在单个数据库事务内修改并保存指定会话设置。
