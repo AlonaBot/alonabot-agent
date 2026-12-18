@@ -131,7 +131,7 @@ func StoredImages(ctx context.Context, db *gorm.DB, session string, count uint64
 
 // ReplayImages 构造历史模型消息并附上安全工具摘要，按能力恢复有效原图或占位。
 func ReplayImages(entry Entry, images map[uint64]Image, enabled bool) provider.Message {
-	result := provider.Message{Role: entry.Role, Content: entry.Content + ToolCallSummary(entry.ToolCalls)}
+	result := provider.Message{Role: entry.Role, Content: entry.ModelText() + ToolCallSummary(entry.ToolCalls)}
 	if entry.EventHeader != "" {
 		result.Content = "[External history]\n" + entry.EventHeader + result.Content
 	}

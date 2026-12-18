@@ -481,8 +481,8 @@ func (s *TurnService) finish(ctx context.Context, run *turnRun, outcome turnOutc
 	delivered := false
 	incomplete := false
 	for _, delivery := range result.Deliveries {
-		delivered = delivered || len(delivery.Messages) > 0 || delivery.Text != ""
-		incomplete = incomplete || delivery.Failure != nil
+		delivered = delivered || len(delivery.Messages) > 0 || delivery.Accepted != ""
+		incomplete = incomplete || delivery.Failure != nil || delivery.Unknown
 	}
 
 	// 2. 调用方取消优先于延续中断，显式沉默优先于执行错误，空响应按失败处理。

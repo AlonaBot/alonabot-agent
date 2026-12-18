@@ -8,6 +8,8 @@ github.com/AlonaBot/AlonaBot v0.6.2-0.20261216015835-3faf7c5496ba h1:C8zddxRtbgj
 github.com/AlonaBot/AlonaBot v0.6.2-0.20261216015835-3faf7c5496ba/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
 github.com/AlonaBot/AlonaBot v0.6.2-0.20261217091610-2bd74df80e1a h1:IWHxdDJUR+Emk4EAtHatM2UOQV4ZLPo6z1IISyzZy5Y=
 github.com/AlonaBot/AlonaBot v0.6.2-0.20261217091610-2bd74df80e1a/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261218082447-38cecf63c146 h1:Lm4AxjE/sliBbgAVNu9Drmzbh1orBvMzOye5Z3YRBTo=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261218082447-38cecf63c146/go.mod h1:9PAJSIUv0TeCMXkPYfR6qktYxGb6iHMfLyd1u1wOmjs=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3/go.mod h1:XtxD48QPInqoj+GMlcRlXHEYsoOxFnP6w2JgIZ9rDS4=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=

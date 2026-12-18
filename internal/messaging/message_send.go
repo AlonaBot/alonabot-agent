@@ -34,6 +34,7 @@ const (
 // 发送回执中可写入聊天历史的两种整体状态。
 const (
 	receiptAccepted = "accepted"
+	receiptUnknown  = "unknown"
 	receiptPartial  = "partial"
 )
 
@@ -161,10 +162,10 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 	}
 	receipt := SendReceipt(result, err)
 	summary := parts.summary()
-	r.OnDelivery(summary, []Receipt{receipt})
+	r.OnDelivery(SentDelivery(summary, result, err))
 	if r.scheduled && r.conversation != nil {
 		// 服务延续无入站事件，聊天历史只保留已确认的片段，完整回执仍交给工具和订阅者。
-		r.recordTurnDelivery(parts, receipt, "rich")
+		r.recordRich(parts, receipt)
 	} else {
 		var refs []string
 		if result != nil {
@@ -461,7 +462,7 @@ func (r *Round) messageReference(ref string) (string, error) {
 
 // SendReceipt 将实际发送结果与错误转换为完整物理回执。
 func SendReceipt(result *message.SendResult, err error) Receipt {
-	receipt := Receipt{Status: "unknown", Parts: []messageDelivery{}}
+	receipt := Receipt{Status: receiptUnknown, Parts: []messageDelivery{}}
 	if err != nil {
 		receipt.Error = err.Error()
 	}
