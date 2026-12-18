@@ -49,7 +49,8 @@ type Round struct {
 	accountID              string                         // 当前交互事件所属实例的机器人平台账号；定时轮次没有入站事件。
 	scheduled              bool                           // 无入站事件时按显式目标投递，禁用交互附件与本地路径。
 	description            *message.OutboundDescription   // 本轮开始时查询的目标声明。
-	attachments            map[string]message.MediaSource // 借用当前输入的路径映射；定时轮次为 nil。
+	attachments            map[string]message.MediaSource // 本轮输入与渲染结果共用的引用空间。
+	renderReady            bool                           // 发送声明允许引用尚未生成的图片。
 	retainedFormats        map[agentmemory.FormatReference]bool
 	inspectedFormats       map[agentmemory.FormatReference]bool
 	reuseFormatDefinitions bool
@@ -71,8 +72,9 @@ func NewMessageRound(c BackgroundCall, target Target, conversation *sdk.Continua
 	return r, err
 }
 
-// AddTools 为当前目标登记常驻发送和格式发现工具，并应用当前操作策略。
+// AddTools 为当前目标登记消息、格式与图片工具，并应用当前操作策略。
 func (r *Round) AddTools(catalog *agenttools.Catalog) {
+	r.addImageTools(catalog)
 	r.enableFormatRestoration(catalog.Policy(agenttools.MessageFormatOperation))
 	catalog.AddLocal(agenttools.SendMessageOperation, agenttools.Tool{Local: r.sendMessage, Definition: provider.Tool{Name: SendMessageToolName, Description: r.sendDescription(), InputSchema: r.sendSchema()}})
 	catalog.AddLocal(agenttools.MessageFormatOperation, agenttools.Tool{Local: r.getMessageFormat, Definition: provider.Tool{Name: messageFormatToolName,
@@ -96,7 +98,7 @@ func (r *Round) sendDescription() string {
 		}
 		out.WriteByte(';')
 	}
-	out.WriteString(" Request recursive forward fields, combination details and platform extension formats through GetMessageFormat. Choose exactly one source listed for the format. attachment uses a labeled path present in this round. local_path uploads as media_ref, requires an interactive Core Admin and confirmation of the absolute path before reading; unknown media_ref support remains an attempt. The tool returns all physical delivery statuses and confirmed message_refs.")
+	out.WriteString(" Request recursive forward fields, combination details and platform extension formats through GetMessageFormat. Choose exactly one source listed for the format. attachment uses a path or generated image reference from this round. local_path uploads as media_ref, requires an interactive Core Admin and confirmation of the absolute path before reading; unknown media_ref support remains an attempt. The tool returns all physical delivery statuses and confirmed message_refs.")
 	return out.String()
 }
 
@@ -169,7 +171,7 @@ func (r *Round) messageSources(format message.MessageFormat) ([]string, bool) {
 			available[name] = true
 		}
 	}
-	available["attachment"] = available["attachment"] && !r.scheduled && len(r.attachments) > 0
+	available["attachment"] = available["attachment"] && len(r.attachments) > 0 || format.Name == string(message.StandardImage) && available[string(message.SourceMediaRef)] && r.renderReady
 	available["local_path"] = isMediaFormat(format.Name) && available[string(message.SourceMediaRef)] && !r.scheduled && r.conversation.User() != "" && r.conversation.Has(permissionapi.Admin)
 	sources := []string{}
 	if format.Status == message.SupportUnsupported {
@@ -188,7 +190,7 @@ func (r *Round) messageSourceSchema(sources []string) map[string]any {
 	properties := map[string]any{}
 	for _, name := range sources {
 		field := map[string]any{"type": "string", "minLength": 1}
-		if name == "attachment" {
+		if name == "attachment" && !r.renderReady {
 			paths := make([]string, 0, len(r.attachments))
 			for path := range r.attachments {
 				paths = append(paths, path)

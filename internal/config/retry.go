@@ -137,7 +137,7 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 					return fail(err)
 				}
 
-				current.Messages = model.resizeImages(current.Messages)
+				current.Messages = model.fitImages(current.Messages)
 				// 插件轮次在请求准备完成后复核代次，覆盖转述、摘要及主模型的重试与回退。
 				if turn, ok := ctx.(interface{ CheckGeneration() error }); ok {
 					if err := turn.CheckGeneration(); err != nil {
@@ -217,7 +217,8 @@ func (m *Model) missingModality(messages []llm.Message, prepared []provider.Mess
 		}
 	}
 	for _, message := range prepared {
-		if len(message.Images) > 0 && !m.AcceptsImages() {
+		// 工具查看的图片可以省略，由 fitImages 按模型处理。
+		if len(message.ToolResults) == 0 && len(message.Images) > 0 && !m.AcceptsImages() {
 			return ModalityImage
 		}
 	}

@@ -71,15 +71,16 @@ type Tool struct {
 
 // Catalog 保存本轮工具目录、有效策略及已加载定义，搜索加载持续到轮次结束。
 type Catalog struct {
-	Definitions []provider.Tool
-	AccountID   string // 当前目标从发现取得的可信账号，仅用于隔离历史能力。
-	ByName      map[string]Tool
-	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
-	requested   map[string]bool // 本轮搜索明确加载的原始工具身份，不把恢复的身份无限续期。
-	called      map[string]bool // 本轮实际使用的工具，可独立于更早的历史条目继续执行。
-	retained    map[string]bool // 先前在同一目标与 Profile 下加载或调用的身份。
-	sanitize    func(string) string
-	policies    map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
+	ResultImages []provider.Image // 当前批次按调用顺序查看的图片，由工具循环移交给模型。
+	Definitions  []provider.Tool
+	AccountID    string // 当前目标从发现取得的可信账号，仅用于隔离历史能力。
+	ByName       map[string]Tool
+	loaded       map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
+	requested    map[string]bool // 本轮搜索明确加载的原始工具身份，不把恢复的身份无限续期。
+	called       map[string]bool // 本轮实际使用的工具，可独立于更早的历史条目继续执行。
+	retained     map[string]bool // 先前在同一目标与 Profile 下加载或调用的身份。
+	sanitize     func(string) string
+	policies     map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
 }
 
 // Contains 报告当前目录仍包含该操作，包括钩子的收窄结果。

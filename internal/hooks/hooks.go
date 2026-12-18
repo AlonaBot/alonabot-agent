@@ -490,6 +490,10 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
 		stream := h.agent.Configuration.RetryStream(ctx, h.agent.Configuration.Model(view.Model), fallback, messages, reasoning, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
+			// 回退模型可能缺少视觉能力，不向它提供查看入口。
+			if !model.AcceptsImages() {
+				current.Tools = slices.DeleteFunc(slices.Clone(current.Tools), func(t provider.Tool) bool { return t.Name == agentmessaging.ViewImageToolName })
+			}
 			current.MaxTokens = model.MaxOutputTokens
 			if h.requestMaxTokens != nil && *h.requestMaxTokens > 0 {
 				current.MaxTokens = *h.requestMaxTokens
