@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
@@ -397,7 +398,7 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 				if part.Payload == nil {
 					return nil, "", errcode.InvalidArgument.New("extension payload is required")
 				}
-				return message.Extension(format.AdapterID, format.Name, part.Version, part.Payload), format.Description, nil
+				return contractmessage.Extension(format.AdapterID, format.Name, part.Version, part.Payload), format.Description, nil
 			}
 		}
 		return nil, "", errcode.InvalidArgument.New("unknown format/version; use GetMessageFormat to discover declared formats")
