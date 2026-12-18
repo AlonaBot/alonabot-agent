@@ -120,7 +120,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 	incoming := input.Images
 	imagesToSave := incoming
-	plainText := input.Text.String()
+	plainText := input.Text()
 	if !explicit && strings.TrimSpace(plainText) == "" {
 		return nil
 	}
@@ -219,7 +219,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	originalText := plainText
 	header := agentmessaging.EventHeader(c.Event(), c.Config().Bool("show_group_name"))
-	public, err := agentmessaging.GroupContext(c, c.Session(), c.Config().Bool("group_context"), settings.ArchiveSince, c.Event().OccurredAt, c.Event().Ref(), history)
+	public, err := agentmessaging.ArchiveContext(c, c.Session(), c.Event().AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, c.Event().OccurredAt, c.Event().Ref(), history)
 	if err != nil {
 		return err
 	}
