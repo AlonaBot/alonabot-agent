@@ -23,6 +23,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 )
@@ -88,6 +89,12 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return err
 	}
 
+	events := records.New(c, "", "", a.Configuration.Sanitize)
+	events.Event("queue", "queued")
+	var reported error
+	var candidate string
+	var silent bool
+	defer func() { events.Finish(candidate, silent, errors.Join(reported, turnError)) }()
 	release, err := a.sessions.acquire(c, c.Session())
 	if err != nil {
 		return err
@@ -97,15 +104,19 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	lock.Lock()
 	queued, err := a.Memory.Settings(c, session, db)
 	lock.Unlock()
-	if err != nil || queued.ResetGeneration != settings.ResetGeneration {
+	if err == nil && queued.ResetGeneration != settings.ResetGeneration {
+		reported = context.Canceled
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 
-	var reported error // 已在本层记录日志并回复用户的失败；只交给 AfterRun，不返回给 Core。
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false)
+	events.Event("run", "running")
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false, events)
 	if h != nil {
 		h.SkipSupported = true
-		defer func() { h.AfterRun(c, errors.Join(reported, turnError)) }()
+		defer func() { h.AfterRun(c, errors.Join(reported, turnError)); candidate, silent = h.Result.Text, h.Skip }()
 	}
 	if err != nil {
 		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
@@ -195,7 +206,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return err
 	}
 
-	compression, err := agentcompression.NewCompressionContext(a.Compression, c, db, session, settings.ResetGeneration, c.Config(), history, images)
+	compression, err := agentcompression.NewCompressionContext(a.Compression, events.Context(c), db, session, settings.ResetGeneration, c.Config(), history, images)
 	if err != nil {
 		reported = err
 		return compressionFailure(c, err)
@@ -240,7 +251,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.Configuration.Model(captionName)
 
-	restore := a.imageRestorer(c, db, captionModel, incoming, input.ImagePaths)
+	restore := a.imageRestorer(events.Context(c), db, captionModel, incoming, input.ImagePaths)
 	var attemptCaption *string
 	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
 		attemptCaption = restore(model, current)
@@ -375,6 +386,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	// 8. 按失败类型回复用户：工具上限、钩子失败、压缩失败和用量记录失败各自处理，其余记录日志并回复 Provider 错误。
 	if toolLimitReached {
+		reported = providerError
 		return c.Reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolStepLimit)))
 	}
 	if providerError != nil {

@@ -19,30 +19,13 @@ func (r *Round) recordTurnDelivery(parts deliveryParts, receipt Receipt, categor
 		if receipt.Status != receiptPartial {
 			return
 		}
-		accepted := Receipt{Status: receiptPartial}
-		refs = nil
-		confirmed := make(map[uint32]bool)
-		for _, part := range receipt.Parts {
-			if part.Status == receiptAccepted {
-				accepted.Parts = append(accepted.Parts, part)
-				refs = append(refs, part.MessageReferences...)
-			}
-			for _, index := range part.Segments {
-				if _, seen := confirmed[index]; !seen || part.Status != receiptAccepted {
-					confirmed[index] = part.Status == receiptAccepted
-				}
-			}
-		}
 		var selected deliveryParts
-		for i, part := range parts {
-			if confirmed[uint32(i)] {
-				selected = append(selected, part)
-			}
-		}
+		selected, receipt = parts.accepted(receipt)
+		refs = receipt.Confirmed
 		if len(selected) == 0 {
 			return
 		}
-		parts, receipt = selected, accepted
+		parts = selected
 	}
 
 	// 2. 正文保存原文，富消息保存格式摘要及已接受操作的回执。
@@ -73,4 +56,30 @@ func (r *Round) FormattingInstructions() string {
 		}
 	}
 	return text
+}
+
+// accepted 按原始片段还原全部确认的内容和对应回执。
+func (parts deliveryParts) accepted(receipt Receipt) (deliveryParts, Receipt) {
+	accepted := Receipt{Status: receiptPartial}
+	var refs []string
+	confirmed := make(map[uint32]bool)
+	for _, part := range receipt.Parts {
+		if part.Status == receiptAccepted {
+			accepted.Parts = append(accepted.Parts, part)
+			refs = append(refs, part.MessageReferences...)
+		}
+		for _, index := range part.Segments {
+			if _, seen := confirmed[index]; !seen || part.Status != receiptAccepted {
+				confirmed[index] = part.Status == receiptAccepted
+			}
+		}
+	}
+	var selected deliveryParts
+	for i, part := range parts {
+		if confirmed[uint32(i)] {
+			selected = append(selected, part)
+		}
+	}
+	accepted.Confirmed = refs
+	return selected, accepted
 }

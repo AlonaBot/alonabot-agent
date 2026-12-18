@@ -81,9 +81,10 @@ type geminiChunk struct {
 		FinishReason string `json:"finishReason"`
 	} `json:"candidates"`
 	UsageMetadata *struct {
-		PromptTokenCount     int `json:"promptTokenCount"`
-		CandidatesTokenCount int `json:"candidatesTokenCount"`
-		ThoughtsTokenCount   int `json:"thoughtsTokenCount"`
+		CachedContentTokenCount *int `json:"cachedContentTokenCount"`
+		PromptTokenCount        *int `json:"promptTokenCount"`
+		CandidatesTokenCount    *int `json:"candidatesTokenCount"`
+		ThoughtsTokenCount      *int `json:"thoughtsTokenCount"`
 	} `json:"usageMetadata"`
 	PromptFeedback struct {
 		BlockReason string `json:"blockReason"`

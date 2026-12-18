@@ -83,10 +83,11 @@ type messageButton struct {
 
 // Receipt 保留一条逻辑消息的完整物理投递状态、失败和已确认句柄。
 type Receipt struct {
-	Confirmed []string          `json:"-"` // SDK 汇总去重的已确认句柄，包括无法还原物理片段的部分成功。
-	Status    string            `json:"status"`
-	Parts     []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
-	Error     string            `json:"error,omitempty"`
+	ConfirmedText string            `json:"-"` // 部分投递中能从片段下标还原的已接受正文。
+	Confirmed     []string          `json:"-"` // SDK 汇总去重的已确认句柄，包括无法还原物理片段的部分成功。
+	Status        string            `json:"status"`
+	Parts         []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
+	Error         string            `json:"error,omitempty"`
 }
 
 // Accepted 判断投递回执是否记录为全部接受。
@@ -104,7 +105,7 @@ type messageDelivery struct {
 }
 
 // sendMessage 校验并提交一条富消息，保留各物理投递状态、回执及已发送历史。
-func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
+func (r *Round) sendMessage(approve agenttools.Approval, arguments json.RawMessage) (string, error) {
 	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
 	var input struct {
 		Parts []json.RawMessage `json:"parts"`
@@ -125,11 +126,7 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 	if len(confirmation) > agenttools.ToolSummaryBytes {
 		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", agenttools.ToolSummaryBytes)
 	}
-	if len(paths) > 0 {
-		err = toolapi.RequireConfirmation(r.context, agenttools.SendMessageOperation, confirmation, toolapi.Write)
-	} else {
-		err = toolapi.Authorize(r.context, agenttools.SendMessageOperation, confirmation, toolapi.Write)
-	}
+	err = approve(confirmation, toolapi.Write, len(paths) > 0)
 	if err != nil {
 		return "", err
 	}
@@ -161,6 +158,12 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 	}
 	receipt := SendReceipt(result, err)
 	summary := parts.summary()
+	if receipt.Status == receiptPartial {
+		selected, _ := parts.accepted(receipt)
+		if len(selected) > 0 {
+			receipt.ConfirmedText = selected.summary()
+		}
+	}
 	r.OnDelivery(summary, []Receipt{receipt})
 	if r.scheduled && r.conversation != nil {
 		// 服务延续无入站事件，聊天历史只保留已确认的片段，完整回执仍交给工具和订阅者。
