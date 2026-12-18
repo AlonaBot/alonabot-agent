@@ -61,8 +61,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 
-	// 2. 按目标会话 SID 与插件轮次共用串行队列。
-	release, err := a.sessions.acquire(c, task.Target.SID)
+	// 2. 按历史键与插件轮次共用串行队列。
+	release, err := a.sessions.acquire(c, session)
 	if err != nil {
 		return err
 	}

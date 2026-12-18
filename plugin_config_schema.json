@@ -1090,6 +1090,54 @@
     "default": true,
     "profile": true
   },
+  "merge_messages": {
+    "type": "bool",
+    "description": "Merge consecutive messages",
+    "hint": "Off for groups. Enable for personal assistants and productivity.",
+    "default": false,
+    "profile": true
+  },
+  "merge_quiet_seconds": {
+    "type": "float",
+    "description": "Quiet period (seconds)",
+    "hint": "Each new message restarts this timer. Personal: 1.5; productivity: 2.",
+    "default": 2,
+    "profile": true
+  },
+  "merge_max_seconds": {
+    "type": "float",
+    "description": "Maximum collection time (seconds)",
+    "hint": "From the first message. Personal and productivity: 10.",
+    "default": 10,
+    "profile": true
+  },
+  "follow_up_seconds": {
+    "type": "float",
+    "description": "Group follow-up window (seconds)",
+    "hint": "Only the initiator, from execution start. Set 0 to disable. Requires unmentioned events. Private chats use normal triggers; productivity: 30.",
+    "default": 15,
+    "profile": true
+  },
+  "busy_policy": {
+    "type": "string",
+    "description": "Busy policy",
+    "hint": "Personal: auto. Productivity: steer. Use queue for separate turns or interrupt to restart pending requests.",
+    "default": "auto",
+    "profile": true,
+    "options": [
+      "auto",
+      "queue",
+      "steer",
+      "interrupt"
+    ]
+  },
+  "advanced_controls": {
+    "type": "bool",
+    "description": "Allow members to use /busy",
+    "hint": "Members can save their own policy for this chat.",
+    "default": false,
+    "profile": true
+  },
   "show_group_name": {
     "type": "bool",
     "description": "Include the group name in model input",

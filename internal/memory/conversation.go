@@ -24,7 +24,7 @@ type Entry struct {
 	Content        string           `json:"content"`
 	DeliveryStatus string           `json:"delivery_status,omitempty"` // 投递结果状态，不包含未确认正文。
 	Images         []uint64         `json:"images,omitempty"`
-	ImagePaths     []string         `json:"image_paths,omitempty"` // 与 Images 同序的节点路径；普通顶层图片省略。
+	ImagePaths     []string         `json:"image_paths,omitempty"` // 与 Images 同序的片段路径，供模型区分合并和追补的图片。
 	ToolCalls      []ToolCallRecord `json:"tool_calls,omitempty"`
 	Capabilities   *Capabilities    `json:"capabilities,omitempty"`
 	Compression    *Checkpoint      `json:"compression,omitempty"`

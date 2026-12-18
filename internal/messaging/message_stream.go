@@ -38,13 +38,22 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 			return nil
 		}
 		if current == nil {
+			generation := delta.Generation
 			body := &bodyStream{chunks: make(chan string, 1), done: make(chan struct{})}
 			current = body
 			// 每段只有 Stream 读取协程；关闭 chunks 结束正文，done 发布完整回执。
 			go func() {
 				body.results, body.err = r.conversation.Stream(func(ctx context.Context) (string, error) {
+					if err := generation.Err(); err != nil {
+						return "", err
+					}
 					select {
+					case <-generation.Done():
+						return "", generation.Err()
 					case text, ok := <-body.chunks:
+						if err := generation.Err(); err != nil {
+							return "", err
+						}
 						if !ok {
 							return "", io.EOF
 						}
@@ -61,6 +70,8 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 			return nil
 		case <-current.done:
 			return finish()
+		case <-delta.Generation.Done():
+			return delta.Generation.Err()
 		case <-r.context.Done():
 			return r.context.Err()
 		}
@@ -106,6 +117,7 @@ func (r *Round) TextLimit() *message.TextLimit {
 
 // Delta 把正文增量或工具前的投递边界交给发送器，Flush 完成后才继续执行工具。
 type Delta struct {
-	Text  string
-	Flush bool // 为 true 时 text 为空；emit 须完成当前正文投递后返回，才可执行发送工具。
+	Generation context.Context
+	Text       string
+	Flush      bool // 为 true 时 text 为空；emit 须完成当前正文投递后返回，才可执行发送工具。
 }

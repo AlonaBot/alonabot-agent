@@ -117,22 +117,20 @@ func (a *Store) SetReasoningLevel(c context.Context, session, model, level strin
 }
 
 // ResetConversation 在会话锁内递增代次并清空 Core 历史、目录与图片，阻止旧轮次重新追加。
-func (a *Store) ResetConversation(c *sdk.CommandContext) error {
-	session, err := ConversationKey(c)
-	if err != nil {
-		return err
-	}
-
+func (a *Store) ResetConversation(c *sdk.CommandContext, session string, cancelOld func(context.Context, string, uint64)) error {
 	lock := a.SessionLock(session)
 	lock.Lock()
 	defer lock.Unlock()
 	// 与轮次最终的代次核对和追加共用锁，清空后旧轮次只能跳过追加。
+	var generation uint64
 	if err := a.updateSettingsFor(c, session, func(s *Settings) {
 		s.ResetGeneration++
+		generation = s.ResetGeneration
 		s.ArchiveSince = time.Now().UTC()
 	}); err != nil {
 		return err
 	}
+	cancelOld(c, session, generation)
 	if err := conversationapi.Clear(c, session); err != nil {
 		return err
 	}
@@ -156,3 +154,10 @@ type Store struct{ sessionLocks [SessionLockCount]sync.Mutex }
 
 // ErrConversationReset 标识轮次生成期间会话 reset 已使原代次失效。
 var ErrConversationReset = errcode.Cancelled.New("conversation reset during turn")
+
+// BusyPreference 按实际会话和可信用户保存个人忙碌策略，独立于对话重置。
+type BusyPreference struct {
+	Session string `gorm:"primaryKey"`
+	User    string `gorm:"primaryKey"`
+	Policy  string
+}

@@ -140,6 +140,23 @@
     "pages.upload_btn": "上传并安装",
     "pages.external_source": "外部目录",
     "agent.mention_only": "用户仅点名，没有附带正文。",
+    "agent.missed": "当前任务已结束或已错过操作时机，请用 /ask 发起新一轮。",
+    "agent.stopped": "任务已停止。",
+    "agent.stop_unknown": "任务已停止。请核对结果未知的操作后再重试。",
+    "agent.adjusted": "已补充到当前轮次。",
+    "agent.busy_invalid": "用法：/busy auto|queue|steer|interrupt|reset。",
+    "agent.busy_state": "策略：{policy}，状态：{phase}，排队：{count}。",
+    "agent.queue_count": "本人排队任务：{count}。",
+    "agent.no_vision": "当前模型不支持图片，请切换视觉模型或使用文字。",
+    "agent.phase.idle": "空闲",
+    "agent.phase.collecting": "收集中",
+    "agent.phase.queued": "排队中",
+    "agent.phase.planning": "准备工具",
+    "agent.phase.waiting": "等待模型",
+    "agent.phase.confirming": "等待确认",
+    "agent.phase.executing": "执行工具",
+    "agent.phase.streaming": "输出中",
+    "agent.phase.finishing": "收尾中",
     "agent.input_error": "无法读取附带的媒体或文件内容，请重新发送后重试。",
     "agent.compression_error": "上下文处理失败，本轮已停止。请稍后重试，或请管理员检查模型容量与压缩设置。",
     "agent.compacted": "已按 {mode} 处理上下文，估算从 {before} 降至 {after} token。",
@@ -212,6 +229,11 @@
     "compact": {
       "description": "压缩当前会话，可指定摘要保留重点"
     },
+    "busy": {"description": "查看或修改个人忙碌策略"},
+    "queue": {"description": "查看本人队列或追加独立轮次"},
+    "steer": {"description": "调整本人当前任务"},
+    "interrupt": {"description": "中断等待并合并重发"},
+    "stop": {"description": "停止当前任务"},
     "think": {
       "description": "查看或设置当前会话的思考等级"
     }
@@ -768,6 +790,12 @@
     "wake_words": {
       "description": "唤醒词"
     },
+    "merge_messages": {"description": "合并连续消息", "hint": "普通群聊关闭，个人助手和生产力场景建议开启。"},
+    "merge_quiet_seconds": {"description": "合并安静等待（秒）", "hint": "每条同人消息重新计时。个人助手建议 1.5 秒，生产力建议 2 秒。"},
+    "merge_max_seconds": {"description": "合并最长等待（秒）", "hint": "从首条消息起算。个人助手和生产力均建议 10 秒。"},
+    "follow_up_seconds": {"description": "群内免 @ 追补窗口（秒）", "hint": "从执行开始仅发起人有效，0 关闭。仅上报点名事件的平台无法免 @。个人助手私聊沿用触发规则，生产力建议 30 秒。"},
+    "busy_policy": {"description": "忙碌策略", "hint": "个人助手建议 auto，生产力建议 steer。queue 独立排队，interrupt 优先重发等待中的请求。"},
+    "advanced_controls": {"description": "向普通用户开放高级控制", "hint": "允许普通用户通过 /busy 保存本人在本会话的策略。"},
     "respond_to_bare_mention": {"description": "响应群聊中的纯点名"},
     "show_group_name": {"description": "向模型显示群名"},
     "group_context": {"description": "带入近期群聊归档消息", "hint": "依赖 Core 消息归档。归档关闭时，群聊归档消息不可用。"},

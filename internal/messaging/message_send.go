@@ -127,7 +127,9 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", agenttools.ToolSummaryBytes)
 	}
 	if len(paths) > 0 {
+		r.OnConfirmation(true)
 		err = toolapi.RequireConfirmation(r.context, agenttools.SendMessageOperation, confirmation, toolapi.Write)
+		r.OnConfirmation(false)
 	} else {
 		err = toolapi.Authorize(r.context, agenttools.SendMessageOperation, confirmation, toolapi.Write)
 	}

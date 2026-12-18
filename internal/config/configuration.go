@@ -198,6 +198,11 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 		return Configuration{}, fmt.Errorf("$.turn_result_retention_seconds: expected positive seconds within duration range")
 	}
 	result.TurnResultRetention = time.Duration(seconds) * time.Second
+	for _, key := range []string{"merge_quiet_seconds", "merge_max_seconds", "follow_up_seconds"} {
+		if value := values.Float(key); value < 0 || value*float64(time.Second) >= math.MaxInt64 {
+			return Configuration{}, fmt.Errorf("$.%s: expected non-negative seconds within duration range", key)
+		}
+	}
 	result.LLMServiceAllowedPlugins = values.Strings("llm_service_allowed_plugins")
 	result.HookAllowedPlugins = values.Strings("hook_allowed_plugins")
 	if _, err := PromptTimezone(values.String("timezone")); err != nil {
