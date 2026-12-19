@@ -157,9 +157,9 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
 	if c.Config().Bool("tool_search") {
 		catalog.RestoreTools(knownTools)
-		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool) []provider.Tool {
+		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
 			retained, _ := agentmemory.RetainedCapabilities(history, scope)
-			return catalog.PruneRestoredTools(retained, definitions)
+			return catalog.RequestTools(retained, definitions, working)
 		}
 	}
 	round.RestoreFormats(knownFormats)

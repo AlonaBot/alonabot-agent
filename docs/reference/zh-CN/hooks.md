@@ -10,7 +10,9 @@
 
 已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。`hook_allowed_plugins` 指定准入的插件，默认 `["*"]` 允许所有插件；填写具体插件 ID 可收紧范围，清空列表则关闭 AI 钩子。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `llm.generate` 和 `llm.generate.stream` 只运行请求前与响应后的钩子；调用链重入 Agent 时跳过钩子。
 
-系统提示词依次包含人格原文，以及官方 Agent（`alonabot-agent-official`）拥有的 `skills`（技能说明）、`memory`（当前历史键首轮冻结的内置记忆快照）、`profile`（本轮用户档案），然后是插件注入，最后是 `datetime`（当前日期、时间、星期和时区）。这些 Agent 段落使用 Request 作用域，RouteID 为空；关闭 `memory_enabled` 时省略 `memory`，空技能和档案省略。快照条目保留在历史存储中，模型通过系统段落读取。压缩将人格与 Agent 段落计入固定内容。
+系统提示词保留人格、`alonabot-agent-official` 的 `skills`（技能说明）、`memory`（当前历史键首轮冻结的记忆快照）、运行指引和插件注入。Agent 将 `profile`（当前发言人档案）和 `datetime`（日期、时间、星期和时区）作为独立段落放在本轮输入之后、工具往返之前。两者每轮读取一次，重试和工具循环复用，仅随请求发送。这些 Agent 段落使用 Request 作用域，RouteID 为空；关闭 `memory_enabled` 时省略 `memory`，空技能和档案省略。快照条目保留在历史存储中，模型通过系统段落读取。压缩将人格与 Agent 段落计入固定内容。
+
+Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启用自动缓存。实际命中取决于模型的最短缓存长度和前缀是否相同。
 
 新配置的 `datetime_prompt` 默认开启，已显式保存的值保持不变。`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。非法时区会返回配置错误。
 

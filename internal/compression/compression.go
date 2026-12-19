@@ -40,7 +40,9 @@ type CompactHooks interface {
 // Context 保存一轮的原始历史与可压缩视图；成功 Prepare 后整体替换，失败保留上一份视图。
 type Context struct {
 	Hooks          CompactHooks
-	RetainTools    func([]agentmemory.Entry, []provider.Tool) []provider.Tool // 候选历史缩减时移除失效工作集，保留本轮加载。
+	TurnContext    string                                                                                             // 本轮固定的用户档案和时间，不写入历史或工具摘要。
+	RetainTools    func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
+	DeferredNames  []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
 	Focus          string
 	pending        []hook.CompactOutcome
 	agent          *Coordinator
@@ -199,6 +201,15 @@ func (s *Context) RetainedHistory(model *agentconfig.Model) []agentmemory.Entry 
 	return s.visibleHistory(model.ContextWindow == 0)
 }
 
+// appendInput 将请求专用段落计入固定预算，放在工具往返之前。
+func (s *Context) appendInput(messages, suffix []provider.Message) []provider.Message {
+	messages = append(messages, suffix...)
+	if s.TurnContext != "" {
+		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: s.TurnContext})
+	}
+	return messages
+}
+
 // Build 按固定前缀、摘要、历史、本轮输入和工具活动顺序组装 Provider 消息。
 func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
 	messages := slices.Clone(prefix)
@@ -206,13 +217,17 @@ func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Mess
 		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier conversation summary]\n" + s.Summary})
 	}
 	history := s.visibleHistory(legacy)
+	var restored string
 	if s.RetainTools != nil {
-		request.Tools = s.RetainTools(history, request.Tools)
+		request.Tools, s.DeferredNames, restored = s.RetainTools(history, request.Tools, s.Working)
 	}
 	for _, entry := range history {
 		messages = append(messages, agentmemory.ReplayImages(entry, s.images, model.AcceptsImages()))
 	}
-	messages = append(messages, suffix...)
+	messages = s.appendInput(messages, suffix)
+	if restored != "" {
+		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Loaded tools for CallDeferred]" + restored})
+	}
 	if s.WorkingSummary != "" {
 		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier tool activity]\n" + s.WorkingSummary})
 	}
@@ -265,11 +280,10 @@ func (s *Context) Prepare(model *agentconfig.Model, prefix, suffix []provider.Me
 	}
 
 	// 2. system 区、工具定义和本轮输入原样保留，只压缩历史和已完成的工具活动；固定部分已占满输入预算时报错。
-	fixed := request
-	fixed.Messages = append(slices.Clone(prefix), suffix...)
-	if s.RetainTools != nil {
-		fixed.Tools = s.RetainTools(nil, request.Tools)
-	}
+	fixedView := candidate
+	fixedView.History, fixedView.Working = nil, nil
+	fixedView.Summary, fixedView.WorkingSummary = "", ""
+	fixed := fixedView.Build(model, prefix, suffix, request, false)
 	fixedTokens := s.agent.Estimate(model, fixed)
 	if fixedTokens >= budget {
 		return provider.Request{}, fmt.Errorf("%w: model %s input budget %d is exhausted by system instructions, tools and current input (estimated %d tokens)", ErrCompression, model.Name, budget, fixedTokens)
@@ -309,6 +323,7 @@ func (s *Context) Prepare(model *agentconfig.Model, prefix, suffix []provider.Me
 			return provider.Request{}, fmt.Errorf("%w: %w", ErrCompression, err)
 		}
 		if published {
+			current = candidate.Build(model, prefix, suffix, request, false)
 			for _, outcome := range candidate.pending {
 				candidate.Hooks.AfterCompact(s.ctx, outcome)
 			}
@@ -486,7 +501,7 @@ func (s *Context) publish() (bool, error) {
 	if _, err := conversation.Append(s.ctx, s.session, entry); err != nil {
 		return false, fmt.Errorf("append compression checkpoint: %w", err)
 	}
-	return true, nil
+	return true, agentmemory.CompactImages(s.ctx, s.db, s.session, settings.ImageCount, s.covered, s.images)
 }
 
 // Coordinator 拥有每个模型的 EMA 校准状态，借用配置和会话存储完成预算管理。

@@ -14,7 +14,7 @@ const (
 	MemoryInjectionKey = "memory"
 	// ProfileInjectionKey 标识本轮用户档案段落。
 	ProfileInjectionKey = "profile"
-	// DatetimeInjectionKey 标识按请求生成的时间段落。
+	// DatetimeInjectionKey 标识按轮次生成的时间段落。
 	DatetimeInjectionKey = "datetime"
 )
 

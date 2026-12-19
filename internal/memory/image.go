@@ -20,6 +20,8 @@ import (
 
 const (
 	imageBatchSize = 3
+	// 允许多留一个原图批次，将历史图片的估算开销限制在原批次的两倍。
+	imageOverflow = imageBatchSize
 	// ImagePlaceholder 标记未向当前模型提供原图的位置。
 	ImagePlaceholder = "[image]"
 )
@@ -33,12 +35,18 @@ type Image struct {
 	Bytes   []byte
 }
 
-// imageBoundary 计算既有分批保留规则的图片清理上界。
-func imageBoundary(count uint64) uint64 {
-	if count == 0 {
-		return 0
+// CompactImages 在会话锁内清理检查点覆盖的原图，剩余历史只保留最近一批。
+func CompactImages(ctx context.Context, db *gorm.DB, session string, count, covered uint64, images map[uint64]Image) error {
+	boundary := max(count, imageBatchSize) - imageBatchSize
+	if err := db.WithContext(ctx).Where("session = ? AND (seq <= ? OR number <= ?)", session, covered, boundary).Delete(&Image{}).Error; err != nil {
+		return fmt.Errorf("compact conversation images: %w", err)
 	}
-	return (count - 1) / imageBatchSize * imageBatchSize
+	for number, image := range images {
+		if image.Seq <= covered || number <= boundary {
+			delete(images, number)
+		}
+	}
+	return nil
 }
 
 // PrependImages 在正文之前保留指定数量的图片占位行。
@@ -120,7 +128,7 @@ func StoredImages(ctx context.Context, db *gorm.DB, session string, count uint64
 	}
 
 	var rows []Image
-	if err := db.WithContext(ctx).Where("session = ? AND number > ?", session, imageBoundary(count)).Find(&rows).Error; err != nil {
+	if err := db.WithContext(ctx).Where("session = ?", session).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -199,22 +207,32 @@ func (a *Store) AppendImages(c context.Context, db *gorm.DB, session string, gen
 		}
 		appended = true
 
-		// 3. 写入本轮图片、保存 ImageCount，并删除编号不超过 imageBoundary(ImageCount) 的旧图片；
-		// 三者在同一事务中，任一失败整体回滚。本轮没有图片时不写入。
-		for i, image := range images {
+		// 3. 超过两批时只保留最近一批，按实际保存的编号淘汰，允许编号中间有空缺。
+		if len(images) == 0 {
+			return nil
+		}
+		var numbers []uint64
+		if err := tx.Model(&Image{}).Where("session = ?", session).Order("number").Pluck("number", &numbers).Error; err != nil {
+			return err
+		}
+		start := 0
+		if len(numbers)+len(images) > imageBatchSize+imageOverflow {
+			numbers = append(numbers, user.Images...)
+			boundary := numbers[len(numbers)-imageBatchSize]
+			if err := tx.Where("session = ? AND number < ?", session, boundary).Delete(&Image{}).Error; err != nil {
+				return err
+			}
+			start = max(0, len(images)-imageBatchSize)
+		}
+		for i := start; i < len(images); i++ {
+			image := images[i]
 			// user 先于所有 assistants 追加，从最后条目的序号回推图片所属条目。
 			row := Image{Session: session, Number: user.Images[i], Seq: last - uint64(len(assistants)), MIME: image.MediaType, Bytes: image.Data}
 			if err := tx.Create(&row).Error; err != nil {
 				return err
 			}
 		}
-		if len(images) == 0 {
-			return nil
-		}
-		if err := tx.Save(&settings).Error; err != nil {
-			return err
-		}
-		return tx.Where("session = ? AND number <= ?", session, imageBoundary(settings.ImageCount)).Delete(&Image{}).Error
+		return tx.Save(&settings).Error
 	})
 	if err != nil && appended {
 		slog.Warn("image persistence failed after conversation append", "session", session, "error", err)
