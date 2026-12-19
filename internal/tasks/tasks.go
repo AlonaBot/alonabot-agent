@@ -78,13 +78,19 @@ func readAgentTasks(ctx context.Context) ([]taskListing, error) {
 
 // AddTaskTools 为当前会话登记 ScheduleTask、ListTasks 和 CancelTask 常驻工具。
 func AddTaskTools(ctx context.Context, actor Actor, catalog *agenttools.Catalog) {
-	catalog.AddLocal(agenttools.ScheduleTaskOperation, agenttools.Tool{Local: func(args json.RawMessage) (string, error) { return scheduleTask(ctx, actor, args) }, Definition: provider.Tool{Name: "ScheduleTask", Description: "Schedule a future agent turn for this chat. Requires an interactive Core Admin. Provide prompt and exactly one trigger: at (RFC 3339), interval_seconds (at least 60), or cron (five fields). Set timezone only with cron.", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`)}})
-	catalog.AddLocal(agenttools.ListTasksOperation, agenttools.Tool{Local: func(args json.RawMessage) (string, error) { return listTasks(ctx, actor.Target) }, Definition: provider.Tool{Name: "ListTasks", Description: "List scheduled agent tasks for this chat, including their next run time and trigger.", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}})
-	catalog.AddLocal(agenttools.CancelTaskOperation, agenttools.Tool{Local: func(args json.RawMessage) (string, error) { return cancelTask(ctx, actor, args) }, Definition: provider.Tool{Name: "CancelTask", Description: "Cancel a scheduled task in this chat by its id. Requires an interactive Core Admin; use ListTasks to find the id.", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)}})
+	catalog.AddLocal(agenttools.ScheduleTaskOperation, agenttools.Tool{Local: func(approve agenttools.Approval, args json.RawMessage) (string, error) {
+		return scheduleTask(approve, ctx, actor, args)
+	}, Definition: provider.Tool{Name: "ScheduleTask", Description: "Schedule a future agent turn for this chat. Requires an interactive Core Admin. Provide prompt and exactly one trigger: at (RFC 3339), interval_seconds (at least 60), or cron (five fields). Set timezone only with cron.", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`)}})
+	catalog.AddLocal(agenttools.ListTasksOperation, agenttools.Tool{Local: func(approve agenttools.Approval, args json.RawMessage) (string, error) {
+		return listTasks(approve, ctx, actor.Target)
+	}, Definition: provider.Tool{Name: "ListTasks", Description: "List scheduled agent tasks for this chat, including their next run time and trigger.", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}})
+	catalog.AddLocal(agenttools.CancelTaskOperation, agenttools.Tool{Local: func(approve agenttools.Approval, args json.RawMessage) (string, error) {
+		return cancelTask(approve, ctx, actor, args)
+	}, Definition: provider.Tool{Name: "CancelTask", Description: "Cancel a scheduled task in this chat by its id. Requires an interactive Core Admin; use ListTasks to find the id.", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)}})
 }
 
 // scheduleTask 验证管理员身份和单一触发规则，授权后创建后台 Agent 任务。
-func scheduleTask(c context.Context, actor Actor, arguments json.RawMessage) (string, error) {
+func scheduleTask(approve agenttools.Approval, c context.Context, actor Actor, arguments json.RawMessage) (string, error) {
 	if !actor.Admin {
 		return "", errcode.PermissionDenied.New("task scheduling requires Core Admin")
 	}
@@ -121,7 +127,7 @@ func scheduleTask(c context.Context, actor Actor, arguments json.RawMessage) (st
 			summary += "\ntimezone: " + input.Timezone
 		}
 	}
-	if err := toolapi.Authorize(c, agenttools.ScheduleTaskOperation, agenttools.ConfirmSummary(summary+"\nprompt: "+input.Prompt), toolapi.Write); err != nil {
+	if err := approve(agenttools.ConfirmSummary(summary+"\nprompt: "+input.Prompt), toolapi.Write, false); err != nil {
 		return "", err
 	}
 	args := ScheduledPrompt{Creator: actor.Creator, Target: actor.Target, Prompt: input.Prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
@@ -141,8 +147,8 @@ func scheduleTask(c context.Context, actor Actor, arguments json.RawMessage) (st
 }
 
 // listTasks 授权后列出目标会话的可解码任务及下一次执行时间。
-func listTasks(c context.Context, target agentmessaging.Target) (string, error) {
-	if err := toolapi.Authorize(c, agenttools.ListTasksOperation, target.SID, toolapi.ReadOnly); err != nil {
+func listTasks(approve agenttools.Approval, c context.Context, target agentmessaging.Target) (string, error) {
+	if err := approve(target.SID, toolapi.ReadOnly, false); err != nil {
 		return "", err
 	}
 	instances, err := readAgentTasks(c)
@@ -173,7 +179,7 @@ func listTasks(c context.Context, target agentmessaging.Target) (string, error) 
 }
 
 // cancelTask 验证管理员身份及目标归属，授权后取消指定会话任务。
-func cancelTask(c context.Context, actor Actor, arguments json.RawMessage) (string, error) {
+func cancelTask(approve agenttools.Approval, c context.Context, actor Actor, arguments json.RawMessage) (string, error) {
 	if !actor.Admin {
 		return "", errcode.PermissionDenied.New("task cancellation requires Core Admin")
 	}
@@ -186,7 +192,7 @@ func cancelTask(c context.Context, actor Actor, arguments json.RawMessage) (stri
 	if input.ID == "" {
 		return "", errcode.InvalidArgument.New("id is required")
 	}
-	if err := toolapi.Authorize(c, agenttools.CancelTaskOperation, string(arguments), toolapi.Write); err != nil {
+	if err := approve(string(arguments), toolapi.Write, false); err != nil {
 		return "", err
 	}
 	instances, err := readAgentTasks(c)

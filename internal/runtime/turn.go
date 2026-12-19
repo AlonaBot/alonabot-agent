@@ -23,6 +23,7 @@ import (
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
 // TurnService 拥有轮次状态、控制入口与事件订阅，对话执行交给 Engine。
@@ -297,7 +298,8 @@ func (s *TurnService) Cancel(c *sdk.RPCContext, input agentapi.TurnReference) (a
 	done := run.done
 	s.mutex.Unlock()
 	if pending {
-		s.finish(c, run, turnOutcome{err: context.Canceled})
+		events := records.New(c, run.id, run.id, s.Engine.Configuration.Sanitize)
+		s.finish(events.Context(c), run, turnOutcome{err: context.Canceled})
 	}
 
 	// 2. 等待本轮确认相位；请求自身结束时返回错误，取消确认之后才能读到终态。
@@ -403,7 +405,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 		s.mutex.Unlock()
 
 		execution := &turnExecution{
-			runID: id, historyKey: target.historyKey, turnInput: input, instruction: instruction, metadata: metadata,
+			historyKey: target.historyKey, turnInput: input, instruction: instruction, metadata: metadata,
 			predecessor: predecessor,
 			call:        turnCall{Context: ctx, parent: parent, target: target, memory: s.Engine.Memory, reentrant: reentrant},
 			publish:     func(event agentapi.TurnEvent) { s.publish(ctx, run, event) },
@@ -421,6 +423,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 	s.runs[id] = run
 	run.expiry = time.AfterFunc(s.Engine.Configuration.TurnResultRetention, func() { s.abandon(run) })
 	s.mutex.Unlock()
+	records.New(c, id, id, s.Engine.Configuration.Sanitize).Event("queue", "queued")
 	return agentapi.TurnReference{RunID: id}, nil
 }
 
@@ -437,6 +440,8 @@ func (s *TurnService) abandon(run *turnRun) {
 
 // execute 在延续期限内等待前驱和会话槽；异常退出也发布部分结果，并向 SDK 返回原始 panic 原因。
 func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure error) {
+	events := records.New(execution.call, run.id, run.id, s.Engine.Configuration.Sanitize)
+	execution.call.Context = events.Context(execution.call.Context)
 	ctx := execution.call.Context
 	var outcome turnOutcome
 	defer func() {
@@ -469,6 +474,7 @@ func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure e
 		return nil
 	}
 
+	events.Event("run", "running")
 	s.advance(run, agentapi.TurnRunning)
 	s.Engine.executeTurn(execution, &outcome)
 	return nil
@@ -481,8 +487,8 @@ func (s *TurnService) finish(ctx context.Context, run *turnRun, outcome turnOutc
 	delivered := false
 	incomplete := false
 	for _, delivery := range result.Deliveries {
-		delivered = delivered || len(delivery.Messages) > 0 || delivery.Text != ""
-		incomplete = incomplete || delivery.Failure != nil
+		delivered = delivered || len(delivery.Messages) > 0 || delivery.Accepted != ""
+		incomplete = incomplete || delivery.Failure != nil || delivery.Unknown
 	}
 
 	// 2. 调用方取消优先于延续中断，显式沉默优先于执行错误，空响应按失败处理。
@@ -525,6 +531,14 @@ func (s *TurnService) finish(ctx context.Context, run *turnRun, outcome turnOutc
 	run.ended.Kind, run.ended.RunID, run.ended.Status = agentapi.TurnEnded, run.id, status
 	close(run.done)
 	s.mutex.Unlock()
+	if status == agentapi.TurnCancelled || status == agentapi.TurnInterrupted {
+		outcome.err = context.Canceled
+	} else if status == agentapi.TurnFailed && outcome.err == nil {
+		outcome.err = errcode.Internal.New("turn delivery incomplete")
+	}
+	if events := records.From(ctx); events != nil {
+		events.Finish(result.Run.Text, outcome.skipped, outcome.err)
+	}
 }
 
 // advance 推进轮次相位，已终止的轮次不再变更。

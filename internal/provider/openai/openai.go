@@ -170,14 +170,14 @@ func (c *OpenAIProvider) Stream(ctx context.Context, request provider.Request, e
 	state := chatStream{emit: transport.CancelableEmit(ctx, emit), calls: make(map[int64]*provider.ToolCall)}
 	for stream.Next() {
 		if err := ctx.Err(); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 		if err := state.chunk(stream.Current()); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return provider.Result{}, sdkError(c.connection, err, response)
+		return state.result, sdkError(c.connection, err, response)
 	}
 
 	return state.finish()
@@ -218,27 +218,43 @@ func (s *chatStream) usage(u openai.CompletionUsage) error {
 	if !transport.SDKFieldsValid[int64](u.JSON.PromptTokens, u.JSON.CompletionTokens) {
 		return errors.New(invalidChatField)
 	}
-	s.result.Usage = &provider.Usage{InputTokens: int(u.PromptTokens), OutputTokens: int(u.CompletionTokens)}
+	if s.result.Usage == nil {
+		s.result.Usage = &provider.Usage{}
+	}
+	counts := s.result.Usage
+	if u.JSON.PromptTokens.Valid() {
+		counts.InputTokens = new(int(u.PromptTokens))
+	}
+	if u.JSON.CompletionTokens.Valid() {
+		counts.OutputTokens = new(int(u.CompletionTokens))
+	}
+	if u.CompletionTokensDetails.JSON.ReasoningTokens.Valid() {
+		counts.ReasoningTokens = new(int(u.CompletionTokensDetails.ReasoningTokens))
+	}
+	if u.PromptTokensDetails.JSON.CachedTokens.Valid() {
+		counts.CacheReadTokens = new(int(u.PromptTokensDetails.CachedTokens))
+	}
+
 	return nil
 }
 
 // complete 按消息顺序编号完整工具调用，复用流式结束校验与交付逻辑。
 func (s *chatStream) complete(result openai.ChatCompletion) (provider.Result, error) {
 	if !transport.SDKFieldsValid[[]struct{}](result.JSON.Choices) || !transport.SDKFieldsValid[struct{}](result.JSON.Usage) {
-		return provider.Result{}, errors.New(invalidChatField)
+		return s.result, errors.New(invalidChatField)
 	}
 	if result.JSON.Usage.Valid() {
 		if err := s.usage(result.Usage); err != nil {
-			return provider.Result{}, err
+			return s.result, err
 		}
 	}
 	for _, choice := range result.Choices {
 		m := choice.Message
 		if !transport.SDKFieldsValid[string](choice.JSON.FinishReason, m.JSON.Content) || !transport.SDKFieldsValid[[]struct{}](m.JSON.ToolCalls) {
-			return provider.Result{}, errors.New(invalidChatField)
+			return s.result, errors.New(invalidChatField)
 		}
 		if err := s.message(choice.FinishReason, m.Content); err != nil {
-			return provider.Result{}, err
+			return s.result, err
 		}
 		for _, part := range m.ToolCalls {
 			s.calls[int64(len(s.calls))] = &provider.ToolCall{ID: part.ID, Name: part.Function.Name, Arguments: json.RawMessage(part.Function.Arguments)}
@@ -301,16 +317,16 @@ func (s *chatStream) toolCall(part openai.ChatCompletionChunkChoiceDeltaToolCall
 // finish 要求收到完成原因，并按索引交付已校验的工具调用。
 func (s *chatStream) finish() (provider.Result, error) {
 	if !s.done {
-		return provider.Result{}, errors.New("openai-compatible stream ended without finish_reason")
+		return s.result, errors.New("openai-compatible stream ended without finish_reason")
 	}
 
 	for _, index := range slices.Sorted(maps.Keys(s.calls)) {
 		call := s.calls[index]
 		if call.ID == "" || call.Name == "" || !transport.IsJSONObject(call.Arguments) {
-			return provider.Result{}, errors.New("invalid tool call in OpenAI-compatible stream")
+			return s.result, errors.New("invalid tool call in OpenAI-compatible stream")
 		}
 		if err := s.emit(provider.Event{ToolCall: call}); err != nil {
-			return provider.Result{}, err
+			return s.result, err
 		}
 	}
 	return s.result, nil
@@ -346,17 +362,17 @@ func (c *OpenAIResponsesProvider) Stream(ctx context.Context, request provider.R
 	state := responseStream{emit: transport.CancelableEmit(ctx, emit), connection: c.connection}
 	for stream.Next() {
 		if err := ctx.Err(); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 		if err := state.dispatch(stream.Current()); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 		if state.stopped {
 			return state.finish()
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return provider.Result{}, sdkError(c.connection, err, response)
+		return state.result, sdkError(c.connection, err, response)
 	}
 
 	return state.finish()
@@ -379,8 +395,8 @@ type responseStream struct {
 var responseEvents = map[string]func(*responseStream, responses.ResponseStreamEventUnion) error{
 	eventOutputTextDelta:    (*responseStream).outputTextDelta,
 	eventOutputItemDone:     (*responseStream).outputItemDone,
-	eventResponseCompleted:  (*responseStream).responseCompleted,
-	eventResponseIncomplete: (*responseStream).responseIncomplete,
+	eventResponseCompleted:  (*responseStream).streamStopped,
+	eventResponseIncomplete: (*responseStream).streamStopped,
 	eventResponseFailed:     (*responseStream).responseFailed,
 	eventError:              (*responseStream).errorEvent,
 }
@@ -429,26 +445,30 @@ func (s *responseStream) complete(result responses.Response) (provider.Result, e
 	event := responses.ResponseStreamEventUnion{Response: result}
 	switch result.Status {
 	case "failed":
-		return provider.Result{}, s.responseFailed(event)
+		err := s.responseFailed(event)
+		return s.result, err
 	case "completed", "incomplete":
+		if err := s.responseUsage(event); err != nil {
+			return s.result, err
+		}
 	default:
-		return provider.Result{}, fmt.Errorf("unexpected Responses status%s", s.connection.ErrorMessage(string(result.Status)))
+		return s.result, fmt.Errorf("unexpected Responses status%s", s.connection.ErrorMessage(string(result.Status)))
 	}
 	for _, item := range result.Output {
 		if item.Type == "message" {
 			for _, part := range item.Content {
 				if part.Type == "output_text" && part.Text != "" {
 					if err := s.emit(provider.Event{Text: part.Text}); err != nil {
-						return provider.Result{}, err
+						return s.result, err
 					}
 				}
 			}
 		} else if err := s.outputItemDone(responses.ResponseStreamEventUnion{Item: item}); err != nil {
-			return provider.Result{}, err
+			return s.result, err
 		}
 	}
 	if err := s.terminalResponse(event, result.Status == "incomplete"); err != nil {
-		return provider.Result{}, err
+		return s.result, err
 	}
 	return s.finish()
 }
@@ -458,6 +478,9 @@ func (s *responseStream) reasoningItem(item responses.ResponseOutputItemUnion) e
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(item.RawJSON()), &fields); err != nil {
 		return fmt.Errorf("decode Responses reasoning item: %w", err)
+	}
+	for _, part := range item.Summary {
+		s.result.Reasoning += part.Text
 	}
 	delete(fields, "id")
 	raw, err := json.Marshal(fields)
@@ -498,17 +521,29 @@ func (s *responseStream) functionCallItem(output responses.ResponseOutputItemUni
 	return nil
 }
 
-// responseCompleted 收集已完成响应的结束原因和最终用量。
-func (s *responseStream) responseCompleted(event responses.ResponseStreamEventUnion) error {
-	return s.terminalResponse(event, false)
+// streamStopped 在流结束时收集用量并处理终止状态。
+func (s *responseStream) streamStopped(event responses.ResponseStreamEventUnion) error {
+	if err := s.responseUsage(event); err != nil {
+		return err
+	}
+	return s.terminalResponse(event, event.Type == eventResponseIncomplete)
 }
 
-// responseIncomplete 收集未完成响应的结束原因和最终用量。
-func (s *responseStream) responseIncomplete(event responses.ResponseStreamEventUnion) error {
-	return s.terminalResponse(event, true)
+// responseUsage 在处理终止原因前保留上游已报告的计数。
+func (s *responseStream) responseUsage(event responses.ResponseStreamEventUnion) error {
+	if usage := event.Response.Usage; event.Response.JSON.Usage.Valid() {
+		if !transport.SDKFieldsValid[int64](usage.JSON.InputTokens, usage.JSON.OutputTokens) {
+			return errors.New(invalidResponseField)
+		}
+		s.result.Usage = &provider.Usage{InputTokens: transport.TokenCount(usage.JSON.InputTokens, usage.InputTokens),
+			OutputTokens:    transport.TokenCount(usage.JSON.OutputTokens, usage.OutputTokens),
+			ReasoningTokens: transport.TokenCount(usage.OutputTokensDetails.JSON.ReasoningTokens, usage.OutputTokensDetails.ReasoningTokens),
+			CacheReadTokens: transport.TokenCount(usage.InputTokensDetails.JSON.CachedTokens, usage.InputTokensDetails.CachedTokens)}
+	}
+	return nil
 }
 
-// terminalResponse 校验终止事件，并记录结束原因、用量和终止状态。
+// terminalResponse 校验终止事件，并根据已交付的工具调用记录结束原因。
 func (s *responseStream) terminalResponse(event responses.ResponseStreamEventUnion, incomplete bool) error {
 	if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Usage) {
 		return errors.New(invalidResponseField)
@@ -522,12 +557,6 @@ func (s *responseStream) terminalResponse(event responses.ResponseStreamEventUni
 		if err := s.incompleteReason(event); err != nil {
 			return err
 		}
-	}
-	if usage := event.Response.Usage; event.Response.JSON.Usage.Valid() {
-		if !transport.SDKFieldsValid[int64](usage.JSON.InputTokens, usage.JSON.OutputTokens) {
-			return errors.New(invalidResponseField)
-		}
-		s.result.Usage = &provider.Usage{InputTokens: int(usage.InputTokens), OutputTokens: int(usage.OutputTokens)}
 	}
 	s.stopped = true
 	return nil
@@ -548,6 +577,9 @@ func (s *responseStream) incompleteReason(event responses.ResponseStreamEventUni
 
 // responseFailed 返回响应失败事件的脱敏说明。
 func (s *responseStream) responseFailed(event responses.ResponseStreamEventUnion) error {
+	if err := s.responseUsage(event); err != nil {
+		return err
+	}
 	if !transport.SDKFieldsValid[struct{}](event.JSON.Response, event.Response.JSON.Error) || !transport.SDKFieldsValid[string](event.Response.Error.JSON.Message) {
 		return errors.New(invalidResponseField)
 	}
@@ -567,7 +599,7 @@ func (s *responseStream) errorEvent(event responses.ResponseStreamEventUnion) er
 // finish 返回终止事件的结果，缺少终止事件时报告流提前结束。
 func (s *responseStream) finish() (provider.Result, error) {
 	if !s.stopped {
-		return provider.Result{}, errors.New("responses stream ended without a terminal event")
+		return s.result, errors.New("responses stream ended without a terminal event")
 	}
 
 	return s.result, nil
@@ -650,7 +682,7 @@ func (c *OpenAIProvider) Embed(ctx context.Context, model string, texts []string
 	}
 	var usage *provider.Usage
 	if result.Usage != nil {
-		usage = &provider.Usage{InputTokens: result.Usage.PromptTokens}
+		usage = &provider.Usage{InputTokens: &result.Usage.PromptTokens}
 	}
 	return vectors, usage, nil
 }

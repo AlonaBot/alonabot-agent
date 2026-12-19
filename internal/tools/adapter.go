@@ -52,7 +52,7 @@ func adapterTools(c interface {
 			},
 		}
 		entries = append(entries, Tool{
-			original: key, Visibility: VisibilityDeferred, source: source, effect: action.Effect,
+			original: key, confirm: action.Policy == toolapi.PolicyConfirm, Visibility: VisibilityDeferred, source: source, effect: action.Effect,
 			Definition: provider.Tool{Description: action.Description, InputSchema: action.ParamsSchemaJSON},
 		})
 	}

@@ -8,20 +8,39 @@ import (
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 )
 
+// 助手条目的投递状态；完整送达时省略。
+const (
+	DeliveryUnknown = "unknown"
+	DeliveryFailed  = "failed"
+)
+
 // Entry 保存 Core 会话条目及安全工具调用摘要；Category 沿用已发布的 kind JSON 键，Seq 仅供本轮校验。
 type Entry struct {
-	References   []string         `json:"references,omitempty"`   // 入站与已投递消息的会话内去重句柄。
-	EventHeader  string           `json:"event_header,omitempty"` // 事件身份与外部显示字段，独立于原始正文。
-	Role         string           `json:"role"`
-	Category     string           `json:"kind,omitempty"`
-	Speaker      string           `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
-	Content      string           `json:"content"`
-	Images       []uint64         `json:"images,omitempty"`
-	ImagePaths   []string         `json:"image_paths,omitempty"` // 与 Images 同序的节点路径；普通顶层图片省略。
-	ToolCalls    []ToolCallRecord `json:"tool_calls,omitempty"`
-	Capabilities *Capabilities    `json:"capabilities,omitempty"`
-	Compression  *Checkpoint      `json:"compression,omitempty"`
-	Seq          uint64           `json:"-"` // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
+	References     []string         `json:"references,omitempty"`   // 入站与已投递消息的会话内去重句柄。
+	EventHeader    string           `json:"event_header,omitempty"` // 事件身份与外部显示字段，独立于原始正文。
+	Role           string           `json:"role"`
+	Category       string           `json:"kind,omitempty"`
+	Speaker        string           `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
+	Content        string           `json:"content"`
+	DeliveryStatus string           `json:"delivery_status,omitempty"` // 投递结果状态，不包含未确认正文。
+	Images         []uint64         `json:"images,omitempty"`
+	ImagePaths     []string         `json:"image_paths,omitempty"` // 与 Images 同序的节点路径；普通顶层图片省略。
+	ToolCalls      []ToolCallRecord `json:"tool_calls,omitempty"`
+	Capabilities   *Capabilities    `json:"capabilities,omitempty"`
+	Compression    *Checkpoint      `json:"compression,omitempty"`
+	Seq            uint64           `json:"-"` // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
+}
+
+// ModelText 返回模型可见的条目正文；投递不完整时说明用户实际看到的范围。
+func (e Entry) ModelText() string {
+	switch e.DeliveryStatus {
+	case "":
+		return e.Content
+	case DeliveryUnknown:
+		return e.Content + "\n\n[Delivery result unknown: the user has seen the text above; any later text may or may not have arrived.]\n"
+	default:
+		return e.Content + "\n\n[Delivery incomplete: the user has seen only the text above; the rest was not delivered.]\n"
+	}
 }
 
 // ReadConversation 分页读取 Core 会话原始条目并保留序号，模型可见范围交由压缩器选择。

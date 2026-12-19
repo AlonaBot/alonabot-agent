@@ -28,7 +28,7 @@ func ReadTurnChain(ctx context.Context, chain message.Chain) (TurnInput, error) 
 	if err := input.read(ctx, chain, "message"); err != nil {
 		return TurnInput{}, err
 	}
-	input.Text = input.text.String()
+	input.Text = EscapeSelfMarker(input.text.String())
 	return *input, nil
 }
 

@@ -24,6 +24,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 )
@@ -52,21 +53,24 @@ func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) 
 // runScheduled 运行后台轮次的钩子、压缩和工具，每个工具边界先发送当前正文并保存完整调用记录。
 func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttasks.ScheduledPrompt) (turnError error) {
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false)
+	events := records.New(c, "", "", a.Configuration.Sanitize)
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
 	if h != nil {
 		h.SkipSupported = true
-		defer func() { h.AfterRun(c, turnError) }()
+		defer func() { h.AfterRun(c, turnError); events.Finish(h.Result.Text, h.Skip, turnError) }()
 	}
 	if err != nil {
 		return err
 	}
 
 	// 2. 按目标会话 SID 与插件轮次共用串行队列。
+	events.Event("queue", "queued")
 	release, err := a.sessions.acquire(c, task.Target.SID)
 	if err != nil {
 		return err
 	}
 	defer release()
+	events.Event("run", "running")
 
 	// 3. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
 	db, err := gormdb.Open(c)
@@ -91,7 +95,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 
-	compression, err := agentcompression.NewCompressionContext(a.Compression, c, db, session, settings.ResetGeneration, c.Config(), history, nil)
+	compression, err := agentcompression.NewCompressionContext(a.Compression, events.Context(c), db, session, settings.ResetGeneration, c.Config(), history, nil)
 	if err != nil {
 		return err
 	}
@@ -128,7 +132,11 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 
 	now := time.Now()
-	public, err := agentmessaging.GroupContext(c, task.Target.SID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
+	if err != nil {
+		return err
+	}
+	public, err := agentmessaging.ArchiveContext(c, task.Target.SID, catalog.AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
 	if err != nil {
 		return err
 	}
@@ -138,11 +146,6 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 			suffix[i].Content = public + header + suffix[i].Content
 			break
 		}
-	}
-
-	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
-	if err != nil {
-		return err
 	}
 
 	round, err := agentmessaging.NewMessageRound(c, task.Target, nil, nil)
@@ -191,14 +194,9 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 			result, err := c.SendTo(task.Target.SID, message.Text(chunk))
 
 			// 在处理发送错误前保存该段已确认的投递事实。
-			h.Delivery(chunk, []agentmessaging.Receipt{agentmessaging.SendReceipt(result, err)})
-			if result != nil {
-				content := chunk
-				if err != nil || result.Status != message.SendAccepted {
-					content = "[body delivery incomplete]\n" + chunk + "\n" + agentmessaging.MessageJSON(agentmessaging.SendReceipt(result, err))
-				}
-				round.History = append(round.History, agentmemory.Entry{Role: provider.RoleAssistant, Content: content, References: result.Refs()})
-			}
+			delivery := agentmessaging.SentDelivery(chunk, result, err)
+			h.Delivery(delivery)
+			round.RecordBody(delivery)
 			if err != nil {
 				return err
 			}

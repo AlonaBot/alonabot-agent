@@ -4,6 +4,8 @@
 
 插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。这些服务支持可重入调用；Agent 任务复用调用方可访问的工具目录，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
 
+Agent 向 Core 逐次上报模型请求，包括重试、回退和中断。`llm.Response` 与 `agent.RunResult` 分别汇总本次生成和整轮运行的用量。`InputTokens` 已含 `CacheReadTokens` 和 `CacheWriteTokens`，`OutputTokens` 已含 `ReasoningTokens`。每项单独汇总：任一请求缺报该项时返回 `nil`，明确报告的 `0` 会保留。例如，首次请求限流且未返回用量，即使回退成功，合计也留空；可在 Core 执行记录中查看成功请求的用量。
+
 `agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。`hook_allowed_plugins` 控制准入：不在名单内的插件收到 `PermissionDenied`，清空名单后所有插件都无法读取，没有调用方的 Core 直接调用同样被拒。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
 
 `RecentMessages` 与 `Summary` 是下一轮发给模型的内容的文本视图：图片替换为占位文字，媒体凭据不向插件暴露；聊天模型未配置 `context_window` 时该轮不发送摘要，`Summary` 也为空。`ArchiveAvailable` 表示该会话的 Core 消息归档是否开启，归档消息沿用公开群聊前文的时间窗口与去重规则，归档关闭时不返回记录。指定其他会话的 `Session` 只在它是群聊时被接受，并且只读取该会话的归档窗口；私聊或其他非群聊 SID 返回 `Unsupported`。历史与摘要只从调用方自身会话读取；开启 `member_sessions` 时成员身份取自可信调用上下文。
@@ -27,7 +29,7 @@
 - `Cancel` 在每次投递前检查取消状态。已发出的平台请求无法中途撤回；取消在当前请求返回后生效，已确认的部分投递结果和已生效的操作仍保留。主动取消优先于中断。暂不支持手动交付或 `pending_delivery` 相位。
 - `Result` 等待并领取终态结果，包含候选输出、实际模型、用量、步骤和分段投递回执。**如需继续同一会话，先调用 `FollowUp` 取得新 ID，再领取原轮次结果。**
 
-`Deliveries` 按顺序保留尝试投递的内容、已确认的消息句柄和失败原因。聊天历史只记平台确认接受的内容，即使平台未返回消息 ID。部分成功时按物理回执筛选；同一片段拆分后只有部分操作成功，无法确定送达的子串时，历史略去该片段。执行遇到 panic 时，轮次以 `failed` 结束，保留已有结果并在 `Failure` 中记录 `Internal` 和原始原因。
+`Deliveries` 按顺序保留每次投递：`Text` 是尝试发送的正文，`Accepted` 是平台最后确认的前缀，`Messages` 是已确认的消息句柄，`Failure` 是失败原因；最后一次请求结果未知时 `Unknown` 为真。聊天历史只记平台确认接受的内容，即使平台未返回消息 ID。正文未完整送达或结果未知时，历史在已确认正文后附一句状态说明。部分成功时按物理回执筛选；同一片段拆分后只有部分操作成功，无法确定送达的子串时，历史略去该片段。执行遇到 panic 时，轮次以 `failed` 结束，保留已有结果并在 `Failure` 中记录 `Internal` 和原始原因。
 
 只有原调用插件能访问保留中的轮次，其他插件收到 `PermissionDenied`。插件重载后可用 `agent.GetTurn(ctx, id)` 重新关联。原插件首次成功领取终态结果，或轮次结束后经过 `turn_result_retention_seconds`（正整数，默认 3600 秒，即 1 小时），以先到者为准，Agent 立即删除该轮次。Core 接受延续后未能送达回调（例如延续名额或期限耗尽）时，轮次在提交后经过同一时长仍未开始，就以 `interrupted` 结束，失败原因写明延续未开始。查询状态、订阅事件或取消等待均不消耗结果。删除后，`GetTurn` 及旧句柄上的查询、订阅和控制调用（包括 `Result` 和 `FollowUp`）均返回 `NotFound`。Agent 服务中断时可能返回 `Unavailable`。
 

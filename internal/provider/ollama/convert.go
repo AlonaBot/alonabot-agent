@@ -57,6 +57,7 @@ func ollamaBody(request provider.Request) (map[string]any, error) {
 // ollamaChunk 对应一行流式响应，终止行携带结束原因与用量。
 type ollamaChunk struct {
 	Message struct {
+		Thinking  string `json:"thinking"`
 		Content   string `json:"content"`
 		ToolCalls []struct {
 			Function struct {
@@ -67,7 +68,7 @@ type ollamaChunk struct {
 	} `json:"message"`
 	Done            bool            `json:"done"`
 	DoneReason      string          `json:"done_reason"`
-	PromptEvalCount int             `json:"prompt_eval_count"`
+	PromptEvalCount *int            `json:"prompt_eval_count"`
 	EvalCount       *int            `json:"eval_count"` // 显式 0 也表示 Provider 返回了用量。
 	Error           json.RawMessage `json:"error"`
 }

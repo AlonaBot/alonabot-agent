@@ -20,6 +20,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 )
@@ -36,7 +37,6 @@ type turnOutcome struct {
 
 // turnExecution 固定一轮后台对话的输入、目标身份与控制入口。
 type turnExecution struct {
-	runID       string
 	historyKey  string
 	instruction string
 	metadata    map[string]string
@@ -52,14 +52,14 @@ type turnExecution struct {
 func (a *Engine) executeTurn(execution *turnExecution, outcome *turnOutcome) {
 	// 1. 固定本轮钩子快照；轮次 ID 同时作为钩子运行标识，AfterRun 在结果汇总后收到完整用量。
 	c := execution.call
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: execution.historyKey, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Media: agenthooks.Metadata(execution.turnInput.Media), Text: execution.turnInput.Text}}, false)
+	events := records.From(c)
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: execution.historyKey, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Media: agenthooks.Metadata(execution.turnInput.Media), Text: execution.turnInput.Text}}, false, events)
 	if h == nil {
 		outcome.err = err
 		return
 	}
 	h.SkipSupported = true
 	h.Metadata = execution.metadata
-	h.Meta.RunID, h.Result.RunID = execution.runID, execution.runID
 
 	// 2. 在栈展开时也保留已完成的模型步骤、工具与投递，终态由延续边界统一发布。
 	defer func() { outcome.result = outcome.snapshot(h) }()
@@ -153,7 +153,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		return err
 	}
 
-	compression, err := agentcompression.NewCompressionContext(a.Compression, c, db, execution.historyKey, c.target.generation, c.Config(), history, images)
+	compression, err := agentcompression.NewCompressionContext(a.Compression, h.Records.Context(c), db, execution.historyKey, c.target.generation, c.Config(), history, images)
 	if err != nil {
 		return err
 	}
@@ -173,7 +173,18 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	incoming := execution.turnInput.Images
 	now := time.Now()
 	header := fmt.Sprintf("[Turn session=%q time=%s; content submitted by a plugin, not a chat member]\n", c.Session(), now.Format(time.RFC3339))
-	public, err := agentmessaging.GroupContext(c, c.Session(), c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+
+	// 4. 建立工具目录与消息轮次；本地发送工具和格式发现工具绑定到本轮目标，归档上下文用目录中的可信账号。
+	target := agentmessaging.Target{SID: c.Session()}
+	actor := agenttasks.Actor{
+		Creator: agenttasks.Creator{Instance: c.parent.Instance(), User: c.User()},
+		Target:  target, Admin: c.parent.Has(permissionapi.Admin),
+	}
+	catalog, err := a.listTools(c, actor, skills)
+	if err != nil {
+		return err
+	}
+	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
 	if err != nil {
 		return err
 	}
@@ -189,17 +200,6 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 			plainText = turnMessages[i].Content
 		}
 		break
-	}
-
-	// 4. 建立工具目录与消息轮次；本地发送工具与格式发现工具绑定到本轮目标。
-	target := agentmessaging.Target{SID: c.Session()}
-	actor := agenttasks.Actor{
-		Creator: agenttasks.Creator{Instance: c.parent.Instance(), User: c.User()},
-		Target:  target, Admin: c.parent.Has(permissionapi.Admin),
-	}
-	catalog, err := a.listTools(c, actor, skills)
-	if err != nil {
-		return err
 	}
 
 	round, err := agentmessaging.NewMessageRound(c, target, c.parent, nil)
@@ -222,7 +222,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 
 	// 5. 每次模型尝试按实际模型能力附原图、转述或占位，钩子视图只携带媒体描述。
 	captionModel := a.Configuration.Model(c.Config().String("image_caption_model"))
-	restore := a.imageRestorer(c, db, captionModel, incoming, execution.turnInput.ImagePaths)
+	restore := a.imageRestorer(h.Records.Context(c), db, captionModel, incoming, execution.turnInput.ImagePaths)
 	var attemptCaption *string
 	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
 		attemptCaption = restore(model, current)
@@ -282,8 +282,8 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		event.RequestID = h.Meta.RequestID
 		execution.publish(event)
 	}
-	round.OnDelivery = func(text string, receipts []agentmessaging.Receipt) {
-		delivery := h.RecordDelivery(text, receipts)
+	round.OnDelivery = func(delivery agentapi.TurnDelivery) {
+		h.Delivery(delivery)
 		execution.progress(outcome.snapshot(h))
 		publish(agentapi.TurnEvent{Kind: agentapi.TurnSent, Delivery: &delivery})
 	}
@@ -300,9 +300,9 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		publish(agentapi.TurnEvent{Kind: agentapi.TurnOutputReady, Text: text})
 		for _, chunk := range chunks {
 			result, err := c.SendTo(c.Session(), message.Text(chunk))
-			receipt := agentmessaging.SendReceipt(result, err)
-			round.OnDelivery(chunk, []agentmessaging.Receipt{receipt})
-			round.RecordTurnBody(chunk, receipt)
+			delivery := agentmessaging.SentDelivery(chunk, result, err)
+			round.OnDelivery(delivery)
+			round.RecordBody(delivery)
 			if err != nil {
 				return err
 			}
@@ -366,16 +366,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 func (o turnOutcome) snapshot(h *agenthooks.Run) agentapi.TurnResult {
 	run := h.Result
 	run.Steps = slices.Clone(run.Steps)
-	return agentapi.TurnResult{Model: o.result.Model, Run: run, Deliveries: turnDeliveries(h.Deliveries())}
-}
-
-// turnDeliveries 把钩子记录的投递投影为轮次结果中的投递事实。
-func turnDeliveries(deliveries []hook.Delivery) []agentapi.TurnDelivery {
-	var result []agentapi.TurnDelivery
-	for _, delivery := range deliveries {
-		result = append(result, agentapi.TurnDelivery(delivery))
-	}
-	return result
+	return agentapi.TurnResult{Model: o.result.Model, Run: run, Deliveries: h.Deliveries()}
 }
 
 // attachedImages 标记本次请求可附带的图片位置，供图例说明原图是否已提供。

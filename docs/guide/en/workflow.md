@@ -14,7 +14,13 @@ Free conversations follow path commands, registered regex and text commands, the
 
 The Agent responds to a bare group mention by default. Set `respond_to_bare_mention` to `false` in a Profile to skip it before a run starts or history is written. Mentions with text, images, attachments or references still follow `triggers`. Blank private messages are ignored. The model receives the event speaker ID, display name and timestamp. Enable `show_group_name` to include the group title as well (off by default).
 
-Enable `group_context` in a Profile (off by default) to include recent archived group messages in group conversations and scheduled group tasks. This requires Core message archiving. Each request includes up to 10 complete messages from the same session in the last 10 minutes, newest first for selection, with a total budget of 2,048 characters. This context stays out of saved history. `/new` resets the starting point for that conversation. With `member_sessions` enabled, each member has separate history (including summaries) and a user profile. **Session notes remain shared across the group.**
+In a quote or forward header or an archive row, `self=true` means this bot account sent the message. Other plugins can send messages from the same account, so the marker alone does not establish whether the Agent generated the content.
+
+With Core message archiving enabled, each turn selects the newest complete records from the same session over the last 10 minutes, up to 10 messages and 2,048 characters in total. Private chats and group chats by default include only outgoing messages from this bot account. Enable `group_context` in a Profile to include other members’ messages in groups as well. Scheduled tasks and plugin turns follow the same rules.
+
+The Agent uses saved message references to exclude replies it already delivered. Archived media appear as placeholders; directly quoted images still follow the usual image-reading flow. Archive context lasts for one request. The Agent saves neither the context nor a cursor. `/new` resets the starting point. Disabling Core archiving skips this context.
+
+With `member_sessions` enabled, each member has separate history (including summaries) and a user profile. **Session notes remain shared across the group.**
 
 ## Quoted nodes and images
 
