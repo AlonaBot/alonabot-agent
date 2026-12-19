@@ -312,7 +312,18 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 		}
 		return SafeSummary(raw, limit)
 	}
-	record = agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, Status: "ok", ArgsSummary: summarize(string(arguments), argumentSummaryLimit)}
+	// 未展开的转发参数含二次编码的 JSON，摘要只读取目标名。
+	args := string(arguments)
+	if t.original == CallDeferredName {
+		var target struct {
+			Name string `json:"name"`
+		}
+		args = ""
+		if json.Unmarshal(arguments, &target) == nil {
+			args = target.Name
+		}
+	}
+	record = agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, Status: "ok", ArgsSummary: summarize(args, argumentSummaryLimit)}
 	slog.Info("Agent started a tool call", "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
 	var failure error
 	var preview string
@@ -336,7 +347,12 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 				record.Status = "denied"
 			}
 		}
-		record.ResultSummary = summarize(content, resultSummaryLimit)
+		// 搜索结果含第三方完整参数定义，历史仅记录加载身份。
+		if t.original == SearchToolsName && failure == nil {
+			record.ResultSummary = "tool search completed"
+		} else {
+			record.ResultSummary = summarize(content, resultSummaryLimit)
+		}
 		fields := []any{"tool", record.Name, "original_tool", record.OriginalName, "status", record.Status, "duration_ms", record.DurationMs, "args_summary", record.ArgsSummary, "result_summary", record.ResultSummary}
 		if failure != nil {
 			slog.Warn("Agent tool call failed", fields...)

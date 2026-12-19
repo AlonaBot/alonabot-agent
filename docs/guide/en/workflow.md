@@ -30,6 +30,8 @@ Telegram uses a reply snapshot from the same chat and topic. OneBot 11 queries t
 
 Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker.
 
+At compression checkpoints the Agent removes covered images and keeps available originals within the latest three image numbers. Between checkpoints it keeps up to six historical originals. If a new upload would exceed six, the Agent keeps the three newest originals, including the new images, and replays older ones as placeholders with source paths. The next request rebuilds the affected prefix, which stays stable until the next eviction or compression.
+
 Send a static or animated GIF just like any other image. Static GIFs are converted to PNG; animated GIFs are composited with frame offsets, transparency and disposal, then sampled evenly from first to last into a grid of up to four keyframes, ordered left to right and top to bottom. The PNG stays within 1024 pixels per side. Each GIF remains one image for vision models, `image_caption_model` and history replay, including older cached GIFs. GIF inputs are limited to 32 MiB, 16,777,216 canvas pixels, 256 frames and 67,108,864 total decoded frame pixels; malformed or oversized inputs return a media error.
 
 Partial reference reads retain the current question, readable content, and missing-content details with paths in the model input. The Agent reads each direct quote and leaves quotes inside it unopened. If the Agent cannot read a directly attached image or merged forward, it reports the error and skips the model call.

@@ -113,7 +113,7 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 			return err
 		}
 
-		view := hook.RequestInput{Request: hook.RequestView{Persona: prompt}, Injections: injections}
+		view := hook.RequestView{Persona: prompt}
 		var prefix []provider.Message
 		var suffix []provider.Message
 
@@ -128,8 +128,9 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 		}
 		round.AddTools(&catalog)
 		injections = runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search"))
-		view.Injections = injections
-		prefix = []provider.Message{{Role: provider.RoleSystem, Content: view.SystemText()}}
+		system, turn := agenthooks.PromptSections(view, injections)
+		state.TurnContext = turn
+		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		if c.Config().Bool("tool_search") {
 			catalog.EnableSearch()
 		}

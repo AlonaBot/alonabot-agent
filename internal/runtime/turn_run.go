@@ -215,6 +215,11 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		}
 	}
 
+	if c.Config().Bool("tool_search") {
+		compression.RetainTools = func(_ []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
+			return catalog.RequestTools(nil, definitions, working)
+		}
+	}
 	base := func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
 		return runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search")), err

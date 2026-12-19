@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -211,7 +212,7 @@ func AgentInjections(values config.Config, skills string, memory *string, profil
 		add(agentconfig.ProfileInjectionKey, profile)
 	}
 
-	// 2. 当前时间按请求计算，并放在其余 Agent 段落之后。
+	// 2. 当前时间按轮次计算，并放在其余 Agent 段落之后。
 	location, err := agentconfig.PromptTimezone(values.String("timezone"))
 	if err != nil {
 		return nil, err
@@ -246,8 +247,8 @@ func (h *Run) validateModel(name string) error {
 	return nil
 }
 
-// beforeRequest 建立请求标识并应用钩子 Patch，返回完整 system 文本与消息替换状态。
-func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []hook.Injection) (bool, string, error) {
+// beforeRequest 建立请求标识并应用钩子 Patch，返回消息替换状态、系统提示与本轮段落。
+func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []hook.Injection) (bool, string, string, error) {
 	// 1. 生成本次请求标识：Run 内为 RunID-序号，独立生成为随机值；重试和模型回退沿用该标识。
 	if h.Meta.RunID != "" {
 		h.Meta.Iteration++
@@ -255,7 +256,7 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 	} else {
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
-			return false, "", err
+			return false, "", "", err
 		}
 		h.Meta.RequestID = hex.EncodeToString(id[:])
 	}
@@ -269,9 +270,22 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 		return h.applyRequestPatch(r, p, view, &replaced)
 	}, false)
 
-	// 3. 以最终人格及有效段落拼装 Provider 的系统提示。
-	system := (hook.RequestInput{Request: *view, Injections: h.effective(base)}).SystemText()
-	return replaced, system, err
+	// 3. 按最终人格和注入归属拆分系统提示与本轮段落。
+	system, turn := PromptSections(*view, h.effective(base))
+	return replaced, system, turn, err
+}
+
+// PromptSections 仅将 Agent 自有的档案与时间移到本轮输入之后，保留同名插件段落。
+func PromptSections(view hook.RequestView, injections []hook.Injection) (string, string) {
+	var stable, turn []hook.Injection
+	for _, v := range injections {
+		if v.PluginID == agentconfig.AgentPluginID && (v.Key == agentconfig.ProfileInjectionKey || v.Key == agentconfig.DatetimeInjectionKey) {
+			turn = append(turn, v)
+		} else {
+			stable = append(stable, v)
+		}
+	}
+	return (hook.RequestInput{Request: view, Injections: stable}).SystemText(), (hook.RequestInput{Injections: turn}).SystemText()
 }
 
 // hookTools 复制 Provider 工具目录为钩子可读的工具声明。
@@ -417,7 +431,7 @@ func (h *Run) Delivery(delivery agentapi.TurnDelivery) {
 // HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图；reasoning 保存会话对各模型的思考等级选择。
 func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, reasoning map[string]string) agentconfig.ConversationStream {
 	compression.Hooks = h
-	return h.modelStream(ctx, selected, persona, base, full, prepare, compression, reasoning, nil, true)
+	return h.modelStream(ctx, selected, persona, sync.OnceValues(base), full, prepare, compression, reasoning, nil, true)
 }
 
 // IndependentStream 保留独立输入的媒体位置和输出上限，每次尝试使用实际模型准备媒体。
@@ -457,10 +471,13 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 		if compression != nil && len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
 			view.Messages[turnIndex].Media = h.Inputs[0].Media
 		}
-		replaced, system, err := h.beforeRequest(ctx, &view, injections)
+		replaced, system, turn, err := h.beforeRequest(ctx, &view, injections)
 		h.contextEvent(started, system, view.Messages, err)
 		if err != nil {
 			return "", provider.Result{}, err
+		}
+		if compression != nil {
+			compression.TurnContext = turn
 		}
 		request.Tools = providerTools(view.Tools)
 		var text strings.Builder
@@ -504,17 +521,31 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			}
 			if replaced && compression != nil {
 				candidate := *compression
+				// 钩子替换正文后，工具身份仍取自该模型实际可见的历史。
+				if compression.RetainTools != nil {
+					history := compression.RetainedHistory(model)
+					candidate.RetainTools = func(_ []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
+						return compression.RetainTools(history, definitions, working)
+					}
+				}
 				candidate.History = nil
 				candidate.Summary = ""
 				candidate.Working = nil
 				candidate.WorkingCount = 0
 				candidate.WorkingSummary = ""
 				var err error
-				current, err = candidate.Prepare(model, []provider.Message{{Role: provider.RoleSystem, Content: system}}, nil, current, false)
+				end := slices.IndexFunc(current.Messages, func(m provider.Message) bool { return len(m.ToolCalls) > 0 })
+				if end < 0 {
+					end = len(current.Messages)
+				}
+				input := current.Messages[:end]
+				current.Messages = current.Messages[end:]
+				current, err = candidate.Prepare(model, []provider.Message{{Role: provider.RoleSystem, Content: system}}, input, current, false)
 				if err != nil {
 					return current, err
 				}
 				compression.LastRequest = current
+				compression.DeferredNames = candidate.DeferredNames
 			} else {
 				var err error
 				current, err = prepare(model, current, system)
@@ -527,6 +558,9 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			names := make([]string, 0, len(current.Tools))
 			for _, tool := range current.Tools {
 				names = append(names, tool.Name)
+			}
+			if compression != nil {
+				names = append(names, compression.DeferredNames...)
 			}
 			h.RequestTools = &names
 
@@ -590,7 +624,7 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, run *records.Run, selected
 	}
 
 	started := time.Now()
-	_, system, err := h.beforeRequest(c, &view, nil)
+	_, system, _, err := h.beforeRequest(c, &view, nil)
 	h.contextEvent(started, system, view.Messages, err)
 	if err != nil {
 		return h, selected, request, err

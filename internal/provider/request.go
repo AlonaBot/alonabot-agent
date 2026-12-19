@@ -78,3 +78,19 @@ func ValidateModel(model string) error {
 
 	return nil
 }
+
+// JoinUserText 为要求角色交替的聊天模板合并相邻用户文本，保留图片位置和工具结果边界。
+func (request Request) JoinUserText() []Message {
+	messages := make([]Message, 0, len(request.Messages))
+	for _, m := range request.Messages {
+		if m.Role == RoleUser && len(m.Images) == 0 && len(m.ToolResults) == 0 && len(messages) > 0 {
+			previous := &messages[len(messages)-1]
+			if previous.Role == RoleUser && len(previous.ToolResults) == 0 {
+				previous.Content += "\n\n" + m.Content
+				continue
+			}
+		}
+		messages = append(messages, m)
+	}
+	return messages
+}

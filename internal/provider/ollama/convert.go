@@ -10,6 +10,7 @@ import (
 // ollamaBody 构造 Ollama 聊天消息、工具声明和输出上限。
 func ollamaBody(request provider.Request) (map[string]any, error) {
 	// 1. 保持消息顺序，将工具结果关联到此前的调用名称。
+	request.Messages = request.JoinUserText()
 	messages := []map[string]any{}
 	for i, message := range request.Messages {
 		for _, result := range message.ToolResults {
