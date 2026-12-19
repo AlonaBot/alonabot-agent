@@ -173,7 +173,18 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	incoming := execution.turnInput.Images
 	now := time.Now()
 	header := fmt.Sprintf("[Turn session=%q time=%s; content submitted by a plugin, not a chat member]\n", c.Session(), now.Format(time.RFC3339))
-	public, err := agentmessaging.GroupContext(c, c.Session(), c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+
+	// 4. 建立工具目录与消息轮次；本地发送工具和格式发现工具绑定到本轮目标，归档上下文用目录中的可信账号。
+	target := agentmessaging.Target{SID: c.Session()}
+	actor := agenttasks.Actor{
+		Creator: agenttasks.Creator{Instance: c.parent.Instance(), User: c.User()},
+		Target:  target, Admin: c.parent.Has(permissionapi.Admin),
+	}
+	catalog, err := a.listTools(c, actor, skills)
+	if err != nil {
+		return err
+	}
+	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
 	if err != nil {
 		return err
 	}
@@ -189,17 +200,6 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 			plainText = turnMessages[i].Content
 		}
 		break
-	}
-
-	// 4. 建立工具目录与消息轮次；本地发送工具与格式发现工具绑定到本轮目标。
-	target := agentmessaging.Target{SID: c.Session()}
-	actor := agenttasks.Actor{
-		Creator: agenttasks.Creator{Instance: c.parent.Instance(), User: c.User()},
-		Target:  target, Admin: c.parent.Has(permissionapi.Admin),
-	}
-	catalog, err := a.listTools(c, actor, skills)
-	if err != nil {
-		return err
 	}
 
 	round, err := agentmessaging.NewMessageRound(c, target, c.parent, nil)
