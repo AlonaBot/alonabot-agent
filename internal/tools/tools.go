@@ -3,6 +3,8 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
@@ -24,6 +27,7 @@ import (
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -54,6 +58,7 @@ const (
 
 // Tool 固定本轮工具定义、执行来源和显式可见性，Core 操作键始终保留原值。
 type Tool struct {
+	confirm    bool // 有效策略要求交互确认。
 	Visibility Visibility
 	sanitize   func(string) string
 
@@ -65,21 +70,22 @@ type Tool struct {
 	effect     toolapi.Effect
 	source     *adapterSource // 隔离的目标能力经 Core 动作 RPC 调用。
 	shell      bool
-	Local      func(json.RawMessage) (string, error) // 返回完整结果与执行错误，由 invoke 统一记录与编码。
-	blocked    bool                                  // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
+	Local      func(Approval, json.RawMessage) (string, error) // 返回完整结果与执行错误，由 invoke 统一记录与编码。
+	blocked    bool                                            // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
 }
 
 // Catalog 保存本轮工具目录、有效策略及已加载定义，搜索加载持续到轮次结束。
 type Catalog struct {
-	Definitions []provider.Tool
-	AccountID   string // 当前目标从发现取得的可信账号，仅用于隔离历史能力。
-	ByName      map[string]Tool
-	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
-	requested   map[string]bool // 本轮搜索明确加载的原始工具身份，不把恢复的身份无限续期。
-	called      map[string]bool // 本轮实际使用的工具，可独立于更早的历史条目继续执行。
-	retained    map[string]bool // 先前在同一目标与 Profile 下加载或调用的身份。
-	sanitize    func(string) string
-	policies    map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
+	ResultImages []provider.Image // 当前批次按调用顺序查看的图片，由工具循环移交给模型。
+	Definitions  []provider.Tool
+	AccountID    string // 当前目标从发现取得的可信账号，仅用于隔离历史能力。
+	ByName       map[string]Tool
+	loaded       map[string]bool // 开启搜索时记录本轮已提供给模型的工具。
+	requested    map[string]bool // 本轮搜索明确加载的原始工具身份，不把恢复的身份无限续期。
+	called       map[string]bool // 本轮实际使用的工具，可独立于更早的历史条目继续执行。
+	retained     map[string]bool // 先前在同一目标与 Profile 下加载或调用的身份。
+	sanitize     func(string) string
+	policies     map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
 }
 
 // Contains 报告当前目录仍包含该操作，包括钩子的收窄结果。
@@ -102,6 +108,7 @@ func (c *Catalog) AddLocal(operation string, tool Tool) {
 	if c.policies[operation] == toolapi.PolicyDeny {
 		return
 	}
+	tool.confirm = c.policies[operation] == toolapi.PolicyConfirm
 	tool.original = operation
 	tool.Visibility = VisibilityAlways
 	tool.sanitize = c.sanitize
@@ -139,10 +146,10 @@ func (a *Reporter) ListTools(c interface {
 		if tool.AlwaysVisible {
 			visibility = VisibilityAlways
 		}
-		tools = append(tools, Tool{Visibility: visibility, original: tool.Name, blocked: !interactive && tool.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
+		tools = append(tools, Tool{Visibility: visibility, original: tool.Name, confirm: tool.Policy == toolapi.PolicyConfirm, blocked: !interactive && tool.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
 	if interactive && admin && policies[shellOperation] != toolapi.PolicyDeny {
-		tools = append(tools, Tool{original: shellOperation, shell: true, Definition: provider.Tool{
+		tools = append(tools, Tool{original: shellOperation, confirm: policies[shellOperation] == toolapi.PolicyConfirm, shell: true, Definition: provider.Tool{
 			Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 		}})
@@ -167,7 +174,7 @@ func (a *Reporter) ListTools(c interface {
 				if policies[operation] == toolapi.PolicyDeny {
 					continue
 				}
-				additions = append(additions, Tool{original: operation, blocked: !interactive && policies[operation] == toolapi.PolicyConfirm, Visibility: VisibilityDeferred, peer: peer, session: session, mcpName: tool.Name, effect: agentmcp.Effect(tool.Annotations), Definition: provider.Tool{Description: tool.Description, InputSchema: schema}})
+				additions = append(additions, Tool{original: operation, confirm: policies[operation] == toolapi.PolicyConfirm, blocked: !interactive && policies[operation] == toolapi.PolicyConfirm, Visibility: VisibilityDeferred, peer: peer, session: session, mcpName: tool.Name, effect: agentmcp.Effect(tool.Annotations), Definition: provider.Tool{Description: tool.Description, InputSchema: schema}})
 			}
 		}
 		if err != nil {
@@ -290,7 +297,7 @@ func (a *Reporter) RunCatalog(c *sdk.RPCContext) (Catalog, error) {
 		if entry.AlwaysVisible {
 			visibility = VisibilityAlways
 		}
-		entries = append(entries, Tool{original: entry.Name, sanitize: a.Sanitize, Visibility: visibility, blocked: c.User() == "" && entry.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: entry.Description, InputSchema: entry.InputSchema}})
+		entries = append(entries, Tool{original: entry.Name, confirm: entry.Policy == toolapi.PolicyConfirm, sanitize: a.Sanitize, Visibility: visibility, blocked: c.User() == "" && entry.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: entry.Description, InputSchema: entry.InputSchema}})
 	}
 	catalog := mapTools(entries)
 	catalog.sanitize = a.Sanitize
@@ -309,11 +316,32 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 		}
 		return SafeSummary(raw, limit)
 	}
-	record = agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, Status: "ok", ArgsSummary: summarize(string(arguments), argumentSummaryLimit)}
+	// 未展开的转发参数含二次编码的 JSON，摘要只读取目标名。
+	args := string(arguments)
+	if t.original == CallDeferredName {
+		var target struct {
+			Name string `json:"name"`
+		}
+		args = ""
+		if json.Unmarshal(arguments, &target) == nil {
+			args = target.Name
+		}
+	}
+	record = agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, Status: "ok", ArgsSummary: summarize(args, argumentSummaryLimit)}
 	slog.Info("Agent started a tool call", "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
 	var failure error
+	var preview string
+	events := records.From(ctx)
+
 	defer func() {
 		record.DurationMs = time.Since(started).Milliseconds()
+		raw := content
+		content = ToolResult(content, failure)
+		if t.peer != nil {
+			raw = t.peer.Config.Sanitize(raw)
+			content = t.peer.Config.Sanitize(content)
+		}
+		t.report(events, started, arguments, raw, preview, failure)
 		if failure != nil {
 			if outcome != nil {
 				outcome.Failure = &agent.Failure{Code: errcode.Of(failure).String(), Message: failure.Error()}
@@ -323,7 +351,12 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 				record.Status = "denied"
 			}
 		}
-		record.ResultSummary = summarize(content, resultSummaryLimit)
+		// 搜索结果含第三方完整参数定义，历史仅记录加载身份。
+		if t.original == SearchToolsName && failure == nil {
+			record.ResultSummary = "tool search completed"
+		} else {
+			record.ResultSummary = summarize(content, resultSummaryLimit)
+		}
 		fields := []any{"tool", record.Name, "original_tool", record.OriginalName, "status", record.Status, "duration_ms", record.DurationMs, "args_summary", record.ArgsSummary, "result_summary", record.ResultSummary}
 		if failure != nil {
 			slog.Warn("Agent tool call failed", fields...)
@@ -335,42 +368,61 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 	// 1. 本地、Shell 和 Core 工具沿用各自的授权入口。
 	if t.blocked {
 		failure = errcode.PermissionDenied.New("tool requires an interactive actor")
-		return ToolResult("", failure), record
+		return "", record
 	}
 	if t.shell {
 		var result string
-		result, failure = runShell(ctx, arguments)
-		return ToolResult(result, failure), record
+		result, failure = runShell(ctx, t.approval(ctx), arguments)
+		return result, record
 	}
 	if t.Local != nil {
 		var result string
-		result, failure = t.Local(arguments)
-		return ToolResult(result, failure), record
+		result, failure = t.Local(t.approval(ctx), arguments)
+		return result, record
 	}
 	if t.peer == nil {
 		var result json.RawMessage
+		// Core 工具与平台动作在调用内部完成授权，SDK 只返回一次调用结果。
+		var id string
+		if t.confirm {
+			id = rand.Text()
+			events.Send(started, execution.Report{Stage: "confirmation", Name: id, Status: "waiting_confirmation"})
+		}
 		if t.source != nil {
 			result, failure = t.source.call(arguments)
 		} else {
 			result, failure = toolapi.Invoke(ctx, t.original, arguments)
 		}
+		if t.confirm {
+			status := approvalStatus(failure)
+			if status == "failed" {
+				status = "unknown"
+			}
+			events.Send(started, execution.Report{Stage: "confirmation", Name: id, Status: status})
+		}
 		// 平台动作错误仍可附带部分结果，只有空 RawMessage 留空。
 		if outcome != nil && len(result) > 0 {
 			outcome.Raw = result
 		}
-		return ToolResult(string(result), failure), record
+		return string(result), record
 	}
 
 	// 2. MCP 确认完成后只调用一次，失败结果和协议载荷同时保留。
-	if failure = toolapi.Authorize(ctx, t.original, string(arguments), t.effect); failure != nil {
-		return ToolResult("", failure), record
+	if failure = t.approval(ctx)(string(arguments), t.effect, false); failure != nil {
+		return "", record
 	}
 	if failure = ctx.Err(); failure != nil {
-		return ToolResult("", failure), record
+		return "", record
 	}
 	result, err := t.session.CallTool(ctx, &mcp.CallToolParams{Name: t.mcpName, Arguments: arguments})
 	failure = err
 	if result != nil {
+		for _, part := range result.Content {
+			if image, ok := part.(*mcp.ImageContent); ok {
+				preview = base64.StdEncoding.EncodeToString(image.Data)
+				break
+			}
+		}
 		encoded, encodeError := json.Marshal(result)
 		failure = errors.Join(failure, encodeError)
 		content = string(encoded)
@@ -378,12 +430,12 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 			failure = errors.Join(failure, errors.New("MCP tool returned isError"))
 		}
 	}
-	return t.peer.Config.Sanitize(ToolResult(content, failure)), record
+	return content, record
 }
 
 // runShell 经 Core 确认后在组件数据目录执行命令，将非零退出码连同完整输出返回。
 // 参数、确认、启动或结果编码失败时返回错误。
-func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
+func runShell(ctx context.Context, approve Approval, arguments json.RawMessage) (string, error) {
 	var input struct {
 		Command *string `json:"command"`
 	}
@@ -395,7 +447,7 @@ func runShell(ctx context.Context, arguments json.RawMessage) (string, error) {
 	}
 
 	// 1. 完整命令经 Core 策略确认后才启动进程。
-	if err := toolapi.Authorize(ctx, shellOperation, *input.Command, toolapi.Destructive); err != nil {
+	if err := approve(*input.Command, toolapi.Destructive, false); err != nil {
 		return "", err
 	}
 	command := exec.CommandContext(ctx, "sh", "-c", *input.Command)

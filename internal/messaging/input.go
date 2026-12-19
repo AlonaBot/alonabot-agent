@@ -16,7 +16,8 @@ import (
 // conversationInput 汇集当前用户轮次的正文、图片和可复用附件，引用作者仅作为内容来源。
 type conversationInput struct {
 	Media       []llm.MediaPart // 按片段顺序提供给钩子的无令牌描述。
-	Text        strings.Builder
+	text        strings.Builder
+	beforeSelf  []string // 以可信标记为分界，保留各段已转义正文。
 	Images      []provider.Image
 	ImagePaths  []string                       // 与 images 同序；跨消息合并时仍按原路径标识。
 	Attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
@@ -88,11 +89,20 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if referenceError != nil {
 		input.missing(path, referenceError)
 	}
-	result := &TurnInput{Text: input.Text.String(), Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}
+	result := &TurnInput{Text: input.Text(), Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}
 	if ref := c.Event().Ref(); ref != "" {
 		result.References = []string{ref}
 	}
 	return result, nil
+}
+
+// Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
+func (input *conversationInput) Text() string {
+	tail := EscapeSelfMarker(input.text.String())
+	if len(input.beforeSelf) == 0 {
+		return tail
+	}
+	return strings.Join(append(input.beforeSelf, tail), " self=true")
 }
 
 // readChain 逐项展开消息链，部分读取模式下保留失败位置并继续其余片段。
@@ -123,13 +133,13 @@ func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain mess
 func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment message.Segment, at string, partial bool) error {
 	switch value := segment.(type) {
 	case message.TextSegment:
-		input.Text.WriteString(value.Text)
+		input.text.WriteString(value.Text)
 	case message.MarkdownSegment:
-		input.Text.WriteString(value.Content)
+		input.text.WriteString(value.Content)
 	case message.ImageSegment:
 		input.attachment(at, value.Source, "", "")
 		if value.Caption != "" {
-			input.Text.WriteString(value.Caption)
+			input.text.WriteString(value.Caption)
 		}
 		image, err := agentmemory.ReadImage(c, value.Source)
 		if err != nil {
@@ -145,7 +155,7 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 			input.Media[len(input.Media)-1].MIME = image.MediaType
 		}
 		input.ImagePaths = append(input.ImagePaths, at)
-		fmt.Fprintf(&input.Text, "\n[image: %s]\n", at)
+		fmt.Fprintf(&input.text, "\n[image: %s]\n", at)
 	case message.ForwardSegment:
 		for index, item := range value.Items {
 			path := fmt.Sprintf("%s.nodes[%d]", at, index)
@@ -161,31 +171,36 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		}
 	case message.FileSegment:
 		input.attachment(at, value.Source, value.MIME, value.Filename)
-		fmt.Fprintf(&input.Text, "\n[file %s name=%q mime=%q] %s\n", at, value.Filename, value.MIME, value.Caption)
+		fmt.Fprintf(&input.text, "\n[file %s name=%q mime=%q] %s\n", at, value.Filename, value.MIME, value.Caption)
 	case message.VideoSegment:
 		input.attachment(at, value.Source, "", "")
-		fmt.Fprintf(&input.Text, "\n[video %s] %s\n", at, value.Caption)
+		fmt.Fprintf(&input.text, "\n[video %s] %s\n", at, value.Caption)
 	case message.VoiceSegment:
 		input.attachment(at, value.Source, "", "")
-		fmt.Fprintf(&input.Text, "\n[voice %s] %s\n", at, value.Caption)
+		fmt.Fprintf(&input.text, "\n[voice %s] %s\n", at, value.Caption)
 	case message.MentionSegment:
-		fmt.Fprintf(&input.Text, "@%s(%s)", value.Display, value.ExternalUserID)
+		fmt.Fprintf(&input.text, "@%s(%s)", value.Display, value.ExternalUserID)
 	}
 	return nil
 }
 
-// readNode 记录转发节点的来源与时间，再展开其有序消息链。
+// readNode 记录转发节点的来源与时间，来源属于本机器人账号时标记 self=true，再展开其有序消息链。
 func (input *conversationInput) readNode(c *sdk.ContinuationContext, item message.ForwardItem, path string, partial bool) error {
-	fmt.Fprintf(&input.Text, "\n[node %s", path)
+	fmt.Fprintf(&input.text, "\n[node %s", path)
 	if item.Source != nil {
-		fmt.Fprintf(&input.Text, " author=%q user_id=%q", item.Source.DisplayName, item.Source.ExternalUserID)
+		fmt.Fprintf(&input.text, " author=%q user_id=%q", item.Source.DisplayName, item.Source.ExternalUserID)
+		// 空账号不参与比对，避免缺少账号信息时把来源误标为本机器人。
+		if account := c.Event().AccountID; account != "" && item.Source.ExternalUserID == account {
+			input.beforeSelf = append(input.beforeSelf, EscapeSelfMarker(input.text.String()))
+			input.text.Reset()
+		}
 	}
 	if !item.OccurredAt.IsZero() {
-		fmt.Fprintf(&input.Text, " time=%s", item.OccurredAt.UTC().Format(time.RFC3339))
+		fmt.Fprintf(&input.text, " time=%s", item.OccurredAt.UTC().Format(time.RFC3339))
 	}
-	input.Text.WriteString("]\n")
+	input.text.WriteString("]\n")
 	err := input.readChain(c, item.Chain, path+".chain", false, partial)
-	fmt.Fprintf(&input.Text, "\n[/node %s]\n", path)
+	fmt.Fprintf(&input.text, "\n[/node %s]\n", path)
 	return err
 }
 
@@ -195,12 +210,12 @@ func (input *conversationInput) readReference(c *sdk.ContinuationContext, refere
 		return fmt.Errorf("reference %q has no readable content", reference.Ref)
 	}
 
-	fmt.Fprintf(&input.Text, "\n[reference %s ref=%q]\n", path, reference.Ref)
-	defer fmt.Fprintf(&input.Text, "\n[/reference %s]\n", path)
+	fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", path, reference.Ref)
+	defer fmt.Fprintf(&input.text, "\n[/reference %s]\n", path)
 	return input.readNode(c, *reference.Snapshot, path+".reference.nodes[0]", true)
 }
 
 // missing 把不可读内容的位置与失败原因保留在输入正文中。
 func (input *conversationInput) missing(path string, err error) {
-	fmt.Fprintf(&input.Text, "\n[unavailable %s: %s]\n", path, err)
+	fmt.Fprintf(&input.text, "\n[unavailable %s: %s]\n", path, err)
 }

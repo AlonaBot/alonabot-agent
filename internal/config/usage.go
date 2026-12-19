@@ -32,10 +32,17 @@ func RecordUsage(ctx context.Context, db *gorm.DB, model string, at time.Time, u
 	if usage == nil {
 		return nil
 	}
-	if usage.InputTokens < 0 || usage.OutputTokens < 0 {
+	var input, output int
+	if usage.InputTokens != nil {
+		input = *usage.InputTokens
+	}
+	if usage.OutputTokens != nil {
+		output = *usage.OutputTokens
+	}
+	if input < 0 || output < 0 {
 		return errors.New("provider token usage must be non-negative")
 	}
-	row := ModelUsage{Model: model, Date: at.Local().Format(time.DateOnly), InputTokens: int64(usage.InputTokens), OutputTokens: int64(usage.OutputTokens)}
+	row := ModelUsage{Model: model, Date: at.Local().Format(time.DateOnly), InputTokens: int64(input), OutputTokens: int64(output)}
 	// 同一条 upsert 完成累加，避免并发请求读到相同基数。
 	if err := db.WithContext(ctx).Clauses(clause.OnConflict{DoUpdates: clause.Assignments(map[string]any{
 		"input_tokens":  gorm.Expr("input_tokens + excluded.input_tokens"),

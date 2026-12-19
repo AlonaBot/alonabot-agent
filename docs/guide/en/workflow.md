@@ -14,7 +14,13 @@ Free conversations follow path commands, registered regex and text commands, the
 
 The Agent responds to a bare group mention by default. Set `respond_to_bare_mention` to `false` in a Profile to skip it before a run starts or history is written. Mentions with text, images, attachments or references still follow `triggers`. Blank private messages are ignored. The model receives the event speaker ID, display name and timestamp. Enable `show_group_name` to include the group title as well (off by default).
 
-Enable `group_context` in a Profile (off by default) to include recent archived group messages in group conversations and scheduled group tasks. This requires Core message archiving. Each request includes up to 10 complete messages from the same session in the last 10 minutes, newest first for selection, with a total budget of 2,048 characters. This context stays out of saved history. `/new` resets the starting point for that conversation. With `member_sessions` enabled, each member has separate history (including summaries) and a user profile. **Session notes remain shared across the group.**
+In a quote or forward header or an archive row, `self=true` means this bot account sent the message. Other plugins can send messages from the same account, so the marker alone does not establish whether the Agent generated the content.
+
+With Core message archiving enabled, each turn selects the newest complete records from the same session over the last 10 minutes, up to 10 messages and 2,048 characters in total. Private chats and group chats by default include only outgoing messages from this bot account. Enable `group_context` in a Profile to include other members’ messages in groups as well. Scheduled tasks and plugin turns follow the same rules.
+
+The Agent uses saved message references to exclude replies it already delivered. Archived media appear as placeholders; directly quoted images still follow the usual image-reading flow. Archive context lasts for one request. The Agent saves neither the context nor a cursor. `/new` resets the starting point. Disabling Core archiving skips this context.
+
+With `member_sessions` enabled, each member has separate history (including summaries) and a user profile. **Session notes remain shared across the group.**
 
 ## Upgrade note: 15 seconds for group follow-ups by default
 
@@ -31,6 +37,8 @@ Reply to a message with `/ask What is in this image?`, or ask through free conve
 Telegram uses a reply snapshot from the same chat and topic. OneBot 11 queries the original message through Core and verifies its message ID and conversation. Quoted images are opened through `media.Open`; attachment paths such as `message[1].reference.nodes[0].chain[0]` can be reused as `attachment` sources in this round's `SendMessage`.
 
 Models configured for image input receive the actual images and their source mapping. Text models receive captions with node paths. History retains node text and image ownership; expired image caches retain the original paths with an unavailable marker.
+
+At compression checkpoints the Agent removes covered images and keeps available originals within the latest three image numbers. Between checkpoints it keeps up to six historical originals. If a new upload would exceed six, the Agent keeps the three newest originals, including the new images, and replays older ones as placeholders with source paths. The next request rebuilds the affected prefix, which stays stable until the next eviction or compression.
 
 Send a static or animated GIF just like any other image. Static GIFs are converted to PNG; animated GIFs are composited with frame offsets, transparency and disposal, then sampled evenly from first to last into a grid of up to four keyframes, ordered left to right and top to bottom. The PNG stays within 1024 pixels per side. Each GIF remains one image for vision models, `image_caption_model` and history replay, including older cached GIFs. GIF inputs are limited to 32 MiB, 16,777,216 canvas pixels, 256 frames and 67,108,864 total decoded frame pixels; malformed or oversized inputs return a media error.
 

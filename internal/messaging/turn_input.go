@@ -30,7 +30,7 @@ func ReadTurnChain(ctx context.Context, chain message.Chain, path string, supple
 	if err := input.read(ctx, chain, path, supplemental); err != nil {
 		return TurnInput{}, err
 	}
-	input.Text = input.text.String()
+	input.Text = EscapeSelfMarker(input.text.String())
 	return *input, nil
 }
 
@@ -131,6 +131,7 @@ func turnImageError(source message.MediaSource, err error) error {
 		detail = strings.ReplaceAll(detail, source.MediaRef, "[REDACTED]")
 	}
 	// 只重建脱敏后的协议错误和标准上下文错误，避免解包时泄露原始令牌。
+	detail = provider.SanitizeErrorSummary(detail)
 	cause := errors.New(detail)
 	if code := errcode.Of(err); code != 0 {
 		cause = code.New(strings.TrimPrefix(detail, code.String()+": "))

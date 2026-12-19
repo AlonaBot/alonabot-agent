@@ -41,5 +41,5 @@
 | `compression_threshold` | int | 80 | ✓ | 压缩触发比例（%） |
 | `compression_prompt` | text | — | ✓ | 摘要保留重点 |
 | `hook_allowed_plugins` | list | ["*"] | — | 执行 AI 钩子的插件 |
-| `datetime_prompt` | bool | true | ✓ | 注入日期时间提示 |
+| `datetime_prompt` | bool | true | ✓ | 在本轮输入后附加日期与时间 |
 | `timezone` | string | "" | ✓ | 时区 |

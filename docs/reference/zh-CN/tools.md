@@ -2,17 +2,23 @@
 
 [English](../en/tools.md) · [目录](README.md)
 
-工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。下一轮会按仍保留的历史恢复已加载或调用的工具、已查看的消息格式，并重新检查当前 Profile 和目标。不会把完整 Schema 写进会话；压缩会移除较旧的历史，`/new` 清空工作集。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>`、`mcp__<server>__<tool>` 或 `adapter__<qualified_action>__v<version>`，权限仍使用原 Core 操作键。
+工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、RenderImage、ViewImage、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。下一轮会按仍保留的历史恢复已加载或调用的工具、已查看的消息格式，并重新检查当前 Profile 和目标。不会把完整 Schema 写进会话；压缩会移除较旧的历史，`/new` 清空工作集。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>`、`mcp__<server>__<tool>` 或 `adapter__<qualified_action>__v<version>`，权限仍使用原 Core 操作键。
 
 Agent 只为当前会话或定时任务配置的目标发现平台动作。包括账号类、管理类和未声明副作用的动作，平台动作的缺省均为**允许**。在「配置文件 → 工具」按平台、动作和版本设为**确认**或**拒绝**可收紧权限。确认需要可信的交互用户，后台任务无法完成确认；Core 的实例、会话准入与平台权限仍然生效。
 
 普通多行回复直接在正文中使用实际换行。SendMessage 负责媒体、按钮、引用或转发等组合内容，相邻 text 片段沿用平台的行内拼接规则。执行任何工具前，Agent 先完成当前正文投递，再继续工具和后续正文。会话历史保存执行状态、耗时及脱敏的调用摘要。
 
-搜索忽略大小写，在可读名称、原始名称和描述中匹配，支持中文词片段；名称命中权重更高，同分按可读名称排序。例如 `ToolSearch({"query":"calendar event"})` 每页返回并加载最多 5 个工具及完整描述；使用同一查询和返回的 `next_cursor` 继续翻页。模型使用结果中的 `name` 调用工具，无匹配时可换词重搜。每条新消息和每次定时执行重新建立目录。搜索计入现有工具调用步数，首次发现工具会增加一次模型往返。
+搜索忽略大小写，在可读名称、原始名称和描述中匹配，支持中文词片段；名称命中权重更高，同分按可读名称排序。例如 `ToolSearch({"query":"calendar event"})` 每页返回并加载最多 5 个工具及完整描述；使用同一查询和返回的 `next_cursor` 继续翻页。无匹配时可换词重搜。每条新消息和每次定时执行重新建立目录。搜索计入现有工具调用步数，首次发现工具会增加一次模型往返。
+
+`ToolSearch` 在工具结果中返回完整 `input_schema`，系统目录和供应商工具列表保持固定。模型通过常驻的 `CallDeferred({"name":"mcp__echo__echo","arguments":"{\"text\":\"hello\"}"})` 调用已加载工具。`arguments` 是 JSON 对象字符串，代价是多一层转义，换来固定的函数名和参数结构，适用于只接受已声明函数的接口。Agent 同时校验转发入口和目标的可见性，按实际目标执行权限检查、记录摘要。历史恢复的定义随本轮输入发送。
 
 `GetMessageFormat` 查询当前目标的格式、限制和组合。图片、视频、语音、文件、提及、引用、合并转发、按钮和 Adapter 扩展按展示顺序放在同一逻辑消息中，交给 `SendMessage`。工具只提交一次，由 Core 在投递前检查格式与组合，并返回拒绝原因或部分投递回执。
 
-媒体来源可用 HTTPS URL、已上传的 `media_ref`，或本轮附件路径（例如 `message[0]`、`message[1].nodes[0].chain[2]`）。交互会话中的 Core 管理员还可用绝对 `local_path`：Agent 展示完整路径和目标，获得确认后才读取并上传。即使发送工具策略为 allow，本地文件也需要确认；定时任务和其他用户使用前三种来源，定时任务没有本轮附件。
+媒体来源可用 HTTPS URL、已上传的 `media_ref`，或本轮附件路径（例如 `message[0]`、`message[1].nodes[0].chain[2]`）。交互会话中的 Core 管理员还可用绝对 `local_path`：Agent 展示完整路径和目标，获得确认后才读取并上传。即使发送工具策略为 allow，本地文件也需要确认；定时任务和其他用户使用前三种来源，定时任务没有输入附件，但可发送本次生成的图片。
+
+`RenderImage` 和 `ViewImage` 分别由 Profile 的 `agent/render_image` 和 `agent/view_image` 控制，默认允许。只有全局渲染已开启、地址已配置且服务支持受限 Chromium 时，模型才能使用 `RenderImage`。传入 `html`（可含 CSS、SVG）或 `markdown`，二选一；可用 `width` 指定正整数像素宽度。脚本和外部资源已禁用。用 `<img src="attachment:message[0]">` 或 CSS `url(attachment:message[0])` 引用本轮授权图片，Agent 会嵌入原图。无效引用会让整次渲染失败。
+
+渲染只返回 `attachment`、`width` 和 `height`，不会自动发送。视觉模型可用 `ViewImage({"attachment":"image_1"})` 查看成图或其他本轮授权图片。查看沿用图片缩放设置，消耗视觉 Token，查看副本不写入长期历史。若修改排版后得到 `image_2`，调用 `SendMessage({"parts":[{"type":"image","source":{"attachment":"image_2"}}]})` 即可只发送第二版。纯文本模型可跳过查看直接发送。引用在本轮结束时失效。
 
 扩展按用途查询，例如 `GetMessageFormat({"query":"music"})`，有 `next_cursor` 时继续翻页；选中名称后用 `{"type":"名称"}` 读取各声明版本、字段和可发送示例。组合查询可用 `{"type":"buttons","combine_with":["image"]}`。平台会决定相册、转发与按钮如何投递。
 

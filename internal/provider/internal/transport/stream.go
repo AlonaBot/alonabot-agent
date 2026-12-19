@@ -92,3 +92,11 @@ func CancelableEmit[T any](ctx context.Context, emit func(T) error) func(T) erro
 		return ctx.Err()
 	}
 }
+
+// TokenCount 区分 SDK 未收到的字段与明确报告的零值。
+func TokenCount(field interface{ Valid() bool }, value int64) *int {
+	if !field.Valid() {
+		return nil
+	}
+	return new(int(value))
+}

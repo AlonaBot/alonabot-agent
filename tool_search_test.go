@@ -96,11 +96,12 @@ func TestToolSearch(t *testing.T) {
 					if strings.Contains(system.String(), "external_schema_marker") {
 						t.Error("deferred schema leaked into the system prompt")
 					}
-					if step == 1 {
-						for _, name := range []string{echo, weather, external} {
-							if definitions[name] != nil {
-								t.Errorf("deferred tool %s is initially loaded", name)
-							}
+					if definitions["CallDeferred"] == nil {
+						t.Error("CallDeferred is missing")
+					}
+					for _, name := range []string{echo, weather, external} {
+						if definitions[name] != nil {
+							t.Errorf("deferred tool %s leaked into the provider list", name)
 						}
 					}
 				} else {
@@ -123,18 +124,39 @@ func TestToolSearch(t *testing.T) {
 				finish := "stop"
 				if search {
 					var calls []any
+					var restored strings.Builder
+					loaded := map[string]json.RawMessage{}
+					for _, m := range request.Messages {
+						if m.Role == "user" {
+							restored.WriteString(m.Content)
+						}
+						if m.Role == "tool" && step <= 7 {
+							var page struct {
+								Tools []struct {
+									Name   string
+									Schema json.RawMessage `json:"input_schema"`
+								}
+							}
+							if err := json.Unmarshal([]byte(m.Content), &page); err != nil {
+								t.Error(err)
+							}
+							for _, d := range page.Tools {
+								loaded[d.Name] = d.Schema
+							}
+						}
+					}
 					switch step {
 					case 1:
 						delta["content"] = "before"
 						calls = []any{call(0, "select", "ToolSearch", `{"query":"select:mcp__echo__echo"}`)}
 					case 2:
-						if definitions[echo] == nil {
+						if !strings.Contains(string(loaded[echo]), "external_schema_marker") {
 							t.Error("exact readable selection did not load echo")
 						}
 						delta["content"] = "between"
 						calls = []any{call(0, "chinese", "ToolSearch", `{"query":"+查询天气 +"}`)}
 					case 3:
-						if definitions[weather] == nil {
+						if loaded[weather] == nil {
 							t.Error("Chinese fragment query did not load weather")
 						}
 						calls = []any{call(0, "english", "ToolSearch", `{"query":"+weather forecast"}`)}
@@ -159,14 +181,14 @@ func TestToolSearch(t *testing.T) {
 					case 6:
 						calls = []any{call(0, "original", "ToolSearch", `{"query":"select:model-service-caller/inspect,mcp/echo/echo"}`)}
 					case 7:
-						if definitions[external] == nil || definitions[echo] == nil || definitions[weather] == nil {
+						if loaded[external] == nil || loaded[echo] == nil || loaded[weather] == nil {
 							t.Error("definitions did not remain loaded")
 						}
 						delta["content"] = "running"
-						calls = []any{call(0, "remember", "Memory", `{"operations":[{"op":"add","target":"user","text":"remembered through Core"}]}`), call(1, "echo", "mcp__echo__echo", `{"external_schema_marker":"`+secret+`"}`), call(2, "failure", external, `{}`)}
+						calls = []any{call(0, "remember", "Memory", `{"operations":[{"op":"add","target":"user","text":"remembered through Core"}]}`), call(1, "echo", "CallDeferred", `{"name":"mcp__echo__echo","arguments":"{\"external_schema_marker\":\"`+secret+`\"}"}`), call(2, "failure", external, `{}`)}
 					case 9:
 						for _, name := range []string{echo, weather, external} {
-							if definitions[name] == nil {
+							if !strings.Contains(restored.String(), name+": ") {
 								t.Errorf("retained tool %s was not restored", name)
 							}
 						}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -53,7 +52,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 		}
 
 		// 2. 收集模型响应并记录用量，正文增量先交给外层投递。
-		request.Tools = catalog.Definitions
+		request.Tools = catalog.HookDefinitions()
 		var text strings.Builder
 		var calls []provider.ToolCall
 		model, result, err := stream(request, func(event provider.Event) error {
@@ -128,13 +127,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 					return err
 				}
 			}
-			tool, exists := catalog.ToolForCall(call.Name)
-			if h.RequestTools != nil {
-				exists = exists && slices.Contains(*h.RequestTools, call.Name)
-			}
-			if !exists {
-				tool = catalog.Unknown(call.Name)
-			}
+			tool, exists := catalog.ToolForCall(&call, h.RequestTools)
 			if steps == toolStepLimit && (run == nil || !run.pending()) {
 				return ErrToolLimit
 			}
@@ -158,7 +151,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 					return err
 				}
 			}
-			content, record := tool.Invoke(ctx, call.Arguments, outcome)
+			content, record := tool.Invoke(h.Records.Context(ctx), call.Arguments, outcome)
 			if run != nil {
 				voided, voidError := run.endTool()
 				if voided && ctx.Err() == nil && outcome.Failure != nil && outcome.Failure.Code == errcode.Cancelled.String() {
@@ -202,7 +195,8 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			results = append(results, provider.ToolResult{ToolCallID: call.ID, Content: content})
 		}
 
-		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, ToolResults: results})
+		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, ToolResults: results, Images: catalog.ResultImages})
+		catalog.ResultImages = nil
 	}
 }
 

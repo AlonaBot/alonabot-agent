@@ -56,7 +56,7 @@ func (a *Engine) Embed(c *sdk.RPCContext, request llm.EmbedRequest) (llm.EmbedRe
 	response := llm.EmbedResponse{Vectors: vectors, Model: selected.Name}
 
 	if usage != nil {
-		response.InputTokens = &usage.InputTokens
+		response.InputTokens = usage.InputTokens
 		db, err := gormdb.Open(c)
 		if err != nil {
 			return response, fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, err)
