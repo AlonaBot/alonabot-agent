@@ -1131,6 +1131,13 @@
       "interrupt"
     ]
   },
+  "usage_enabled": {
+    "type": "bool",
+    "description": "Enable /usage",
+    "hint": "Allow users to query their own model usage on this instance.",
+    "default": false,
+    "profile": true
+  },
   "advanced_controls": {
     "type": "bool",
     "description": "Allow members to use /busy",

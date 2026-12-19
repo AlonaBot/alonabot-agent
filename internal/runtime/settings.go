@@ -27,6 +27,7 @@ func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
 // RegisterCommands 登记压缩、重置与 Profile 命令，并设置相应用户或管理员权限。
 func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	a.registerControls(p)
+	a.registerQueries(p)
 	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()

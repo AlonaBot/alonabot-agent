@@ -34,6 +34,7 @@ const allHookPlugins = "*"
 
 // Run 固定轮次服务快照并保存注入、模型步骤、工具步骤和实际投递结果。
 type Run struct {
+	Prepared          func(*agentconfig.Model, provider.Request)  // 对话请求准备完成后同步实际模型与窗口估算。
 	RestoreImages     func(*agentconfig.Model, *provider.Message) // 对话请求替换后按实际尝试模型恢复本轮图片或转述。
 	agent             *Dispatcher                                 // agent 指向本轮使用的组件及配置。
 	Meta              hook.Meta                                   // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
@@ -536,6 +537,9 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 				names = append(names, tool.Name)
 			}
 			h.RequestTools = &names
+			if h.Prepared != nil {
+				h.Prepared(model, current)
+			}
 
 			return current, nil
 		})

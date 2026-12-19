@@ -145,6 +145,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		target:   turnTarget{sid: c.Session(), instance: c.Instance(), adapterID: c.AdapterID(), historyKey: session, generation: settings.ResetGeneration},
 		dispatch: dispatch{service: service, owner: c.User(), admitted: arrived, phase: queued, vision: selected.AcceptsImages()},
 	}
+	run.initializeTask(c.ProfileID(), selected)
 	// 媒体读取期间允许重置；再次核对代次并在放开历史锁前取得登记锁。
 	lock.Lock()
 	latest, err := a.Memory.Settings(c, session, db)
@@ -183,7 +184,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return c.Reply(c.T("agent.missed"))
 	}
 	if action == "" && !explicit && c.Config().Bool("merge_messages") {
-		run.phase = collecting
+		run.setPhase(collecting)
 		run.wake = make(chan struct{}, 1)
 		run.quiet = time.Duration(c.Config().Float("merge_quiet_seconds") * float64(time.Second))
 		run.deadline = arrived.Add(run.quiet)
@@ -198,7 +199,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	defer func() {
 		service.mutex.Lock()
 		run.finished = true
-		delete(service.runs, id)
+		service.forget(id)
 		close(run.done)
 		service.mutex.Unlock()
 		if ctx.Err() != nil && c.Err() == nil && turnError == context.Canceled {
@@ -232,7 +233,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 			return ctx.Err()
 		}
 	}
-	release, err := a.sessions.acquire(ctx, session)
+	release, err := a.sessions.acquireTurn(ctx, session, run)
 	if err != nil {
 		return err
 	}
@@ -385,6 +386,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	restore := a.imageRestorer(c, db, captionModel, incoming, input.ImagePaths)
 	var attemptCaption *string
+	h.Prepared = run.prepared
 	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
 		run.setVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)

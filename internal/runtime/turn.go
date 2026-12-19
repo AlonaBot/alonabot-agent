@@ -29,8 +29,9 @@ import (
 type TurnService struct {
 	Engine *Engine
 
-	mutex sync.Mutex
-	runs  map[string]*turnRun // runs 按 ID 保存排队中、执行中和待领取的轮次。
+	mutex    sync.Mutex
+	endedIDs map[string]struct{}
+	runs     map[string]*turnRun // runs 按 ID 保存排队中、执行中和待领取的轮次。
 }
 
 // turnRun 保存一轮的相位、保留结果、控制入口与订阅者，字段由 TurnService.mutex 保护。
@@ -239,7 +240,7 @@ func (s *TurnService) Result(c *sdk.RPCContext, input agentapi.TurnReference) (a
 			return agentapi.TurnResult{}, errcode.NotFound.New("agent turn not found")
 		}
 		run.expiry.Stop()
-		delete(s.runs, run.id)
+		s.forget(run.id)
 		return run.result, nil
 	case <-c.Done():
 		return s.partialResult(run), c.Err()
@@ -386,6 +387,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 		dispatch: dispatch{service: s, owner: c.User(), admitted: time.Now(), phase: queued, vision: model != nil && model.AcceptsImages()},
 		id:       id, target: target, caller: c.Caller(), status: agentapi.TurnQueued, done: make(chan struct{}),
 	}
+	run.initializeTask(c.ProfileID(), model)
 	err = c.Continue(func(parent *sdk.ContinuationContext) error {
 		ctx, cancel := context.WithCancel(parent)
 		defer cancel()
@@ -455,7 +457,7 @@ func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure e
 	}
 
 	// 2. 获得空位后再次检查与令牌同时到达的取消。
-	release, err := s.Engine.sessions.acquire(ctx, execution.historyKey)
+	release, err := s.Engine.sessions.acquireTurn(ctx, execution.historyKey, run)
 	if err == nil {
 		defer release()
 		err = ctx.Err()
@@ -533,7 +535,7 @@ func (s *TurnService) start(run *turnRun) {
 	}
 	run.status = agentapi.TurnRunning
 	run.started = time.Now()
-	run.phase = planning
+	run.setPhase(planning)
 }
 
 // status 读取轮次当前相位。

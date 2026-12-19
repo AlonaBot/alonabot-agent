@@ -35,7 +35,7 @@ func (s *TurnService) current(c controlActor, key, action string) (*turnRun, int
 	var selected *turnRun
 	count := 0
 	for _, r := range s.runs {
-		if !r.active() || r.target.historyKey != key || r.target.instance != c.Instance() || r.target.sid != c.Session() {
+		if !r.live() || r.closing && action != statusCommand || r.target.historyKey != key || r.target.instance != c.Instance() || r.target.sid != c.Session() {
 			continue
 		}
 		own := r.owner == c.User() && c.User() != ""
@@ -52,7 +52,7 @@ func (s *TurnService) current(c controlActor, key, action string) (*turnRun, int
 			}
 			continue
 		}
-		if r.phase == queued && action != "stop" {
+		if r.phase == queued && action != "stop" && action != statusCommand {
 			continue
 		}
 		if action == "" && r.phase == collecting {
@@ -152,11 +152,11 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 }
 
 // cancelRun 标记取消并唤醒模型或工具；尚未收到延续的插件轮次直接结束。
-func (s *TurnService) cancelRun(ctx context.Context, r *turnRun) {
+func (s *TurnService) cancelRun(ctx context.Context, r *turnRun) bool {
 	s.mutex.Lock()
-	if r.finished || r.cancelled || r.interrupted {
+	if !r.live() {
 		s.mutex.Unlock()
-		return
+		return false
 	}
 	r.cancelled = true
 	pending := r.cancel == nil
@@ -167,6 +167,7 @@ func (s *TurnService) cancelRun(ctx context.Context, r *turnRun) {
 	if pending {
 		s.finish(ctx, r, turnOutcome{err: context.Canceled})
 	}
+	return true
 }
 
 // resetRuns 取消同一历史的执行者和排队者，保留重置后提交的轮次。

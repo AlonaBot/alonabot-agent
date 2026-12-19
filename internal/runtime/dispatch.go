@@ -34,7 +34,8 @@ const (
 
 // dispatch 保存本轮控制信号。阶段转换和输入接纳共用轮次登记锁，模型与工具只在执行协程内推进。
 type dispatch struct {
-	service          *TurnService
+	service *TurnService
+	taskState
 	owner            string
 	phase            string
 	admitted         time.Time
@@ -57,7 +58,7 @@ type dispatch struct {
 }
 
 // active 在登记锁内检查任务是否仍接收控制。
-func (r *turnRun) active() bool { return !r.finished && !r.closing && !r.cancelled && !r.interrupted }
+func (r *turnRun) active() bool { return r.live() && !r.closing }
 
 // accepts 让显式排队独立成轮；中断仅在模型尚未输出时合并重发。
 func (r *turnRun) accepts(action, policy string) bool {
@@ -124,7 +125,7 @@ func (r *turnRun) collect(ctx context.Context) ([]messaging.TurnInput, error) {
 				r.service.mutex.Unlock()
 				continue
 			}
-			r.phase = queued
+			r.setPhase(queued)
 			inputs := r.steers
 			r.steers = nil
 			r.service.mutex.Unlock()
@@ -148,13 +149,13 @@ func (r *turnRun) beginModel(ctx context.Context, closing bool, request *provide
 	r.service.mutex.Lock()
 	if closing && len(r.steers) == 0 {
 		r.closing = true
-		r.phase = finishing
+		r.setPhase(finishing)
 		r.service.mutex.Unlock()
 		return false
 	}
 	inputs := r.steers
 	r.steers = nil
-	r.phase = waiting
+	r.setPhase(waiting)
 	r.generation, r.cancelGeneration = context.WithCancel(ctx)
 	r.service.mutex.Unlock()
 	if len(inputs) > 0 {
@@ -177,9 +178,9 @@ func (r *turnRun) output(event provider.Event) error {
 		return err
 	}
 	if event.ToolCall != nil {
-		r.phase = planning
+		r.setPhase(planning)
 	} else if event.Text != "" && r.caller == "" && r.phase != planning {
-		r.phase = streaming
+		r.setPhase(streaming)
 	}
 	if len(r.steers) > 0 && r.phase == streaming {
 		r.cancelGeneration()
@@ -194,7 +195,7 @@ func (r *turnRun) beginDelivery() bool {
 	if len(r.steers) > 0 || !r.active() {
 		return false
 	}
-	r.phase = streaming
+	r.setPhase(streaming)
 	return true
 }
 
@@ -212,9 +213,9 @@ func (r *turnRun) beginTool(ctx context.Context, confirm bool) bool {
 	if len(r.steers) > 0 || ctx.Err() != nil {
 		return false
 	}
-	r.phase = executing
+	r.setPhase(executing)
 	if confirm {
-		r.phase = confirming
+		r.setPhase(confirming)
 	}
 	r.toolContext = ctx
 	return true
@@ -224,9 +225,9 @@ func (r *turnRun) beginTool(ctx context.Context, confirm bool) bool {
 func (r *turnRun) confirmation(wait bool) {
 	r.service.mutex.Lock()
 	defer r.service.mutex.Unlock()
-	r.phase = executing
+	r.setPhase(executing)
 	if wait {
-		r.phase = confirming
+		r.setPhase(confirming)
 	}
 }
 
@@ -242,7 +243,7 @@ func (r *turnRun) endTool() (bool, error) {
 	r.service.mutex.Lock()
 	cancel, done := r.cancelVoid, r.voidDone
 	r.cancelVoid, r.voidDone, r.toolContext = nil, nil, nil
-	r.phase = planning
+	r.setPhase(planning)
 	r.service.mutex.Unlock()
 	if cancel == nil {
 		return false, nil
