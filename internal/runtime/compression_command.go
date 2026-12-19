@@ -25,7 +25,10 @@ func compressionFailure(c *sdk.ContinuationContext, err error) error {
 }
 
 // compact 按用户指定的保留重点手动压缩当前会话。
-func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
+func (a *Engine) compact(c *sdk.CommandContext, args struct {
+	Focus *string `arg:"focus,raw"`
+}) error {
+	focus := commandText(args.Focus)
 	c.StopPropagation()
 
 	return c.Continue(func(c *sdk.ContinuationContext) error {

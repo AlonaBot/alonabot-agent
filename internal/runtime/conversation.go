@@ -33,9 +33,11 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	p.OnButton(agentmessaging.AgentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
 		return a.converse(c, message.Chain{message.Text(label)}, true)
 	})
-	p.Command("ask").Args("text").Permission(permissionapi.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, chain message.Chain) error {
+	p.Command("ask").Permission(permissionapi.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, args struct {
+		Text message.Chain `arg:"text"`
+	}) error {
 		c.StopPropagation()
-		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, chain, true) })
+		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, args.Text, true) })
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
