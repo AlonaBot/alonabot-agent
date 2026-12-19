@@ -34,11 +34,12 @@ func commandText(value *string) string {
 
 // canManageConversation 判断调用者能否重置或手动压缩当前会话，群共享会话仅允许机器人管理员操作。
 func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
-	return !agentmemory.SharedGroupConversation(c) || c.Has(permissionapi.Admin), nil
+	return managesHistory(c), nil
 }
 
 // RegisterCommands 登记压缩、重置与 Profile 命令，并设置相应用户或管理员权限。
 func (a *Engine) RegisterCommands(p *sdk.Plugin) {
+	a.registerControls(p)
 	p.Command("compact").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
@@ -52,9 +53,16 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	p.Command("provider").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
 	p.Command("profile").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
 	p.Command("think").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
-	p.Command("new").Alias("reset").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
+	p.Command("new").Alias("reset").Alias("clear").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
-		if err := a.Memory.ResetConversation(c); err != nil {
+		if !managesHistory(c) {
+			return c.Reply(c.T("agent.missed"))
+		}
+		key, err := agentmemory.ConversationKey(c)
+		if err != nil {
+			return err
+		}
+		if err := a.Memory.ResetConversation(c, key, a.Turns.resetRuns); err != nil {
 			return err
 		}
 		return c.Reply(c.T("agent.reset"))
@@ -67,6 +75,9 @@ func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, args struct {
 }) error {
 	level := commandText(args.Level)
 	c.StopPropagation()
+	if !managesHistory(c) {
+		return c.Reply(c.T("agent.missed"))
+	}
 
 	// 1. 按 Profile 的对话模型回答；本轮模型可被钩子替换，实际请求使用被替换模型自己的等级与默认值。
 	selected := a.Configuration.Model(c.Config().String("chat_model"))

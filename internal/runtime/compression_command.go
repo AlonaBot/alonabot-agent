@@ -30,6 +30,9 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 }) error {
 	focus := commandText(args.Focus)
 	c.StopPropagation()
+	if !managesHistory(c) {
+		return c.Reply(c.T("agent.missed"))
+	}
 
 	return c.Continue(func(c *sdk.ContinuationContext) error {
 		// 1. 校验聊天模型；持会话锁读取设置、历史和图片后立即解锁，再建立压缩上下文。

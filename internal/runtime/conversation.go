@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
@@ -31,17 +33,17 @@ import (
 // RegisterConversation 登记按钮、ask 命令与自由对话入口，统一进入完整轮次编排。
 func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	p.OnButton(agentmessaging.AgentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
-		return a.converse(c, message.Chain{message.Text(label)}, true)
+		return a.converse(c, message.Chain{message.Text(label)}, true, "", nil)
 	})
 	p.Command("ask").Permission(permissionapi.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, args struct {
 		Text message.Chain `arg:"text"`
 	}) error {
 		c.StopPropagation()
-		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, args.Text, true) })
+		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, args.Text, true, "", nil) })
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
-		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_bare_mention")) {
+		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_bare_mention") || c.Config().Bool("merge_messages")) {
 			return nil
 		}
 		selected := a.Configuration.Model(c.Config().String("chat_model"))
@@ -51,16 +53,29 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 			})
 			return nil
 		}
-		if err := c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, nil, false) }); err != nil {
+		if err := c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, nil, false, "", nil) }); err != nil {
 			return err
 		}
 		c.StopPropagation()
 		return nil
 	})
+	// 未点名的消息只旁听本人的有效窗口，其他路由仍可处理。
+	p.OnMessage().ID("follow-up").Filter(eventapi.MessageFilter{ChatTypes: []message.ChatType{message.ChatGroup}}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+		if !agentmessaging.AcceptMessage(c.Event(), false) {
+			return nil
+		}
+		r, err := a.inWindow(c)
+		if err != nil || r == nil {
+			return err
+		}
+		return c.Continue(func(parent *sdk.ContinuationContext) error { return a.converse(parent, nil, false, "", r) })
+	})
 }
 
 // converse 运行交互轮次的钩子、压缩、工具与流式投递，按 reset 代次保存正文和安全调用记录。
-func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool) (turnError error) {
+func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool, action string, expected *turnRun) (turnError error) {
+	arrived := time.Now()
+
 	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
 	selected := a.Configuration.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
@@ -74,11 +89,20 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return c.Reply(c.T("agent.no_model"))
 	}
 
-	// 2. 排队前绑定历史代次，等待 SID 执行槽时释放分片锁。
+	// 2. 排队前绑定历史代次，等待历史执行槽时释放分片锁。
 	session, err := agentmemory.ConversationKey(c)
 	if err != nil {
 		return agentmemory.MemoryError(c, err)
 	}
+	admit, err := a.sessions.acquireInput(c, c.Session(), c.User())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if admit != nil {
+			admit()
+		}
+	}()
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return agentmemory.MemoryError(c, err)
@@ -91,17 +115,142 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return err
 	}
 
-	events := records.New(c, "", "", a.Configuration.Sanitize)
+	id, err := newTurnID()
+	if err != nil {
+		return err
+	}
+	policy := action
+	if action == policySteer {
+		policy = policyAuto
+	}
+	if policy == "" {
+		policy, err = busyPolicy(c, db)
+		if err != nil {
+			return err
+		}
+	}
+	service := a.Turns
+	service.mutex.Lock()
+	active, _ := service.current(c, session, action)
+	path := "message"
+	if active != nil && action != policyQueue {
+		path += "." + id
+	}
+	service.mutex.Unlock()
+	input, err := agentmessaging.ReadConversationInput(c, chain, explicit, path)
+	if err != nil {
+		return c.Reply(agentconfig.FormatErrorSummary(c, "agent.input_error", err))
+	}
+	ctx, cancel := context.WithCancel(c)
+	defer cancel()
+	run := &turnRun{
+		id: id, cancel: cancel, done: make(chan struct{}), status: agentapi.TurnQueued,
+		target:   turnTarget{sid: c.Session(), instance: c.Instance(), adapterID: c.AdapterID(), historyKey: session, generation: settings.ResetGeneration},
+		dispatch: dispatch{service: service, owner: c.User(), admitted: arrived, phase: queued, vision: selected.AcceptsImages()},
+	}
+	// 媒体读取期间允许重置；再次核对代次并在放开历史锁前取得登记锁。
+	lock.Lock()
+	latest, err := a.Memory.Settings(c, session, db)
+	if err != nil || latest.ResetGeneration != settings.ResetGeneration {
+		lock.Unlock()
+		return err
+	}
+	service.mutex.Lock()
+	lock.Unlock()
+	active, _ = service.current(c, session, action)
+	missed := expected != nil && (expected.target.generation != settings.ResetGeneration || expected.target.historyKey != session || action != policyQueue && expected != active)
+	if action == "" && active != nil && active.phase == collecting && (!arrived.Before(active.deadline) || !arrived.Before(active.maximum)) {
+		active = nil
+		missed = expected != nil
+	}
+	if missed || action == policyInterrupt && (active == nil || active.phase != waiting) {
+		service.mutex.Unlock()
+		if action == "" {
+			return nil
+		}
+		return c.Reply(c.T("agent.missed"))
+	}
+	if active != nil && active.target.generation == settings.ResetGeneration && active.accepts(action, policy) {
+		err = active.offer(*input, policy, arrived)
+		service.mutex.Unlock()
+		if err != nil {
+			return c.Reply(c.T("agent.no_vision"))
+		}
+		if action != "" {
+			return c.Reply(c.T("agent.adjusted"))
+		}
+		return nil
+	}
+	if action == policySteer || action == policyInterrupt {
+		service.mutex.Unlock()
+		return c.Reply(c.T("agent.missed"))
+	}
+	if action == "" && !explicit && c.Config().Bool("merge_messages") {
+		run.phase = collecting
+		run.wake = make(chan struct{}, 1)
+		run.quiet = time.Duration(c.Config().Float("merge_quiet_seconds") * float64(time.Second))
+		run.deadline = arrived.Add(run.quiet)
+		run.maximum = arrived.Add(time.Duration(c.Config().Float("merge_max_seconds") * float64(time.Second)))
+	}
+	// 收集中的前驱尚未占用历史槽，显式排队须等它完成再入槽。
+	waitForOwner := action == policyQueue && (expected.phase == collecting || expected.phase == queued)
+	service.runs[id] = run
+	service.mutex.Unlock()
+	admit()
+	admit = nil
+	defer func() {
+		service.mutex.Lock()
+		run.finished = true
+		delete(service.runs, id)
+		close(run.done)
+		service.mutex.Unlock()
+		if ctx.Err() != nil && c.Err() == nil && turnError == context.Canceled {
+			turnError = nil
+		}
+	}()
+	if run.wake != nil {
+		additions, err := run.collect(ctx)
+		if err != nil {
+			return err
+		}
+		for _, part := range additions {
+			input.Text += "\n" + part.Text
+			input.Images = append(input.Images, part.Images...)
+			input.Media = append(input.Media, part.Media...)
+			input.ImagePaths = append(input.ImagePaths, part.ImagePaths...)
+			input.References = append(input.References, part.References...)
+			maps.Copy(input.Attachments, part.Attachments)
+		}
+	}
+	if !explicit && strings.TrimSpace(input.Text) == "" {
+		if !agentmessaging.MentionOnly(c.Event()) || !c.Config().Bool("respond_to_bare_mention") {
+			return nil
+		}
+		input.Text = c.T("agent.mention_only")
+	}
+	if waitForOwner {
+		select {
+		case <-expected.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	events := records.New(c, id, id, a.Configuration.Sanitize)
 	events.Event("queue", "queued")
 	var reported error
 	var candidate string
 	var silent bool
 	defer func() { events.Finish(candidate, silent, errors.Join(reported, turnError)) }()
-	release, err := a.sessions.acquire(c, c.Session())
+	release, err := a.sessions.acquire(ctx, session)
 	if err != nil {
 		return err
 	}
 	defer release()
+	service.start(run)
+	call := turnCall{Context: ctx, parent: c, target: run.target, memory: a.Memory}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	lock.Lock()
 	queued, err := a.Memory.Settings(c, session, db)
@@ -117,6 +266,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	events.Event("run", "running")
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false, events)
 	if h != nil {
+		h.Meta.RunID, h.Result.RunID = id, id
 		h.SkipSupported = true
 		defer func() { h.AfterRun(c, errors.Join(reported, turnError)); candidate, silent = h.Result.Text, h.Skip }()
 	}
@@ -125,19 +275,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	// 3. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再冻结记忆。
-	input, err := agentmessaging.ReadConversationInput(c, chain, explicit)
-	if err != nil {
-		slog.Error("message content read failed", "error", err)
-		reported = err
-		return c.Reply(agentconfig.FormatErrorSummary(c, "agent.input_error", err))
-	}
 	incoming := input.Images
 	imagesToSave := incoming
-	plainText := input.Text()
-	if !explicit && strings.TrimSpace(plainText) == "" {
-		return nil
-	}
-
+	plainText := input.Text
 	attached := make([]bool, len(incoming))
 	for index := range attached {
 		attached[index] = true
@@ -178,7 +318,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	runRequest.Input.Messages[0].Media = input.Media
-	if err := h.BeforeRun(c, &runRequest); err != nil {
+	if err := h.BeforeRun(call, &runRequest); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
 	}
 
@@ -256,6 +399,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	restore := a.imageRestorer(events.Context(c), db, captionModel, incoming, input.ImagePaths)
 	var attemptCaption *string
 	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
+		run.setVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)
 	}
 	prepare := func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
@@ -276,17 +420,17 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	// 5. 建立本轮工具目录与消息轮次，绑定发送工具，并按 RunPatch 收窄工具。
-	catalog, err := a.listTools(c, agenttasks.Actor{Creator: agenttasks.Creator{Instance: c.Instance(), User: c.User()}, Target: agentmessaging.Target{SID: c.Session()}, Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
+	catalog, err := a.listTools(call, agenttasks.Actor{Creator: agenttasks.Creator{Instance: c.Instance(), User: c.User()}, Target: agentmessaging.Target{SID: c.Session()}, Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
 	if err != nil {
-		if c.Err() != nil {
-			return c.Err()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		slog.Error("tool directory failed", "error", err)
 		reported = err
 		return c.Reply(agentconfig.FormatServiceError(c, "agent.tools_error", err))
 	}
 
-	round, err := agentmessaging.NewMessageRound(c, agentmessaging.Target{SID: c.Session()}, c, input.Attachments)
+	round, err := agentmessaging.NewMessageRound(call, agentmessaging.Target{SID: c.Session()}, c, input.Attachments)
 	if err != nil {
 		return err
 	}
@@ -318,7 +462,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	// 6. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
 	var usedCaption *string
-	retry := h.HookStream(c, selected, prompt, base, func(request provider.Request) []provider.Message {
+	run.round = round
+	round.OnConfirmation = run.confirmation
+	full := func(request provider.Request) []provider.Message {
 		var messages []provider.Message
 		for _, entry := range compression.History {
 			messages = append(messages, agentmemory.ReplayImages(entry, images, true))
@@ -330,11 +476,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		messages = append(messages, viewTurn...)
 		return append(messages, request.Messages...)
-	}, prepare, compression, settings.ReasoningLevels)
+	}
 
 	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
-		model, result, err := retry(request, emit)
+		if err := call.CheckGeneration(); err != nil {
+			return "", provider.Result{}, err
+		}
+		attempt := call
+		attempt.Context = run.generation
+		model, result, err := h.HookStream(attempt, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
 			usedModel = model
@@ -346,7 +497,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
-		return runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil, nil)
+		return runToolLoop(call, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, nil, run)
 	}, h.Delivery)
 	round.RecordTools()
 	round.RecordCapabilities(scope, catalog.RequestedTools())
@@ -355,9 +506,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
 	user := agentmemory.Entry{Role: provider.RoleUser, Content: originalText, ImagePaths: input.ImagePaths}
 	user.EventHeader = header
-	if ref := c.Event().Ref(); ref != "" {
-		user.References = []string{ref}
-	}
+	user.References = input.References
 	if usedCaption != nil {
 		user.Content = *usedCaption + originalText
 		imagesToSave = nil
@@ -367,6 +516,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		user.Speaker = c.Event().Actor.ExternalUserID
 	}
 
+	run.retainInputs(&user, &imagesToSave)
 	if len(round.History) > 0 {
 		lock.Lock()
 		h.HistoryWritten, err = a.Memory.AppendImages(c, db, session, settings.ResetGeneration, user, round.History, imagesToSave)
@@ -377,9 +527,11 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	// 模型记录与是否写历史无关：只调用工具或没有正文的轮次同样更新最近使用的模型。
-	if usedModel != "" {
+	if usedModel != "" && ctx.Err() == nil {
 		lock.Lock()
-		err = a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel)
+		if err = call.CheckGeneration(); err == nil {
+			err = a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel)
+		}
 		lock.Unlock()
 		if err != nil {
 			return errors.Join(providerError, err)
@@ -392,8 +544,8 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return c.Reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolStepLimit)))
 	}
 	if providerError != nil {
-		if c.Err() != nil {
-			return c.Err()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		var hookFailure *agenthooks.Failure
 		if errors.As(providerError, &hookFailure) {

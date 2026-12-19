@@ -43,9 +43,9 @@ type turnExecution struct {
 	turnInput   agentmessaging.TurnInput
 	predecessor <-chan struct{} // predecessor 仅追加轮次等待，先于会话排队。
 	call        turnCall
-	publish     func(agentapi.TurnEvent)    // publish 把正文、投递与工具事件交给订阅者。
-	steer       func(closing bool) []string // steer 取走尚未消费的转向输入；收尾且队列为空时停止接收。
-	progress    func(agentapi.TurnResult)   // progress 保存尚未终止时已累计的模型与投递结果，供 Result 提前返回。
+	publish     func(agentapi.TurnEvent) // publish 把正文、投递与工具事件交给订阅者。
+	run         *turnRun
+	progress    func(agentapi.TurnResult) // progress 保存尚未终止时已累计的模型与投递结果，供 Result 提前返回。
 }
 
 // executeTurn 在后台运行一轮对话，钩子、压缩、工具与失败观察沿用对话路径。
@@ -230,6 +230,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	restore := a.imageRestorer(h.Records.Context(c), db, captionModel, incoming, execution.turnInput.ImagePaths)
 	var attemptCaption *string
 	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
+		execution.run.setVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)
 	}
 	full := func(request provider.Request) []provider.Message {
@@ -260,13 +261,16 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		return compression.Prepare(model, []provider.Message{{Role: provider.RoleSystem, Content: system}}, suffix, request, false)
 	}
 
-	retry := h.HookStream(c, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)
+	execution.run.round = round
+	round.OnConfirmation = execution.run.confirmation
 	var usedCaption *string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		if err := c.CheckGeneration(); err != nil {
 			return "", provider.Result{}, err
 		}
-		model, result, err := retry(request, emit)
+		attempt := c
+		attempt.Context = execution.run.generation
+		model, result, err := h.HookStream(attempt, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
 			if attemptCaption != nil {
@@ -293,7 +297,8 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		publish(agentapi.TurnEvent{Kind: agentapi.TurnSent, Delivery: &delivery})
 	}
 	flush := func() error {
-		if assistant.Len() == 0 {
+		defer assistant.Reset()
+		if assistant.Len() == 0 || execution.run.pending() {
 			return nil
 		}
 		text := assistant.String()
@@ -303,17 +308,21 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		}
 
 		publish(agentapi.TurnEvent{Kind: agentapi.TurnOutputReady, Text: text})
+		var deliveries []agentapi.TurnDelivery
+		defer func() { round.RecordBody(deliveries...) }()
 		for _, chunk := range chunks {
+			if !execution.run.beginDelivery() {
+				return nil
+			}
 			result, err := c.SendTo(c.Session(), message.Text(chunk))
 			delivery := agentmessaging.SentDelivery(chunk, result, err)
 			round.OnDelivery(delivery)
-			round.RecordBody(delivery)
+			deliveries = append(deliveries, delivery)
 			if err != nil {
 				return err
 			}
 		}
 
-		assistant.Reset()
 		return nil
 	}
 
@@ -335,13 +344,13 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		publish(agentapi.TurnEvent{Kind: agentapi.TextDelta, Text: delta.Text})
 		return nil
 	}
-	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, toolEvent, execution.steer)
+	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, emit, h, &round.ToolCalls, toolEvent, execution.run)
 	if errors.Is(runError, ErrToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
 
 	// 7. 只有平台确认接受的内容才进入历史，工具摘要附在最后一条已接受的回复上。
-	if len(round.History) == 0 {
+	if len(round.History) == 0 && len(round.ToolCalls) == 0 {
 		return runError
 	}
 	// SendMessage 参数含整条候选内容，历史里只用上面筛过的片段，结果摘要仍保留实际投递状态。
@@ -360,6 +369,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		imagesToSave = nil
 	}
 
+	execution.run.retainInputs(&user, &imagesToSave)
 	lock.Lock()
 	defer lock.Unlock()
 	written, err := a.Memory.AppendImages(c, db, execution.historyKey, c.target.generation, user, round.History, imagesToSave)

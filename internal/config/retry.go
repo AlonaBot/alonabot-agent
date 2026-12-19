@@ -180,6 +180,9 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 					slog.Info(fmt.Sprintf("Agent model %s completed in %s", model.Name, time.Since(started).Round(time.Millisecond)), fields...)
 					return model.Name, result, nil
 				}
+				if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+					return model.Name, result, err
+				}
 				report := provider.ClassifyError(err)
 				report.Summary = s.Sanitize(report.Summary)
 				tried = append(tried, modelAttempt{model: model.Name, key: index + 1, attempts: attempt, report: report})

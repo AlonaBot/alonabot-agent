@@ -2,10 +2,22 @@
 
 [简体中文](../zh-CN/commands.md) · [Index](README.md)
 
-Send `/ask Hello` to start a conversation, and `/new` (alias `/reset`) to clear the current conversation. The current Profile's `triggers` controls free conversation: `mention`, `wake_word`, and `private`; the default is `["private", "mention"]` (private chats and group mentions or replies). Explicitly saved values are preserved, including `[]` to disable free conversation. `wake_words` supplies wake words. Administrators can use `/agent on` and `/agent off` to toggle free conversation, `/provider` to list or choose a chat model, `/persona` to list or choose a persona, and `/profile` to view or select a configuration profile.
+Send `/ask Hello` to start a conversation, and `/new` (aliases `/reset` and `/clear`) to clear the current conversation. The current Profile's `triggers` controls free conversation: `mention`, `wake_word`, and `private`; the default is `["private", "mention"]` (private chats and group mentions or replies). Explicitly saved values are preserved, including `[]` to disable free conversation. `wake_words` supplies wake words. Administrators can use `/agent on` and `/agent off` to toggle free conversation, `/provider` to list or choose a chat model, `/persona` to list or choose a persona, and `/profile` to view or select a configuration profile.
 
 Use `/think` to show the thinking level of the current chat model and the levels it declares, `/think high` to select one, and `/think reset` to restore the model default. A level that the model does not declare is rejected with the available options. The choice is stored per conversation and model, so `/new` keeps it and a fallback model uses its own level or default. Only reasoning strength changes; thinking output is never shown. Models that declare no levels, and protocols that cannot pass one, reply with the reason instead of applying a level.
 
-Groups share a conversation by default (`member_sessions: false`). Only bot administrators can reset it with `/new` (alias `/reset`), manually compact it with `/compact`, or change the thinking level with `/think`. For other members, `/help` hides these commands. If they send either command or the alias directly, Core rejects it without replying. Group owner or moderator roles alone do not grant these permissions. Users can reset, compact, or change the thinking level of their own private and per-member conversations.
+Groups share a conversation by default (`member_sessions: false`). Only bot administrators can reset it with `/new` (aliases `/reset` and `/clear`), manually compact it with `/compact`, or change the thinking level with `/think`. For other members, `/help` hides these commands. If they send either command or the alias directly, Core rejects it without replying. Group owner or moderator roles alone do not grant these permissions. Users can reset, compact, or change the thinking level of their own private and per-member conversations.
 
 Send `/compact` to process the current conversation manually, or `/compact preserve file paths and delivery receipts` to add priorities for that summary. The reply shows the mode and estimated before/after input tokens. Small compression models process the source in batches. If a summary fails, is empty or truncated, or does not reduce the context, the round stops with a specific reason and retains the last effective state. A fixed input that exhausts the budget also stops the request.
+
+## Changing a task in progress
+
+A one-off command overrides your saved choice for this chat, which overrides the Profile. Both the menu and execution check the current actor and task. Quoting someone grants no control over their work.
+
+- `/busy` shows your policy, phase and queue size. `/busy auto|queue|steer|interrupt` saves your choice; `/busy reset` restores the Profile. Bot admins have access; other users need `advanced_controls` enabled.
+- `/queue` shows your queue size. `/queue text` starts a separate turn after the current task.
+- `/steer Send it to Lee instead` redirects your task. A running tool finishes, pending confirmations expire and remaining calls are skipped. You can include images, quotes and attachments. The Agent explains when the model lacks image support.
+- `/interrupt text` cancels and resubmits your pending request before any text or tool call appears. This can cost extra tokens. After that point use `/steer` or `/queue`.
+- `/stop` requests cancellation of your task. Bot admins can also stop the current task in a shared group. The Agent waits for the tool result. Check external state if the outcome is unknown. Completed actions and deliveries stand.
+
+`/new` and its aliases cancel old tasks for this history, clear its queue and prevent late writes.

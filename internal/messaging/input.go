@@ -19,8 +19,7 @@ type conversationInput struct {
 	text        strings.Builder
 	beforeSelf  []string // 以可信标记为分界，保留各段已转义正文。
 	Images      []provider.Image
-	ImagePaths  []string // 与 images 同序；无转发或引用时为 nil，省略路径图例。
-	hasNodes    bool
+	ImagePaths  []string                       // 与 images 同序；跨消息合并时仍按原路径标识。
 	Attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
 }
 
@@ -67,7 +66,7 @@ func resolveConversationChain(original message.Chain, forwards []message.Forward
 }
 
 // ReadConversationInput 读取当前轮次正文及媒体，转发失败停止，部分引用失败保留可读片段。
-func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool) (*conversationInput, error) {
+func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string) (*TurnInput, error) {
 	input := &conversationInput{Attachments: make(map[string]message.MediaSource)}
 	var referenceError error
 	created, incoming := c.Event().Payload.(*message.CreatedPayload)
@@ -84,20 +83,17 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 		chain = resolveConversationChain(chain, forwards, references, explicit)
 	}
 	addressed := incoming && !explicit && c.IsGroup() && created.ToMe
-	if err := input.readChain(c, chain, "message", addressed, false); err != nil {
+	if err := input.readChain(c, chain, path, addressed, false); err != nil {
 		return nil, errors.Join(err, referenceError)
 	}
-	if addressed && MentionOnly(c.Event()) {
-		input.text.Reset()
-		input.text.WriteString(c.T("agent.mention_only"))
-	}
 	if referenceError != nil {
-		input.missing("message", referenceError)
+		input.missing(path, referenceError)
 	}
-	if !input.hasNodes {
-		input.ImagePaths = nil
+	result := &TurnInput{Text: input.Text(), Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}
+	if ref := c.Event().Ref(); ref != "" {
+		result.References = []string{ref}
 	}
-	return input, nil
+	return result, nil
 }
 
 // Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
@@ -161,7 +157,6 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		input.ImagePaths = append(input.ImagePaths, at)
 		fmt.Fprintf(&input.text, "\n[image: %s]\n", at)
 	case message.ForwardSegment:
-		input.hasNodes = true
 		for index, item := range value.Items {
 			path := fmt.Sprintf("%s.nodes[%d]", at, index)
 			if err := input.readNode(c, item, path, partial); err != nil {
@@ -170,7 +165,6 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		}
 	case message.ReferenceSegment:
 		if !partial {
-			input.hasNodes = true
 			if err := input.readReference(c, value, at); err != nil {
 				input.missing(at, err)
 			}

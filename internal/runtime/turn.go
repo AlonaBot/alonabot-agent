@@ -36,14 +36,14 @@ type TurnService struct {
 
 // turnRun 保存一轮的相位、保留结果、控制入口与订阅者，字段由 TurnService.mutex 保护。
 type turnRun struct {
-	id          string
-	target      turnTarget  // target 保留原会话、历史键与重置代次，追加时使用新延续的可信身份。
-	expiry      *time.Timer // expiry 登记后等待回调开始，终态发布后改为结果保留计时，领取结果后停止。
-	caller      string
-	status      agentapi.TurnStatus
-	result      agentapi.TurnResult
-	cancel      context.CancelFunc
-	steers      []string
+	id     string
+	target turnTarget  // target 保留原会话、历史键与重置代次，追加时使用新延续的可信身份。
+	expiry *time.Timer // expiry 登记后等待回调开始，终态发布后改为结果保留计时，领取结果后停止。
+	caller string
+	status agentapi.TurnStatus
+	result agentapi.TurnResult
+	cancel context.CancelFunc
+	dispatch
 	subs        []*turnSubscriber
 	ended       agentapi.TurnEvent // ended 在发布期间保存下一序号和最近请求，关闭 done 前固定终态。
 	cancelled   bool               // cancelled 记录调用方请求取消，用于与插件中断区分。
@@ -283,28 +283,10 @@ func (s *TurnService) Cancel(c *sdk.RPCContext, input agentapi.TurnReference) (a
 		return "", err
 	}
 
-	// 1. 仅对在途轮次标记取消，执行中的模型请求与投递按 ctx 结束。
-	s.mutex.Lock()
-	if run.finished {
-		status := run.status
-		s.mutex.Unlock()
-		return status, nil
-	}
-	pending := run.cancel == nil && !run.interrupted && !run.cancelled
-	run.cancelled = true
-	if run.cancel != nil {
-		run.cancel()
-	}
-	done := run.done
-	s.mutex.Unlock()
-	if pending {
-		events := records.New(c, run.id, run.id, s.Engine.Configuration.Sanitize)
-		s.finish(events.Context(c), run, turnOutcome{err: context.Canceled})
-	}
-
-	// 2. 等待本轮确认相位；请求自身结束时返回错误，取消确认之后才能读到终态。
+	s.cancelRun(c, run)
+	// 等待本轮确认相位；请求自身结束时返回错误，取消确认之后才能读到终态。
 	select {
-	case <-done:
+	case <-run.done:
 	case <-c.Done():
 		return s.status(run), c.Err()
 	}
@@ -340,15 +322,21 @@ func (s *TurnService) Steer(c *sdk.RPCContext, input agentapi.TurnAddition) (age
 		return "", err
 	}
 
-	// 1. 先核对片段类型，再读取媒体，避免为不会接受的输入读取或消耗媒体。
+	// 1. 按提交者的权限读取消息，使用独立路径区分每次追加的附件。
+	release, err := s.Engine.sessions.acquireInput(c, run.target.sid, run.owner)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	chain, err := decodeTurnChain(input.Input)
 	if err != nil {
 		return "", err
 	}
-	if err := agentmessaging.ValidateSteerChain(chain); err != nil {
+	path, err := newTurnID()
+	if err != nil {
 		return "", err
 	}
-	turnInput, err := agentmessaging.ReadTurnChain(c, chain)
+	turnInput, err := agentmessaging.ReadTurnChain(c, chain, "message."+path, true)
 	if err != nil {
 		return "", err
 	}
@@ -363,11 +351,11 @@ func (s *TurnService) Steer(c *sdk.RPCContext, input agentapi.TurnAddition) (age
 	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	if run.cancelled || run.interrupted || run.closing || run.finished {
+	if !run.active() {
 		return agentapi.SteerRejected, nil
 	}
-	if turnInput.Text != "" {
-		run.steers = append(run.steers, turnInput.Text)
+	if err := run.offer(turnInput, policyAuto, time.Now()); err != nil {
+		return "", err
 	}
 	return agentapi.SteerAccepted, nil
 }
@@ -375,6 +363,9 @@ func (s *TurnService) Steer(c *sdk.RPCContext, input agentapi.TurnAddition) (age
 // submit 仅在 Core 接受延续后登记轮次，回调在本次 Handler 成功返回后启动。
 func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentmessaging.TurnInput, instruction string, metadata map[string]string, predecessor <-chan struct{}) (agentapi.TurnReference, error) {
 	// 1. 新轮次绑定当前代次，追加轮次沿用前驱的代次和历史键。
+	lock := s.Engine.Memory.SessionLock(target.historyKey)
+	lock.Lock()
+	defer lock.Unlock()
 	settings, err := turnSettings(c, s.Engine.Memory, target.historyKey)
 	if err != nil {
 		return agentapi.TurnReference{}, err
@@ -391,7 +382,11 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 	if err != nil {
 		return agentapi.TurnReference{}, err
 	}
-	run := &turnRun{id: id, target: target, caller: c.Caller(), status: agentapi.TurnQueued, done: make(chan struct{})}
+	model := s.Engine.Configuration.Model(c.Config().String("chat_model"))
+	run := &turnRun{
+		dispatch: dispatch{service: s, owner: c.User(), admitted: time.Now(), phase: queued, vision: model != nil && model.AcceptsImages()},
+		id:       id, target: target, caller: c.Caller(), status: agentapi.TurnQueued, done: make(chan struct{}),
+	}
 	err = c.Continue(func(parent *sdk.ContinuationContext) error {
 		ctx, cancel := context.WithCancel(parent)
 		defer cancel()
@@ -409,7 +404,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 			predecessor: predecessor,
 			call:        turnCall{Context: ctx, parent: parent, target: target, memory: s.Engine.Memory, reentrant: reentrant},
 			publish:     func(event agentapi.TurnEvent) { s.publish(ctx, run, event) },
-			steer:       func(closing bool) []string { return s.takeSteers(run, closing) },
+			run:         run,
 			progress:    func(result agentapi.TurnResult) { s.updateResult(run, result) },
 		}
 		return s.execute(run, execution)
@@ -464,7 +459,7 @@ func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure e
 	}
 
 	// 2. 获得空位后再次检查与令牌同时到达的取消。
-	release, err := s.Engine.sessions.acquire(ctx, execution.call.Session())
+	release, err := s.Engine.sessions.acquire(ctx, execution.historyKey)
 	if err == nil {
 		defer release()
 		err = ctx.Err()
@@ -475,7 +470,7 @@ func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure e
 	}
 
 	events.Event("run", "running")
-	s.advance(run, agentapi.TurnRunning)
+	s.start(run)
 	s.Engine.executeTurn(execution, &outcome)
 	return nil
 }
@@ -526,7 +521,8 @@ func (s *TurnService) finish(ctx context.Context, run *turnRun, outcome turnOutc
 		defer s.mutex.Unlock()
 		delete(s.runs, run.id)
 	})
-	run.steers = nil
+	run.steers, run.consumed, run.round = nil, nil, nil
+	run.generation, run.cancelGeneration = nil, nil
 	run.subs = nil
 	run.ended.Kind, run.ended.RunID, run.ended.Status = agentapi.TurnEnded, run.id, status
 	close(run.done)
@@ -541,14 +537,16 @@ func (s *TurnService) finish(ctx context.Context, run *turnRun, outcome turnOutc
 	}
 }
 
-// advance 推进轮次相位，已终止的轮次不再变更。
-func (s *TurnService) advance(run *turnRun, status agentapi.TurnStatus) {
+// start 取得历史执行槽后开始计算免点名窗口。
+func (s *TurnService) start(run *turnRun) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if run.finished {
 		return
 	}
-	run.status = status
+	run.status = agentapi.TurnRunning
+	run.started = time.Now()
+	run.phase = planning
 }
 
 // status 读取轮次当前相位。
@@ -566,7 +564,7 @@ func (s *TurnService) access(c *sdk.RPCContext, id string) (*turnRun, error) {
 	if !ok {
 		return nil, errcode.NotFound.New("agent turn not found")
 	}
-	if run.caller != c.Caller() {
+	if run.caller == "" || run.caller != c.Caller() {
 		return nil, errcode.PermissionDenied.New("agent turn belongs to another plugin")
 	}
 	return run, nil
@@ -638,18 +636,6 @@ func (s *TurnService) partialResult(run *turnRun) agentapi.TurnResult {
 	return result
 }
 
-// takeSteers 取走本轮尚未消费的转向输入，按追加顺序交给下一次模型请求；收尾时仅在队列为空时关闭接收。
-func (s *TurnService) takeSteers(run *turnRun, closing bool) []string {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	if closing && len(run.steers) == 0 {
-		run.closing = true
-	}
-	steers := run.steers
-	run.steers = nil
-	return steers
-}
-
 // readTurnTarget 按同一实例的可信平台与目标 SID 解析会话历史键。
 func readTurnTarget(c *sdk.RPCContext, session string) (turnTarget, error) {
 	if session == "" {
@@ -693,7 +679,7 @@ func readTurnInput(ctx context.Context, raw json.RawMessage) (agentmessaging.Tur
 	if err != nil {
 		return agentmessaging.TurnInput{}, err
 	}
-	return agentmessaging.ReadTurnChain(ctx, chain)
+	return agentmessaging.ReadTurnChain(ctx, chain, "message", false)
 }
 
 // newTurnID 生成轮次的稳定标识。

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -41,14 +42,15 @@ type BackgroundCall interface {
 
 // Round 固定目标格式与本轮附件，按投递顺序保存正文、富消息及工具活动记录。
 type Round struct {
-	ToolCalls  []agentmemory.ToolCallRecord
-	OnDelivery func(agentapi.TurnDelivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
+	OnConfirmation func(bool) // 本地路径强制确认的开始与结束。
+	ToolCalls      []agentmemory.ToolCallRecord
+	OnDelivery     func(agentapi.TurnDelivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
 
 	context                BackgroundCall
 	conversation           *sdk.ContinuationContext // 仅定时任务为 nil，服务延续没有入站事件。
 	target                 Target
 	accountID              string                         // 当前交互事件所属实例的机器人平台账号；定时轮次没有入站事件。
-	scheduled              bool                           // 无入站事件时按显式目标投递，禁用交互附件与本地路径。
+	scheduled              bool                           // 无入站事件时按显式目标投递，禁用本地路径。
 	description            *message.OutboundDescription   // 本轮开始时查询的目标声明。
 	attachments            map[string]message.MediaSource // 本轮输入与渲染结果共用的引用空间。
 	renderReady            bool                           // 发送声明允许引用尚未生成的图片。
@@ -81,6 +83,25 @@ func (r *Round) AddTools(catalog *agenttools.Catalog) {
 	catalog.AddLocal(agenttools.MessageFormatOperation, agenttools.Tool{Local: r.getMessageFormat, Definition: provider.Tool{Name: messageFormatToolName,
 		Description: "Inspect message formats supported by this target. Set type (and optionally version) for complete fields, limits and a sendable example; add combine_with for combination rules. Use query and cursor to discover platform extensions by purpose.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"type":{"type":"string"},"version":{"type":"integer","minimum":1},"combine_with":{"type":"array","items":{"type":"string"}},"query":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}`)}})
+}
+
+// AddAttachments 扩充当前轮次的附件枚举，仅刷新仍在允许列表中的发送工具。
+func (r *Round) AddAttachments(catalog *agenttools.Catalog, attachments map[string]message.MediaSource) {
+	if len(attachments) == 0 {
+		return
+	}
+	maps.Copy(r.attachments, attachments)
+	for i, definition := range catalog.Definitions {
+		if definition.Name == SendMessageToolName {
+			definition.InputSchema = r.sendSchema()
+			definition.Description = r.sendDescription()
+			catalog.Definitions[i] = definition
+			tool := catalog.ByName[definition.Name]
+			tool.Definition = definition
+			catalog.ByName[definition.Name] = tool
+			return
+		}
+	}
 }
 
 // sendDescription 说明目标支持状态、富消息用途及投递回执的处理要求。

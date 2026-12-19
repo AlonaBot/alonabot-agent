@@ -136,6 +136,9 @@ func (a *Reporter) ListTools(c interface {
 		return Catalog{}, err
 	}
 	for _, tool := range core {
+		if tool.Policy == toolapi.PolicyConfirm {
+			policies[tool.Name] = tool.Policy
+		}
 		if tool.Name == agentmemory.MemoryTool && !c.Config().Bool("memory_enabled") {
 			continue
 		}

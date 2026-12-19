@@ -23,6 +23,12 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `fallback_chat_models` | list | [] | — | Fallback chat models |
 | `image_caption_model` | string | — | ✓ | Image caption model |
 | `image_caption_prompt` | text | — | — | Image caption prompt |
+| `merge_messages` | bool | false | ✓ | Merge consecutive messages. Enable for personal and productivity use |
+| `merge_quiet_seconds` | float | 2 | ✓ | Quiet seconds. Personal: 1.5; productivity: 2 |
+| `merge_max_seconds` | float | 10 | ✓ | Maximum seconds from first message. Use 10 for both |
+| `follow_up_seconds` | float | 15 | ✓ | Group initiator window in seconds; 0 disables it. Private chats use triggers; productivity: 30. Requires unmentioned events |
+| `busy_policy` | string | auto | ✓ | Personal: `auto` adapts to the phase. Productivity: `steer` redirects at the next output or tool boundary. `queue` starts a separate turn. `interrupt` restarts pending requests and otherwise queues |
+| `advanced_controls` | bool | false | ✓ | Allow non-admins to use `/busy` |
 | `triggers` | list | ["private", "mention"] | ✓ | Free conversation triggers |
 | `wake_words` | list | [] | ✓ | Wake words |
 | `respond_to_bare_mention` | bool | true | ✓ | Reply to a group mention without a message |

@@ -18,14 +18,14 @@ Agent 向 Core 逐次上报模型请求，包括重试、回退和中断。`llm.
 
 `RunTurn` 和 `FollowUp` 分别在 Core 服务延续中排队和执行。每次延续沿用本次调用的插件链、Scopes、发送限制、Profile、Actor、默认目标和会话类型，`Event()` 为空。工具授权和交互确认以父调用为准；缺少 Actor 或默认目标时，Core 拒绝需要相应身份或交互确认的操作。每次提交（含 `FollowUp`）都按本次调用身份判断：仅在当前会话或能确认属于发起人本人的私聊中读取其档案，其他私聊、频道和群聊只读取目标公共前文。成员专属历史键发生变化时，`FollowUp` 返回 `FailedPrecondition`。显式目标不改变确认会话。当前 Core 对跨会话投递检查目标会话准入及 Agent 的实例许可，工具目录和调用也按 Agent 的插件身份检查访问权，并未额外核对提交插件的相同许可。
 
-同一会话的对话、任务和插件轮次串行执行。`FollowUp` 先等原轮次结束，再申请会话执行槽。两段等待都计入本次延续的 `CONTINUATION_TIMEOUT`（默认 15 分钟），超时或延续被取消时轮次进入 `interrupted`，`Failure` 记录原因。达到 Core 的 `CONTINUATION_MAX`（默认 128）时，提交返回 `ResourceExhausted`，不生成可查询的轮次。
+同一历史键的对话、任务和插件轮次串行执行。`FollowUp` 先等原轮次结束，再申请会话执行槽。两段等待都计入本次延续的 `CONTINUATION_TIMEOUT`（默认 15 分钟），超时或延续被取消时轮次进入 `interrupted`，`Failure` 记录原因。达到 Core 的 `CONTINUATION_MAX`（默认 128）时，提交返回 `ResourceExhausted`，不生成可查询的轮次。
 
-`/new` 重置会话后，旧轮次在出队、请求模型、执行每个工具、投递和写入历史前核对提交时的会话代次。代次失效的轮次以 `failed` 结束，`Failure` 记录 `FailedPrecondition`，已生效的操作仍保留。对保留中的旧句柄调用 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。
+`/new` 会取消旧任务并清空该历史的队列。出队、请求、工具调用、投递和写回均核对代次，已生效的操作仍保留。对保留中的旧句柄调用 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。
 
 轮次服务使用 `@agent/agent.turn.` 前缀：
 
 - `Status` 查询 `queued`、`running` 或终态 `completed`、`silent`、`failed`、`cancelled`、`interrupted`。`Events` 只订阅实时增量、工具、`output_ready`、`sent` 和 `ended`，不回放事件。正文和富消息的每次投递尝试都产生 `sent`，`ended` 沿用同一轮的事件序号递增。
-- `Steer` 只接受文本类片段，返回 `accepted` 或 `rejected`。下一次模型请求前，Agent 按接收顺序把转向追加到本轮消息中。压缩时保留转向和最新一组工具调用及其结果。投递期间收到的转向也沿用已加载的工具和整轮 20 次工具调用上限。
+- `Steer` 按序接收文本、引用快照、有权读取的图片和附件，返回 `accepted` 或 `rejected`。不支持图片时返回原因。与平台追补共用调度：取消未输出的生成、作废等待中的确认、保留执行中的工具结果并按调用 ID 跳过剩余操作。每条追补只消费一次，沿用 RunID、已加载目录和整轮 20 次工具调用预算。
 - `Cancel` 在每次投递前检查取消状态。已发出的平台请求无法中途撤回；取消在当前请求返回后生效，已确认的部分投递结果和已生效的操作仍保留。主动取消优先于中断。暂不支持手动交付或 `pending_delivery` 相位。
 - `Result` 等待并领取终态结果，包含候选输出、实际模型、用量、步骤和分段投递回执。**如需继续同一会话，先调用 `FollowUp` 取得新 ID，再领取原轮次结果。**
 

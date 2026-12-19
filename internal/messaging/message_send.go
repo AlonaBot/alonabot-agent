@@ -127,7 +127,13 @@ func (r *Round) sendMessage(approve agenttools.Approval, arguments json.RawMessa
 	if len(confirmation) > agenttools.ToolSummaryBytes {
 		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", agenttools.ToolSummaryBytes)
 	}
+	if len(paths) > 0 && r.OnConfirmation != nil {
+		r.OnConfirmation(true)
+	}
 	err = approve(confirmation, toolapi.Write, len(paths) > 0)
+	if len(paths) > 0 && r.OnConfirmation != nil {
+		r.OnConfirmation(false)
+	}
 	if err != nil {
 		return "", err
 	}
