@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -41,7 +42,7 @@ type BackgroundCall interface {
 // Round 固定目标格式与本轮附件，按投递顺序保存正文、富消息及工具活动记录。
 type Round struct {
 	ToolCalls  []agentmemory.ToolCallRecord
-	OnDelivery func(string, []Receipt) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
+	OnDelivery func(agentapi.TurnDelivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
 
 	context                BackgroundCall
 	conversation           *sdk.ContinuationContext // 仅定时任务为 nil，服务延续没有入站事件。
@@ -210,7 +211,7 @@ func MessageJSON(value any) string {
 }
 
 // getMessageFormat 按格式名返回完整声明，或按用途分页发现目标扩展格式。
-func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
+func (r *Round) getMessageFormat(approve agenttools.Approval, arguments json.RawMessage) (string, error) {
 	// 1. 区分按名称查详情与按用途发现扩展，拒绝混用参数和显式 null。
 	var input struct {
 		Type        *string   `json:"type"`
@@ -242,7 +243,7 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 	if input.Version != nil && *input.Version == 0 {
 		return "", errcode.InvalidArgument.New("format version must be positive")
 	}
-	if err := toolapi.Authorize(r.context, agenttools.MessageFormatOperation, agenttools.ConfirmSummary(string(arguments)), toolapi.ReadOnly); err != nil {
+	if err := approve(agenttools.ConfirmSummary(string(arguments)), toolapi.ReadOnly, false); err != nil {
 		return "", err
 	}
 	if input.Query != nil {

@@ -4,23 +4,20 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 type bodyStream struct {
 	chunks  chan string
 	done    chan struct{}
-	text    strings.Builder
-	results []*message.SendResult
+	results []message.StreamMessage
 	err     error
 }
 
 // StreamConversation 按工具边界结束当前 Stream，等待投递回执后继续执行工具。
-func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery func(string, []Receipt)) error {
+func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery func(agentapi.TurnDelivery)) error {
 	var current *bodyStream
 	finish := func() error {
 		if current == nil {
@@ -30,7 +27,7 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 		current = nil
 		close(body.chunks)
 		<-body.done
-		r.recordBody(body.text.String(), body.results, body.err, delivery)
+		r.recordBody(body.results, body.err, delivery)
 		return body.err
 	}
 	emit := func(delta Delta) error {
@@ -61,7 +58,6 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 		}
 		select {
 		case current.chunks <- delta.Text:
-			current.text.WriteString(delta.Text)
 			return nil
 		case <-current.done:
 			return finish()
@@ -73,29 +69,29 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 	return errors.Join(err, finish())
 }
 
-// recordBody 保存已发正文与完整回执，未确认的分块保留失败说明。
-func (r *Round) recordBody(text string, results []*message.SendResult, err error, delivery func(string, []Receipt)) {
-	receipts := make([]Receipt, 0, len(results))
-	complete := err == nil
-	var refs []string
-	for _, result := range results {
-		refs = append(refs, result.Refs()...)
-		receipts = append(receipts, SendReceipt(result, err))
-		complete = complete && result.Status == message.SendAccepted
+// recordBody 逐条报告平台消息的投递记录，并合并为一条历史。
+func (r *Round) recordBody(results []message.StreamMessage, err error, report func(agentapi.TurnDelivery)) {
+	deliveries := make([]agentapi.TurnDelivery, 0, len(results))
+	for i, stream := range results {
+		receipts := make([]Receipt, 0, len(stream.Results))
+		for _, result := range stream.Results {
+			receipts = append(receipts, SendReceipt(result, nil))
+		}
+
+		// Stream 遇错即停，错误只属于最后一条消息。
+		var failure error
+		if i == len(results)-1 {
+			failure = err
+		}
+		deliveries = append(deliveries, newDelivery(stream.Text, stream.Accepted, stream.Unknown, receipts, failure))
 	}
 	if len(results) == 0 && err != nil {
-		receipts = append(receipts, SendReceipt(nil, err))
+		deliveries = append(deliveries, newDelivery("", "", false, nil, err))
 	}
-	delivery(text, receipts)
-	if complete {
-		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Content: text, References: refs})
-	} else if len(results) > 0 {
-		content := "[body delivery incomplete]\n" + text + "\n" + MessageJSON(receipts)
-		if err != nil {
-			content += "\n" + err.Error()
-		}
-		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Content: content, References: refs})
+	for _, delivery := range deliveries {
+		report(delivery)
 	}
+	r.RecordBody(deliveries...)
 }
 
 // TextLimit 返回目标会话声明的文本限额。

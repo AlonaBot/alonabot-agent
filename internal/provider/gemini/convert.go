@@ -47,6 +47,11 @@ func geminiBody(request provider.Request) (map[string]any, error) {
 		if role == provider.RoleAssistant {
 			role = "model"
 		}
+		if role == provider.RoleUser && len(contents) > 0 && contents[len(contents)-1]["role"] == role {
+			previous := contents[len(contents)-1]
+			previous["parts"] = append(previous["parts"].([]map[string]any), parts...)
+			continue
+		}
 		contents = append(contents, map[string]any{"role": role, "parts": parts})
 	}
 
@@ -81,9 +86,10 @@ type geminiChunk struct {
 		FinishReason string `json:"finishReason"`
 	} `json:"candidates"`
 	UsageMetadata *struct {
-		PromptTokenCount     int `json:"promptTokenCount"`
-		CandidatesTokenCount int `json:"candidatesTokenCount"`
-		ThoughtsTokenCount   int `json:"thoughtsTokenCount"`
+		CachedContentTokenCount *int `json:"cachedContentTokenCount"`
+		PromptTokenCount        *int `json:"promptTokenCount"`
+		CandidatesTokenCount    *int `json:"candidatesTokenCount"`
+		ThoughtsTokenCount      *int `json:"thoughtsTokenCount"`
 	} `json:"usageMetadata"`
 	PromptFeedback struct {
 		BlockReason string `json:"blockReason"`

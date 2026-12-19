@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
 // Provider 连接允许使用的 HTTP URL scheme。
@@ -147,7 +149,13 @@ func (c *Connection) send(client *http.Client, r *http.Request) (*http.Response,
 		r.Body, _ = r.GetBody()
 		r.ContentLength = int64(len(raw))
 	}
-	return client.Do(r)
+	response, err := client.Do(r)
+	var status int
+	if response != nil {
+		status = response.StatusCode
+	}
+	records.Sent(r.Context(), status)
+	return response, err
 }
 
 // mergeBody 浅合并顶层字段，框架省略的工具、流式参数和输出上限也由框架控制。

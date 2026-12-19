@@ -23,14 +23,14 @@ const ViewImageToolName = "ViewImage"
 
 // addImageTools 独立授权查看与渲染；禁止渲染时避免访问服务。
 func (r *Round) addImageTools(catalog *tools.Catalog) {
-	catalog.AddLocal(tools.ViewImageOperation, tools.Tool{Definition: provider.Tool{Name: ViewImageToolName, Description: "Inspect one authorized image from this round. Images follow tool results in call order and consume vision tokens.", InputSchema: json.RawMessage(`{"type":"object","properties":{"attachment":{"type":"string","minLength":1}},"required":["attachment"],"additionalProperties":false}`)}, Local: func(raw json.RawMessage) (string, error) {
+	catalog.AddLocal(tools.ViewImageOperation, tools.Tool{Definition: provider.Tool{Name: ViewImageToolName, Description: "Inspect one authorized image from this round. Images follow tool results in call order and consume vision tokens.", InputSchema: json.RawMessage(`{"type":"object","properties":{"attachment":{"type":"string","minLength":1}},"required":["attachment"],"additionalProperties":false}`)}, Local: func(approve tools.Approval, raw json.RawMessage) (string, error) {
 		var input struct {
 			Attachment string `json:"attachment"`
 		}
 		if err := httpapi.DecodeMessageArguments(raw, &input); err != nil {
 			return "", err
 		}
-		if err := toolapi.Authorize(r.context, tools.ViewImageOperation, tools.ConfirmSummary(string(raw)), toolapi.ReadOnly); err != nil {
+		if err := approve(tools.ConfirmSummary(string(raw)), toolapi.ReadOnly, false); err != nil {
 			return "", err
 		}
 		image, err := r.attachmentImage(input.Attachment)
@@ -78,7 +78,7 @@ func (r *Round) imageURI(name string) (string, error) {
 }
 
 // renderImage 在 SDK 复核受限能力后上传成图，仅向模型公布本轮引用。
-func (r *Round) renderImage(raw json.RawMessage) (string, error) {
+func (r *Round) renderImage(approve tools.Approval, raw json.RawMessage) (string, error) {
 	// 1. 校验文档来源并按当前策略授权。
 	var input struct {
 		HTML     *string `json:"html"`
@@ -98,7 +98,7 @@ func (r *Round) renderImage(raw json.RawMessage) (string, error) {
 		}
 		request.Options.ViewportWidth = *input.Width
 	}
-	if err := toolapi.Authorize(r.context, tools.RenderImageOperation, tools.ConfirmSummary(string(raw)), toolapi.ReadOnly); err != nil {
+	if err := approve(tools.ConfirmSummary(string(raw)), toolapi.ReadOnly, false); err != nil {
 		return "", err
 	}
 

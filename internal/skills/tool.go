@@ -30,14 +30,16 @@ func AddSkillTool(ctx context.Context, catalog *agenttools.Catalog, skills []Ski
 	if len(skills) == 0 {
 		return
 	}
-	catalog.AddLocal(agenttools.LoadSkillOperation, agenttools.Tool{Local: func(arguments json.RawMessage) (string, error) { return loadSkill(ctx, skills, arguments) }, Definition: provider.Tool{
+	catalog.AddLocal(agenttools.LoadSkillOperation, agenttools.Tool{Local: func(approve agenttools.Approval, arguments json.RawMessage) (string, error) {
+		return loadSkill(approve, ctx, skills, arguments)
+	}, Definition: provider.Tool{
 		Name: loadSkillToolName, Description: "Read the full instructions for an available skill. Choose a name from the skills list before following its workflow.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`),
 	}})
 }
 
 // loadSkill 校验模型提交的技能名称，授权后返回本轮目录中的完整正文。
-func loadSkill(ctx context.Context, skills []Skill, arguments json.RawMessage) (string, error) {
+func loadSkill(approve agenttools.Approval, ctx context.Context, skills []Skill, arguments json.RawMessage) (string, error) {
 	var input struct {
 		Name *string `json:"name"`
 	}
@@ -49,7 +51,7 @@ func loadSkill(ctx context.Context, skills []Skill, arguments json.RawMessage) (
 	}
 	for _, entry := range skills {
 		if entry.name == *input.Name {
-			if err := toolapi.Authorize(ctx, agenttools.LoadSkillOperation, entry.name, toolapi.ReadOnly); err != nil {
+			if err := approve(entry.name, toolapi.ReadOnly, false); err != nil {
 				return "", err
 			}
 			return entry.body, nil

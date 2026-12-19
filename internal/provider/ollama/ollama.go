@@ -63,7 +63,7 @@ func (c *OllamaProvider) Stream(ctx context.Context, request provider.Request, e
 		}
 		state := ollamaStream{emit: transport.CancelableEmit(ctx, emit), connection: c.connection}
 		if err := state.consume(&chunk); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 		return state.finish()
 	}
@@ -138,13 +138,13 @@ func (c *OllamaProvider) streamOllama(r io.Reader, emit func(provider.Event) err
 		// 1. 读取下一行，非 EOF 读取失败立即返回。
 		line, readErr := reader.ReadBytes('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return provider.Result{}, fmt.Errorf("read Ollama stream: %w", readErr)
+			return state.result, fmt.Errorf("read Ollama stream: %w", readErr)
 		}
 
 		// 2. 末行即使没有换行也参与解析，先交付内容再判断是否结束。
 		if len(bytes.TrimSpace(line)) > 0 {
 			if err := state.chunk(line); err != nil {
-				return provider.Result{}, err
+				return state.result, err
 			}
 		}
 		if state.done || errors.Is(readErr, io.EOF) {
@@ -182,6 +182,18 @@ func (s *ollamaStream) consume(chunk *ollamaChunk) error {
 	}
 
 	// 2. 先交出本行内容，再处理终止标记，避免丢失终止行的输出。
+	s.result.Reasoning += chunk.Message.Thinking
+	if chunk.EvalCount != nil || chunk.PromptEvalCount != nil {
+		if s.result.Usage == nil {
+			s.result.Usage = &provider.Usage{}
+		}
+		if chunk.PromptEvalCount != nil {
+			s.result.Usage.InputTokens = chunk.PromptEvalCount
+		}
+		if chunk.EvalCount != nil {
+			s.result.Usage.OutputTokens = chunk.EvalCount
+		}
+	}
 	if chunk.Message.Content != "" {
 		if err := s.emit(provider.Event{Text: chunk.Message.Content}); err != nil {
 			return err
@@ -224,16 +236,13 @@ func (s *ollamaStream) complete(chunk *ollamaChunk) {
 	case doneReasonLength:
 		s.result.StopReason = provider.StopMaxTokens
 	}
-	if chunk.EvalCount != nil {
-		s.result.Usage = &provider.Usage{InputTokens: chunk.PromptEvalCount, OutputTokens: *chunk.EvalCount}
-	}
 	s.done = true
 }
 
 // finish 在收到终止行后返回结果，提前 EOF 时报告错误。
 func (s *ollamaStream) finish() (provider.Result, error) {
 	if !s.done {
-		return provider.Result{}, errors.New("ollama stream ended without done")
+		return s.result, errors.New("ollama stream ended without done")
 	}
 
 	return s.result, nil

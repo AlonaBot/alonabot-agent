@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,20 +77,20 @@ func (c *AnthropicProvider) Stream(ctx context.Context, request provider.Request
 	stream := c.service.NewStreaming(ctx, params, anthropicoption.WithResponseInto(&response))
 	defer func() { _ = stream.Close() }()
 	if response != nil && transport.FailedStatus(response.StatusCode) {
-		return provider.Result{}, c.sdkError(stream.Err(), response)
+		return state.result, c.sdkError(stream.Err(), response)
 	}
 
 	// 2. 逐事件交付内容，收到终止事件后核对剩余工具块。
 	for !state.stopped && stream.Next() {
 		if err := ctx.Err(); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 		if err := state.dispatch(stream.Current()); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return provider.Result{}, c.sdkError(err, response)
+		return state.result, c.sdkError(err, response)
 	}
 
 	return state.finish()
@@ -98,14 +99,16 @@ func (c *AnthropicProvider) Stream(ctx context.Context, request provider.Request
 // complete 以内容块顺序交付完整消息，沿用流式用量和工具参数校验。
 func (s *messageStream) complete(m anthropic.Message) (provider.Result, error) {
 	if err := s.messageStart(anthropic.MessageStreamEventUnion{Message: m}); err != nil {
-		return provider.Result{}, err
+		return s.result, err
 	}
 	if m.StopReason == "" || !transport.SDKFieldsValid[[]struct{}](m.JSON.Content) {
-		return provider.Result{}, errors.New(invalidMessageField)
+		return s.result, errors.New(invalidMessageField)
 	}
 	for _, block := range m.Content {
 		var err error
 		switch block.Type {
+		case "thinking":
+			s.result.Reasoning += block.Thinking
 		case "text":
 			if block.Text != "" {
 				err = s.emit(provider.Event{Text: block.Text})
@@ -114,7 +117,7 @@ func (s *messageStream) complete(m anthropic.Message) (provider.Result, error) {
 			err = s.emitTool(&provider.ToolCall{ID: block.ID, Name: block.Name, Arguments: block.Input})
 		}
 		if err != nil {
-			return provider.Result{}, err
+			return s.result, err
 		}
 	}
 	s.result.StopReason = anthropicStopReason(m.StopReason)
@@ -126,10 +129,11 @@ const invalidMessageField = "invalid field type in Anthropic stream"
 
 // messageStream 保存一次 Messages 流的用量、终止状态和待完成工具调用。
 type messageStream struct {
-	emit     func(provider.Event) error
-	result   provider.Result
-	toolUses map[int64]*provider.ToolCall // 按 content block 序号索引。
-	stopped  bool
+	emit          func(provider.Event) error
+	result        provider.Result
+	uncachedInput *int                         // 保存累计的非缓存输入，缓存更新时重新计算总量。
+	toolUses      map[int64]*provider.ToolCall // 按 content block 序号索引。
+	stopped       bool
 }
 
 // messageEvents 将 Anthropic SSE 事件交给独立的流状态方法。
@@ -160,19 +164,20 @@ func (s *messageStream) messageStart(event anthropic.MessageStreamEventUnion) er
 		return errors.New(invalidMessageField)
 	}
 
-	if usage := event.Message.Usage; event.Message.JSON.Usage.Valid() {
-		if !transport.SDKFieldsValid[int64](usage.JSON.InputTokens, usage.JSON.CacheCreationInputTokens, usage.JSON.CacheReadInputTokens, usage.JSON.OutputTokens) {
-			return errors.New(invalidMessageField)
-		}
-		s.result.Usage = &provider.Usage{
-			InputTokens:  int(usage.InputTokens + usage.CacheCreationInputTokens + usage.CacheReadInputTokens),
-			OutputTokens: int(usage.OutputTokens),
-		}
+	if !event.Message.JSON.Usage.Valid() {
+		return nil
 	}
+	u := event.Message.Usage
+	if !transport.SDKFieldsValid[struct{}](u.JSON.OutputTokensDetails) || !transport.SDKFieldsValid[int64](u.JSON.InputTokens, u.JSON.CacheCreationInputTokens, u.JSON.CacheReadInputTokens, u.JSON.OutputTokens, u.OutputTokensDetails.JSON.ThinkingTokens) {
+		return errors.New(invalidMessageField)
+	}
+	s.updateUsage(transport.TokenCount(u.JSON.InputTokens, u.InputTokens), transport.TokenCount(u.JSON.OutputTokens, u.OutputTokens),
+		transport.TokenCount(u.JSON.CacheReadInputTokens, u.CacheReadInputTokens), transport.TokenCount(u.JSON.CacheCreationInputTokens, u.CacheCreationInputTokens),
+		transport.TokenCount(u.OutputTokensDetails.JSON.ThinkingTokens, u.OutputTokensDetails.ThinkingTokens))
 	return nil
 }
 
-// messageDelta 更新结束原因与累计输出用量。
+// messageDelta 更新结束原因与累计用量。
 func (s *messageStream) messageDelta(event anthropic.MessageStreamEventUnion) error {
 	if !transport.SDKFieldsValid[struct{}](event.JSON.Delta, event.JSON.Usage) || !transport.SDKFieldsValid[string](event.Delta.JSON.StopReason) {
 		return errors.New(invalidMessageField)
@@ -181,17 +186,40 @@ func (s *messageStream) messageDelta(event anthropic.MessageStreamEventUnion) er
 	if event.Delta.StopReason != "" {
 		s.result.StopReason = anthropicStopReason(event.Delta.StopReason)
 	}
-	if event.JSON.Usage.Valid() {
-		if !transport.SDKFieldsValid[int64](event.Usage.JSON.OutputTokens) {
-			return errors.New(invalidMessageField)
-		}
-
-		if s.result.Usage == nil {
-			s.result.Usage = &provider.Usage{}
-		}
-		s.result.Usage.OutputTokens = int(event.Usage.OutputTokens)
+	if !event.JSON.Usage.Valid() {
+		return nil
 	}
+	u := event.Usage
+	if !transport.SDKFieldsValid[struct{}](u.JSON.OutputTokensDetails) || !transport.SDKFieldsValid[int64](u.JSON.InputTokens, u.JSON.CacheCreationInputTokens, u.JSON.CacheReadInputTokens, u.JSON.OutputTokens, u.OutputTokensDetails.JSON.ThinkingTokens) {
+		return errors.New(invalidMessageField)
+	}
+	s.updateUsage(transport.TokenCount(u.JSON.InputTokens, u.InputTokens), transport.TokenCount(u.JSON.OutputTokens, u.OutputTokens),
+		transport.TokenCount(u.JSON.CacheReadInputTokens, u.CacheReadInputTokens), transport.TokenCount(u.JSON.CacheCreationInputTokens, u.CacheCreationInputTokens),
+		transport.TokenCount(u.OutputTokensDetails.JSON.ThinkingTokens, u.OutputTokensDetails.ThinkingTokens))
 	return nil
+}
+
+// updateUsage 仅覆盖本次报告的累计值，推理已计入输出总量。
+func (s *messageStream) updateUsage(input, output, read, write, thinking *int) {
+	if s.result.Usage == nil {
+		s.result.Usage = &provider.Usage{}
+	}
+	u := s.result.Usage
+	u.OutputTokens = cmp.Or(output, u.OutputTokens)
+	u.ReasoningTokens = cmp.Or(thinking, u.ReasoningTokens)
+	u.CacheReadTokens = cmp.Or(read, u.CacheReadTokens)
+	u.CacheWriteTokens = cmp.Or(write, u.CacheWriteTokens)
+	s.uncachedInput = cmp.Or(input, s.uncachedInput)
+	if s.uncachedInput != nil {
+		total := *s.uncachedInput
+		if u.CacheReadTokens != nil {
+			total += *u.CacheReadTokens
+		}
+		if u.CacheWriteTokens != nil {
+			total += *u.CacheWriteTokens
+		}
+		u.InputTokens = &total
+	}
 }
 
 // contentBlockStart 按块序号登记待累积参数的工具调用。
@@ -217,6 +245,8 @@ func (s *messageStream) contentBlockDelta(event anthropic.MessageStreamEventUnio
 	}
 
 	switch event.Delta.Type {
+	case "thinking_delta":
+		s.result.Reasoning += event.Delta.Thinking
 	case deltaText:
 		return s.textDelta(event)
 	case deltaInputJSON:
@@ -283,10 +313,10 @@ func (s *messageStream) messageStop(anthropic.MessageStreamEventUnion) error {
 // finish 核对流已结束且所有工具块都已交付，再返回用量和结束原因。
 func (s *messageStream) finish() (provider.Result, error) {
 	if !s.stopped {
-		return provider.Result{}, errors.New("anthropic stream ended without message_stop")
+		return s.result, errors.New("anthropic stream ended without message_stop")
 	}
 	if len(s.toolUses) > 0 {
-		return provider.Result{}, errors.New("anthropic stream has unfinished tool_use blocks")
+		return s.result, errors.New("anthropic stream has unfinished tool_use blocks")
 	}
 
 	return s.result, nil

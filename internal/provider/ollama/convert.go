@@ -10,6 +10,7 @@ import (
 // ollamaBody 构造 Ollama 聊天消息、工具声明和输出上限。
 func ollamaBody(request provider.Request) (map[string]any, error) {
 	// 1. 保持消息顺序，将工具结果关联到此前的调用名称。
+	request.Messages = request.JoinUserText()
 	messages := []map[string]any{}
 	for i, message := range request.Messages {
 		for _, result := range message.ToolResults {
@@ -57,6 +58,7 @@ func ollamaBody(request provider.Request) (map[string]any, error) {
 // ollamaChunk 对应一行流式响应，终止行携带结束原因与用量。
 type ollamaChunk struct {
 	Message struct {
+		Thinking  string `json:"thinking"`
 		Content   string `json:"content"`
 		ToolCalls []struct {
 			Function struct {
@@ -67,7 +69,7 @@ type ollamaChunk struct {
 	} `json:"message"`
 	Done            bool            `json:"done"`
 	DoneReason      string          `json:"done_reason"`
-	PromptEvalCount int             `json:"prompt_eval_count"`
+	PromptEvalCount *int            `json:"prompt_eval_count"`
 	EvalCount       *int            `json:"eval_count"` // 显式 0 也表示 Provider 返回了用量。
 	Error           json.RawMessage `json:"error"`
 }

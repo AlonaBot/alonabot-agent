@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -27,6 +28,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
@@ -35,6 +37,7 @@ const allHookPlugins = "*"
 
 // Run 固定轮次服务快照并保存注入、模型步骤、工具步骤和实际投递结果。
 type Run struct {
+	Records           *records.Run                                // 本轮所有实际请求与投递的记录。
 	RestoreImages     func(*agentconfig.Model, *provider.Message) // 对话请求替换后按实际尝试模型恢复本轮图片或转述。
 	agent             *Dispatcher                                 // agent 指向本轮使用的组件及配置。
 	Meta              hook.Meta                                   // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
@@ -44,7 +47,7 @@ type Run struct {
 	Metadata          map[string]string                           // metadata 保存插件提交轮次时的注释，只交给钩子，不进入提示词。
 	Skip              bool                                        // skip 记录 BeforeRun 要求静默结束本轮；此时不调用模型也不写历史。
 	SkipSupported     bool                                        // skipSupported 表示该入口支持轮次跳过语义，独立任务保持关闭。
-	deliveries        []hook.Delivery                             // deliveries 按实际投递顺序保存正文、消息句柄与失败。
+	deliveries        []agentapi.TurnDelivery                     // deliveries 按实际投递顺序保存正文、消息句柄与失败。
 	Result            agentapi.RunResult                          // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
 	RunRequestPatched bool                                        // runRequestPatched 记录本轮是否已应用 RunPatch.Request，即使消息文本保持相同。
 	HistoryWritten    bool                                        // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
@@ -65,16 +68,13 @@ func (e *Failure) Error() string { return e.cause.Error() }
 func (e *Failure) Unwrap() error { return e.cause }
 
 // NewHookRun 建立轮次标识与钩子准入快照，发现失败时同时返回可观察状态和原错。
-func (a *Dispatcher) NewHookRun(ctx context.Context, meta hook.Meta, inputs []hook.TurnInput, standalone bool) (*Run, error) {
+func (a *Dispatcher) NewHookRun(ctx context.Context, meta hook.Meta, inputs []hook.TurnInput, standalone bool, run *records.Run) (*Run, error) {
 	// 1. 为运行分配标识；独立生成保持空 RunID。
 	h := &Run{agent: a, Meta: meta, Inputs: inputs}
+	h.Records = run
 	if !standalone {
-		var id [16]byte
-		if _, err := rand.Read(id[:]); err != nil {
-			return nil, err
-		}
-		h.Meta.RunID = hex.EncodeToString(id[:])
-		h.Result.RunID = h.Meta.RunID
+		h.Meta.RunID = run.ID
+		h.Result.RunID = run.ID
 	}
 
 	// 2. 按重入状态和名单决定是否发现服务，整轮只持有这一份快照。
@@ -213,7 +213,7 @@ func AgentInjections(values config.Config, skills string, memory *string, profil
 		add(agentconfig.ProfileInjectionKey, profile)
 	}
 
-	// 2. 当前时间按请求计算，并放在其余 Agent 段落之后。
+	// 2. 当前时间按轮次计算，并放在其余 Agent 段落之后。
 	location, err := agentconfig.PromptTimezone(values.String("timezone"))
 	if err != nil {
 		return nil, err
@@ -248,8 +248,8 @@ func (h *Run) validateModel(name string) error {
 	return nil
 }
 
-// beforeRequest 建立请求标识并应用钩子 Patch，返回完整 system 文本与消息替换状态。
-func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []hook.Injection) (bool, string, error) {
+// beforeRequest 建立请求标识并应用钩子 Patch，返回消息替换状态、系统提示与本轮段落。
+func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []hook.Injection) (bool, string, string, error) {
 	// 1. 生成本次请求标识：Run 内为 RunID-序号，独立生成为随机值；重试和模型回退沿用该标识。
 	if h.Meta.RunID != "" {
 		h.Meta.Iteration++
@@ -257,7 +257,7 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 	} else {
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
-			return false, "", err
+			return false, "", "", err
 		}
 		h.Meta.RequestID = hex.EncodeToString(id[:])
 	}
@@ -271,9 +271,22 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 		return h.applyRequestPatch(r, p, view, &replaced)
 	}, false)
 
-	// 3. 以最终人格及有效段落拼装 Provider 的系统提示。
-	system := (hook.RequestInput{Request: *view, Injections: h.effective(base)}).SystemText()
-	return replaced, system, err
+	// 3. 按最终人格和注入归属拆分系统提示与本轮段落。
+	system, turn := PromptSections(*view, h.effective(base))
+	return replaced, system, turn, err
+}
+
+// PromptSections 仅将 Agent 自有的档案与时间移到本轮输入之后，保留同名插件段落。
+func PromptSections(view hook.RequestView, injections []hook.Injection) (string, string) {
+	var stable, turn []hook.Injection
+	for _, v := range injections {
+		if v.PluginID == agentconfig.AgentPluginID && (v.Key == agentconfig.ProfileInjectionKey || v.Key == agentconfig.DatetimeInjectionKey) {
+			turn = append(turn, v)
+		} else {
+			stable = append(stable, v)
+		}
+	}
+	return (hook.RequestInput{Request: view, Injections: stable}).SystemText(), (hook.RequestInput{Injections: turn}).SystemText()
 }
 
 // hookTools 复制 Provider 工具目录为钩子可读的工具声明。
@@ -370,80 +383,56 @@ func (h *Run) OnResponse(ctx context.Context, response llm.Response, err error) 
 // AfterRun 汇总完整轮次用量和投递结果，取消后仍向观察者发布终态。
 func (h *Run) AfterRun(ctx context.Context, err error) {
 	// 1. 仅在每个模型步骤都提供用量时发布合计。
-	var input, output *int
-	first := true
-	for _, step := range h.Result.Steps {
-		if step.Model != nil {
-			if first {
-				input, output = new(int), new(int)
-				first = false
-			}
-			if step.Model.InputTokens == nil {
-				input = nil
-			} else if input != nil {
-				*input += *step.Model.InputTokens
-			}
-			if step.Model.OutputTokens == nil {
-				output = nil
-			} else if output != nil {
-				*output += *step.Model.OutputTokens
-			}
-		}
-	}
-	h.Result.InputTokens, h.Result.OutputTokens = input, output
+	u := h.Records.Total
+	h.Result.InputTokens, h.Result.OutputTokens = u.InputTokens, u.OutputTokens
+	h.Result.ReasoningTokens, h.Result.CacheReadTokens, h.Result.CacheWriteTokens = u.ReasoningTokens, u.CacheReadTokens, u.CacheWriteTokens
 
 	// 2. 去除原调用取消信号，继续按快照通知观察者。
 	_ = hookCall[hook.RunOutcome, hook.Observed](context.WithoutCancel(ctx), h, "AfterRun", func() hook.RunOutcome {
-		return hook.RunOutcome{Meta: h.Meta, Result: h.Result, Inputs: h.Inputs, Deliveries: h.deliveries, Skipped: h.Skip, HistoryWritten: h.HistoryWritten, Failure: FailureOf(err)}
+		return hook.RunOutcome{Meta: h.Meta, Result: h.Result, Inputs: h.Inputs, Deliveries: hookDeliveries(h.deliveries), Skipped: h.Skip, HistoryWritten: h.HistoryWritten, Failure: FailureOf(err)}
 	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 }
 
-// ResponseFrom 保留实际模型、生成正文、停止原因及可选的零值用量。
-func ResponseFrom(model, text string, result provider.Result) llm.Response {
+// GenerateResponse 为独立生成合并图片转述和所有模型尝试的用量。
+func (h *Run) GenerateResponse(model, text string, stop provider.StopReason) llm.Response {
+	u := h.Records.Total
+	return llm.Response{Model: model, Text: text, StopReason: string(stop), InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		ReasoningTokens: u.ReasoningTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens}
+}
+
+// responseFrom 保留单个模型步骤的实际模型、正文、停止原因和所有尝试的用量。
+func responseFrom(model, text string, result provider.Result) llm.Response {
 	response := llm.Response{Model: model, Text: text, StopReason: string(result.StopReason)}
-	if result.Usage != nil {
-		response.InputTokens = &result.Usage.InputTokens
-		response.OutputTokens = &result.Usage.OutputTokens
+	if result.Total != nil {
+		response.InputTokens = result.Total.InputTokens
+		response.OutputTokens = result.Total.OutputTokens
+		response.ReasoningTokens, response.CacheReadTokens, response.CacheWriteTokens = result.Total.ReasoningTokens, result.Total.CacheReadTokens, result.Total.CacheWriteTokens
 	}
 	return response
 }
 
 // Deliveries 返回本轮按实际顺序记录的投递正文、句柄与未确认原因。
-func (h *Run) Deliveries() []hook.Delivery { return h.deliveries }
+func (h *Run) Deliveries() []agentapi.TurnDelivery { return h.deliveries }
 
-// RecordDelivery 保存一条逻辑投递并返回事件和结果共用的投递记录。
-func (h *Run) RecordDelivery(text string, receipts []agentmessaging.Receipt) agentapi.TurnDelivery {
-	delivery := agentapi.TurnDelivery{Text: text}
-	var failures []string
-	for _, receipt := range receipts {
-		if receipt.Error != "" {
-			failures = append(failures, receipt.Error)
-		} else if !receipt.Accepted() {
-			failures = append(failures, "delivery status: "+receipt.Status)
-		}
-		delivery.Messages = append(delivery.Messages, receipt.Confirmed...)
-		for _, part := range receipt.Parts {
-			if part.Error != "" {
-				failures = append(failures, fmt.Sprintf("part %d: %s", part.Index, part.Error))
-			}
-		}
+// hookDeliveries 把 Agent 投递事实投影为 Core 钩子契约。
+func hookDeliveries(deliveries []agentapi.TurnDelivery) []hook.Delivery {
+	result := make([]hook.Delivery, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		result = append(result, hook.Delivery{Text: delivery.Text, Messages: delivery.Messages, Failure: delivery.Failure})
 	}
-	if len(failures) > 0 {
-		delivery.Failure = &agentapi.Failure{Code: errcode.Unavailable.String(), Message: strings.Join(failures, "; ")}
-	}
-	h.deliveries = append(h.deliveries, hook.Delivery(delivery))
-	return delivery
+	return result
 }
 
 // Delivery 按实际投递顺序保存句柄、正文及未确认投递的原因。
-func (h *Run) Delivery(text string, receipts []agentmessaging.Receipt) {
-	h.RecordDelivery(text, receipts)
+func (h *Run) Delivery(delivery agentapi.TurnDelivery) {
+	h.deliveries = append(h.deliveries, delivery)
+	h.deliveryEvent(delivery)
 }
 
 // HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图；reasoning 保存会话对各模型的思考等级选择。
 func (h *Run) HookStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, reasoning map[string]string) agentconfig.ConversationStream {
 	compression.Hooks = h
-	return h.modelStream(ctx, selected, persona, base, full, prepare, compression, reasoning, nil, true)
+	return h.modelStream(ctx, selected, persona, sync.OnceValues(base), full, prepare, compression, reasoning, nil, true)
 }
 
 // IndependentStream 保留独立输入的媒体位置和输出上限，每次尝试使用实际模型准备媒体。
@@ -461,8 +450,10 @@ func (h *Run) IndependentStream(ctx context.Context, input llm.Request, fallback
 func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, reasoning map[string]string, messages []llm.Message, fallback bool) agentconfig.ConversationStream {
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		// 1. 在尝试循环外应用一次请求钩子，冻结本次 system 和工具子集。
+		started := time.Now()
 		injections, err := base()
 		if err != nil {
+			h.contextEvent(started, "", nil, err)
 			return "", provider.Result{}, err
 		}
 		initialTokens := selected.MaxOutputTokens
@@ -481,15 +472,19 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 		if compression != nil && len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
 			view.Messages[turnIndex].Media = h.Inputs[0].Media
 		}
-		replaced, system, err := h.beforeRequest(ctx, &view, injections)
+		replaced, system, turn, err := h.beforeRequest(ctx, &view, injections)
+		h.contextEvent(started, system, view.Messages, err)
 		if err != nil {
 			return "", provider.Result{}, err
+		}
+		if compression != nil {
+			compression.TurnContext = turn
 		}
 		request.Tools = providerTools(view.Tools)
 		var text strings.Builder
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
-		stream := h.agent.Configuration.RetryStream(ctx, h.agent.Configuration.Model(view.Model), fallback, messages, reasoning, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
+		stream := h.agent.Configuration.RetryStream(h.Records.Context(ctx), h.agent.Configuration.Model(view.Model), fallback, messages, reasoning, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
 			// 回退模型可能缺少视觉能力，不向它提供查看入口。
 			if !model.AcceptsImages() {
 				current.Tools = slices.DeleteFunc(slices.Clone(current.Tools), func(t provider.Tool) bool { return t.Name == agentmessaging.ViewImageToolName })
@@ -531,17 +526,31 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			}
 			if replaced && compression != nil {
 				candidate := *compression
+				// 钩子替换正文后，工具身份仍取自该模型实际可见的历史。
+				if compression.RetainTools != nil {
+					history := compression.RetainedHistory(model)
+					candidate.RetainTools = func(_ []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
+						return compression.RetainTools(history, definitions, working)
+					}
+				}
 				candidate.History = nil
 				candidate.Summary = ""
 				candidate.Working = nil
 				candidate.WorkingCount = 0
 				candidate.WorkingSummary = ""
 				var err error
-				current, err = candidate.Prepare(model, []provider.Message{{Role: provider.RoleSystem, Content: system}}, nil, current, false)
+				end := slices.IndexFunc(current.Messages, func(m provider.Message) bool { return len(m.ToolCalls) > 0 })
+				if end < 0 {
+					end = len(current.Messages)
+				}
+				input := current.Messages[:end]
+				current.Messages = current.Messages[end:]
+				current, err = candidate.Prepare(model, []provider.Message{{Role: provider.RoleSystem, Content: system}}, input, current, false)
 				if err != nil {
 					return current, err
 				}
 				compression.LastRequest = current
+				compression.DeferredNames = candidate.DeferredNames
 			} else {
 				var err error
 				current, err = prepare(model, current, system)
@@ -554,6 +563,9 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			names := make([]string, 0, len(current.Tools))
 			for _, tool := range current.Tools {
 				names = append(names, tool.Name)
+			}
+			if compression != nil {
+				names = append(names, compression.DeferredNames...)
 			}
 			h.RequestTools = &names
 
@@ -568,7 +580,7 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 			text.WriteString(event.Text)
 			return nil
 		})
-		h.OnResponse(ctx, ResponseFrom(model, text.String(), result), err)
+		h.OnResponse(ctx, responseFrom(model, text.String(), result), err)
 
 		return model, result, err
 	}
@@ -596,9 +608,9 @@ func FilterRunTools(catalog *agenttools.Catalog, names []string) error {
 }
 
 // GenerateHooks 为独立生成应用请求级钩子，返回最终模型及文本请求。
-func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, selected *agentconfig.Model, request provider.Request, messages []llm.Message) (*Run, *agentconfig.Model, provider.Request, error) {
+func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, run *records.Run, selected *agentconfig.Model, request provider.Request, messages []llm.Message) (*Run, *agentconfig.Model, provider.Request, error) {
 	// 1. 建立独立生成的请求级钩子状态，以 system 消息构造人格视图，再调用 BeforeRequest 钩子。
-	h, err := a.NewHookRun(c, hook.Meta{}, nil, true)
+	h, err := a.NewHookRun(c, hook.Meta{}, nil, true, run)
 	if err != nil {
 		return h, selected, request, err
 	}
@@ -616,7 +628,9 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, selected *agentconfig.Mode
 		view.Messages[i].Media = Metadata(m.Media)
 	}
 
-	_, system, err := h.beforeRequest(c, &view, nil)
+	started := time.Now()
+	_, system, _, err := h.beforeRequest(c, &view, nil)
+	h.contextEvent(started, system, view.Messages, err)
 	if err != nil {
 		return h, selected, request, err
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -51,7 +50,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 		}
 
 		// 2. 收集模型响应并记录用量，正文增量先交给外层投递。
-		request.Tools = catalog.Definitions
+		request.Tools = catalog.HookDefinitions()
 		var text strings.Builder
 		var calls []provider.ToolCall
 		model, result, err := stream(request, func(event provider.Event) error {
@@ -101,13 +100,8 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			if err := emit(agentmessaging.Delta{Flush: true}); err != nil {
 				return err
 			}
-			tool, exists := catalog.ToolForCall(call.Name)
-			if h.RequestTools != nil {
-				exists = exists && slices.Contains(*h.RequestTools, call.Name)
-			}
-			if !exists {
-				tool = catalog.Unknown(call.Name)
-			} else {
+			tool, exists := catalog.ToolForCall(&call, h.RequestTools)
+			if exists {
 				steps++
 			}
 			var outcome *agentapi.ToolResult
@@ -117,7 +111,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 					return err
 				}
 			}
-			content, record := tool.Invoke(ctx, call.Arguments, outcome)
+			content, record := tool.Invoke(h.Records.Context(ctx), call.Arguments, outcome)
 			*records = append(*records, record)
 			if exists && record.Status == "ok" {
 				catalog.RecordUse(record.OriginalName)

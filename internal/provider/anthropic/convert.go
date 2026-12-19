@@ -12,7 +12,7 @@ import (
 
 // anthropicParams 构造 Anthropic 消息与工具参数，保留当前轮次的协议重放信息。
 func anthropicParams(model string, request provider.Request) anthropic.MessageNewParams {
-	params := anthropic.MessageNewParams{Model: anthropic.Model(model), MaxTokens: int64(request.MaxTokens)}
+	params := anthropic.MessageNewParams{CacheControl: anthropic.NewCacheControlEphemeralParam(), Model: anthropic.Model(model), MaxTokens: int64(request.MaxTokens)}
 	var systems []string
 	for _, message := range request.Messages {
 		if message.Role == provider.RoleSystem {

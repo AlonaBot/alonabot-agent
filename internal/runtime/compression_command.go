@@ -13,6 +13,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 )
@@ -24,7 +25,10 @@ func compressionFailure(c *sdk.ContinuationContext, err error) error {
 }
 
 // compact 按用户指定的保留重点手动压缩当前会话。
-func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
+func (a *Engine) compact(c *sdk.CommandContext, args struct {
+	Focus *string `arg:"focus,raw"`
+}) error {
+	focus := commandText(args.Focus)
 	c.StopPropagation()
 
 	return c.Continue(func(c *sdk.ContinuationContext) error {
@@ -61,7 +65,8 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 			return compressionFailure(c, err)
 		}
 
-		state, err := agentcompression.NewCompressionContext(a.Compression, c, db, key, settings.ResetGeneration, c.Config(), entries, images)
+		events := records.New(c, "", "", a.Configuration.Sanitize)
+		state, err := agentcompression.NewCompressionContext(a.Compression, events.Context(c), db, key, settings.ResetGeneration, c.Config(), entries, images)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
@@ -72,7 +77,7 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 			}
 			state.Focus = focus
 		}
-		state.Hooks, err = a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: key, Persona: c.Config().String("default_persona")}, nil, true)
+		state.Hooks, err = a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: key, Persona: c.Config().String("default_persona")}, nil, true, events)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
@@ -108,7 +113,7 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 			return err
 		}
 
-		view := hook.RequestInput{Request: hook.RequestView{Persona: prompt}, Injections: injections}
+		view := hook.RequestView{Persona: prompt}
 		var prefix []provider.Message
 		var suffix []provider.Message
 
@@ -123,8 +128,9 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 		}
 		round.AddTools(&catalog)
 		injections = runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search"))
-		view.Injections = injections
-		prefix = []provider.Message{{Role: provider.RoleSystem, Content: view.SystemText()}}
+		system, turn := agenthooks.PromptSections(view, injections)
+		state.TurnContext = turn
+		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		if c.Config().Bool("tool_search") {
 			catalog.EnableSearch()
 		}
@@ -133,7 +139,9 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 		request := provider.Request{MaxTokens: model.MaxOutputTokens, Tools: catalog.Definitions}
 		before := a.Compression.Estimate(model, state.Build(model, prefix, suffix, request, false))
 
+		events.Event("run", "running")
 		prepared, err := state.Prepare(model, prefix, suffix, request, true)
+		events.Finish("", false, err)
 		if err != nil {
 			return compressionFailure(c, err)
 		}

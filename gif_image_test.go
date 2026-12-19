@@ -93,13 +93,15 @@ func TestGIFImages(t *testing.T) {
 			defer upstream.Close()
 			p := agent.New()
 			if test.legacy {
-				p.Command("legacygif").Args("mode").Handle(func(c *sdk.CommandContext, mode string) error {
+				p.Command("legacygif").Handle(func(c *sdk.CommandContext, args struct {
+					Mode string `arg:"mode"`
+				}) error {
 					db, err := gormdb.Open(c)
 					if err != nil {
 						return err
 					}
 					content := test.content
-					if mode == "broken" {
+					if args.Mode == "broken" {
 						content = []byte("GIF89a broken")
 					}
 					result := db.Table("conversation_images").Where("number = ?", 1).Updates(map[string]any{"mime": "IMAGE/GIF; charset=binary", "bytes": content})
