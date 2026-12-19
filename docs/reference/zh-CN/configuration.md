@@ -28,6 +28,7 @@
 | `merge_max_seconds` | float | 10 | ✓ | 从首条起最长等待秒数，两种场景均建议 10 |
 | `follow_up_seconds` | float | 15 | ✓ | 群聊发起人免点名秒数，0 关闭。私聊沿用触发规则，生产力建议 30。平台须上报未点名事件 |
 | `busy_policy` | string | auto | ✓ | 个人助手建议 `auto` 自动按阶段处理；生产力建议 `steer` 在下个输出或工具边界转向；`queue` 另开一轮；`interrupt` 仅等待模型时重发，否则排队 |
+| `usage_enabled` | bool | false | ✓ | 开放 `/usage`，仅查询本人在当前实例的模型用量 |
 | `advanced_controls` | bool | false | ✓ | 向普通用户开放 `/busy` |
 | `triggers` | list | ["private", "mention"] | ✓ | 自由对话触发方式 |
 | `wake_words` | list | [] | ✓ | 唤醒词 |

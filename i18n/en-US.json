@@ -146,6 +146,21 @@
     "agent.adjusted": "Added to the current turn.",
     "agent.busy_invalid": "Use /busy auto|queue|steer|interrupt|reset.",
     "agent.busy_state": "Policy: {policy}. State: {phase}. Queued: {count}.",
+    "agent.status.none": "You have no running or queued tasks in this chat.",
+    "agent.status.pending": "not selected yet",
+    "agent.status.changed": "{actual} (target: {target})",
+    "agent.status.current": "RunID: {run} · {phase}\nModel: {model}\nThinking: {level}\nYour follow-ups: {count}\n{context}",
+    "agent.status.unavailable": "Context estimate unavailable",
+    "agent.status.unknown": "unknown",
+    "agent.status.history": "Estimated history: {used} / {limit} tokens",
+    "agent.status.input": "Estimated context: {used} / {limit} tokens",
+    "agent.usage.disabled": "This profile has disabled /usage.",
+    "agent.usage.invalid": "Use /usage today, /usage 7d or /usage 30d.",
+    "agent.usage.empty": "No requests recorded for you in this period.",
+    "agent.usage.title": "Your usage · days including today: {days}",
+    "agent.usage.missing": "unreported",
+    "agent.usage.partial": "{value} ({reported}/{count} reported)",
+    "agent.usage.totals": "Requests: {count}\nInput tokens: {input} (cache read: {read}, write: {write})\nOutput tokens: {output} (reasoning: {reasoning})",
     "agent.queue_count": "Your queued turns: {count}.",
     "agent.no_vision": "The current model cannot read images. Choose a vision model or send text.",
     "agent.phase.idle": "idle",
@@ -205,6 +220,9 @@
     "agent.hook_error": "AI hook failed ({code})."
   },
   "config": {
+    "default_persona": {"description":"Default persona"},
+    "turn_result_retention_seconds": {"description":"Turn result retention (seconds)","hint":"Use a positive integer. Reading the terminal result removes the turn immediately."},
+    "history_entries": {"description":"History entries"},
     "mcp_servers": {
       "description": "Legacy MCP servers (migrated to mcp.json)",
       "items": {
@@ -259,9 +277,14 @@
       "hint": "Supports HTTP, HTTPS and SOCKS5. Leave blank to use the process environment."
     },
     "providers": {
+      "description": "Providers",
       "templates": {
         "openai": {
+          "name": "OpenAI",
           "items": {
+            "name": {"description": "Name"},
+            "protocol": {"description": "Protocol"},
+            "base_url": {"description": "Base URL"},
             "api_keys": {
               "description": "API keys",
               "items": {
@@ -315,7 +338,11 @@
           }
         },
         "anthropic": {
+          "name": "Anthropic",
           "items": {
+            "name": {"description": "Name"},
+            "protocol": {"description": "Protocol"},
+            "base_url": {"description": "Base URL"},
             "api_keys": {
               "description": "API keys",
               "items": {
@@ -369,7 +396,11 @@
           }
         },
         "gemini": {
+          "name": "Gemini",
           "items": {
+            "name": {"description": "Name"},
+            "protocol": {"description": "Protocol"},
+            "base_url": {"description": "Base URL"},
             "api_keys": {
               "description": "API keys",
               "items": {
@@ -423,7 +454,11 @@
           }
         },
         "deepseek": {
+          "name": "DeepSeek",
           "items": {
+            "name": {"description": "Name"},
+            "protocol": {"description": "Protocol"},
+            "base_url": {"description": "Base URL"},
             "api_keys": {
               "description": "API keys",
               "items": {
@@ -477,7 +512,11 @@
           }
         },
         "ollama": {
+          "name": "Ollama",
           "items": {
+            "name": {"description": "Name"},
+            "protocol": {"description": "Protocol"},
+            "base_url": {"description": "Base URL"},
             "api_keys": {
               "description": "API keys",
               "items": {
@@ -531,7 +570,11 @@
           }
         },
         "custom": {
+          "name": "Custom",
           "items": {
+            "name": {"description": "Name"},
+            "protocol": {"description": "Protocol"},
+            "base_url": {"description": "Base URL"},
             "api_keys": {
               "description": "API keys",
               "items": {
@@ -690,6 +733,7 @@
     "merge_max_seconds": {"description": "Maximum collection time (seconds)", "hint": "From the first message. Personal and productivity: 10."},
     "follow_up_seconds": {"description": "Group follow-up window (seconds)", "hint": "Only the initiator, from execution start. Set 0 to disable. Requires unmentioned events. Private chats use normal triggers; productivity: 30."},
     "busy_policy": {"description": "Busy policy", "hint": "Personal: auto. Productivity: steer. Use queue for separate turns or interrupt to restart pending requests."},
+    "usage_enabled": {"description": "Enable /usage", "hint": "Allow users to query their own model usage on this instance."},
     "advanced_controls": {"description": "Allow members to use /busy", "hint": "Members can save their own policy for this chat."},
     "respond_to_bare_mention": {"description": "Reply to a group mention without a message"},
     "show_group_name": {"description": "Include the group name in model input"},

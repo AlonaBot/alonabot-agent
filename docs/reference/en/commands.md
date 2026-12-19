@@ -10,6 +10,12 @@ Groups share a conversation by default (`member_sessions: false`). Only bot admi
 
 Send `/compact` to process the current conversation manually, or `/compact preserve file paths and delivery receipts` to add priorities for that summary. The reply shows the mode and estimated before/after input tokens. Small compression models process the source in batches. If a summary fails, is empty or truncated, or does not reduce the context, the round stops with a specific reason and retains the last effective state. A fixed input that exhausts the budget also stops the request.
 
+## Checking your task and usage
+
+`/status` appears while you have a running or queued task in this chat. It shows your RunID, phase, actual provider and model, thinking level, and how many of your tasks follow it. Before model selection it estimates retained history; afterwards it estimates the prepared input. An unknown window limit is labeled explicitly. Even in shared groups, admins see only their own tasks here.
+
+Enable `usage_enabled` in the Profile to use `/usage` (today), `/usage 7d` or `/usage 30d`. The range includes today in the configured `timezone` (host time by default). Core counts your requests across chats on this instance, grouped by actual provider and model. Input includes cache reads and writes; output includes reasoning. A fraction shows reporting coverage. Unreported counts appear separately from zero.
+
 ## Changing a task in progress
 
 A one-off command overrides your saved choice for this chat, which overrides the Profile. Both the menu and execution check the current actor and task. Quoting someone grants no control over their work.

@@ -229,6 +229,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	captionModel := a.Configuration.Model(c.Config().String("image_caption_model"))
 	restore := a.imageRestorer(h.Records.Context(c), db, captionModel, incoming, execution.turnInput.ImagePaths)
 	var attemptCaption *string
+	h.Prepared = execution.run.prepared
 	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
 		execution.run.setVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)

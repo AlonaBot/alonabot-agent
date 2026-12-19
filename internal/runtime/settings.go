@@ -41,6 +41,7 @@ func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
 func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	a.registerControls(p)
 	p.Command("compact").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
+	a.registerQueries(p)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return agentpersonas.SetProfile(c, "triggers", []string{"mention", "wake_word", "private"})

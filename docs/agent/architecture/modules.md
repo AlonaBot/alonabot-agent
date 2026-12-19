@@ -36,7 +36,11 @@
 
 `runToolLoop` 持有整轮消息、工具计数和已加载目录。每次请求前按顺序追加转向；最后一段投递后，`beginModel` 在锁内取走迟到输入或关闭接收。正文和富消息经 `Round.OnDelivery` 直接记录投递尝试并发布 `sent`。轮次历史只记平台接受的内容，无 ID 也保留；部分成功按物理回执筛选完整片段。
 
-`TurnService.mutex` 保护轮次所有权、转向队列、事件序号、终态发布和一次性领取。插件轮次登记时启动 `expiry`，保留期内延续未开始则由 `abandon` 标记中断；回调开始后停止该计时器。`execute` 在退出时统一调用 `finish`，遇到 panic 也保留部分结果并向 SDK 返回 `Internal`。`finish` 在关闭 `done` 前固定 `ended` 事件并重新启动保留计时，原插件成功领取 `Result` 或经过 `turn_result_retention_seconds`（默认 3600 秒）即删除，以先到者为准。取消等待和 `Events` 不领取结果。删除后所有按 ID 的操作返回 `NotFound`。
+`TurnService.mutex` 保护轮次所有权、转向队列、事件序号、终态发布和一次性领取。插件轮次登记时启动 `expiry`，保留期内延续未开始则由 `abandon` 标记中断；回调开始后停止该计时器。`execute` 在退出时统一调用 `finish`，遇到 panic 也保留部分结果并向 SDK 返回 `Internal`。`finish` 在关闭 `done` 前固定 `ended` 事件并重新启动保留计时，原插件成功领取 `Result` 或经过 `turn_result_retention_seconds`（默认 3600 秒）即删除，以先到者为准。取消等待和 `Events` 不领取结果。删除后插件按 ID 查询返回 `NotFound`。
+
+`/status` 从登记锁内的本人快照读取阶段和后续排队数。`hooks.Run` 在每次请求准备完成后通知轮次更新实际模型、思考等级与输入估算。`/usage` 由 Profile 的 `usage_enabled` 控制，向 `core.agent.usage` 只传时间区间，实例和用户由 Core 从父调用确定。
+
+Core 通过私有 `agent.tasks.list` 读取跨会话快照，按历史键从 1 编排队位置，摘要只含阶段。`agent.tasks.cancel` 复用 `/stop` 的取消流程。交互轮次退出或插件领取结果后，登记表仅额外保留结束 ID 一个结果保留期，供管理端区分 `already_finished` 与 `not_found`。
 
 普通交互对话的正文发送器由轮次拥有。缓冲 channel 向 SDK Stream 交付增量；关闭当前段并等待回执后再执行工具。执行入口按顺序收集 `ToolCallRecord`，附到本轮最后一个 assistant 条目；普通对话的纯工具轮次也产生条目；插件轮次也保留纯工具操作，省去 `SendMessage` 的候选参数。后续请求追加紧凑安全文本摘要，协议私有重放载荷留在当前轮次。
 
