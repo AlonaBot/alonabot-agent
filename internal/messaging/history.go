@@ -1,18 +1,31 @@
 package messaging
 
 import (
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
-// RecordTurnBody 按原始单个文本片段核对插件轮次的正文投递。
-func (r *Round) RecordTurnBody(text string, receipt Receipt) {
-	r.recordTurnDelivery(deliveryParts{{text: text}}, receipt, "")
+// RecordBody 把逐条正文投递写入聊天历史，只保存平台确认的内容并标明未完整送达的状态。
+func (r *Round) RecordBody(deliveries ...agentapi.TurnDelivery) {
+	entry := memory.Entry{Role: provider.RoleAssistant}
+	for _, delivery := range deliveries {
+		entry.Content += delivery.Accepted
+		entry.References = append(entry.References, delivery.Messages...)
+		if delivery.Unknown {
+			entry.DeliveryStatus = memory.DeliveryUnknown
+		} else if delivery.Failure != nil && entry.DeliveryStatus == "" {
+			entry.DeliveryStatus = memory.DeliveryFailed
+		}
+	}
+	if entry.Content != "" || entry.DeliveryStatus != "" {
+		r.History = append(r.History, entry)
+	}
 }
 
-// recordTurnDelivery 只把确认接受的内容写入聊天历史，平台未给出 ID 时仍保留正文。
-func (r *Round) recordTurnDelivery(parts deliveryParts, receipt Receipt, category string) {
+// recordRich 只把确认接受的富消息片段写入聊天历史。
+func (r *Round) recordRich(parts deliveryParts, receipt Receipt) {
 	// 1. 部分成功时按物理回执匹配原始片段。同一片段有未确认的操作时，无法推断送达的子串。
 	refs := receipt.Confirmed
 	if !receipt.Accepted() {
@@ -45,12 +58,8 @@ func (r *Round) recordTurnDelivery(parts deliveryParts, receipt Receipt, categor
 		parts, receipt = selected, accepted
 	}
 
-	// 2. 正文保存原文，富消息保存格式摘要及已接受操作的回执。
-	content := parts[0].text
-	if category == "rich" {
-		content = parts.summary() + "\n" + MessageJSON(receipt)
-	}
-	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: category, Content: content, References: refs})
+	// 2. 保存格式摘要及已接受操作的回执。
+	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: "rich", Content: parts.summary() + "\n" + MessageJSON(receipt), References: refs})
 }
 
 // RecordTools 将本轮所有调用按执行顺序附加到最后一个 assistant 条目，纯工具轮次也保存记录。

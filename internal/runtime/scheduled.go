@@ -190,14 +190,9 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 			result, err := c.SendTo(task.Target.SID, message.Text(chunk))
 
 			// 在处理发送错误前保存该段已确认的投递事实。
-			h.Delivery(chunk, []agentmessaging.Receipt{agentmessaging.SendReceipt(result, err)})
-			if result != nil {
-				content := chunk
-				if err != nil || result.Status != message.SendAccepted {
-					content = "[body delivery incomplete]\n" + chunk + "\n" + agentmessaging.MessageJSON(agentmessaging.SendReceipt(result, err))
-				}
-				round.History = append(round.History, agentmemory.Entry{Role: provider.RoleAssistant, Content: content, References: result.Refs()})
-			}
+			delivery := agentmessaging.SentDelivery(chunk, result, err)
+			h.Delivery(delivery)
+			round.RecordBody(delivery)
 			if err != nil {
 				return err
 			}
