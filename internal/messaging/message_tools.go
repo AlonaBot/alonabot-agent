@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -41,7 +42,7 @@ type BackgroundCall interface {
 // Round 固定目标格式与本轮附件，按投递顺序保存正文、富消息及工具活动记录。
 type Round struct {
 	ToolCalls  []agentmemory.ToolCallRecord
-	OnDelivery func(string, []Receipt) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
+	OnDelivery func(agentapi.TurnDelivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
 
 	context                BackgroundCall
 	conversation           *sdk.ContinuationContext // 仅定时任务为 nil，服务延续没有入站事件。

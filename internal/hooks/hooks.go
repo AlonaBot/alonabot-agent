@@ -25,7 +25,6 @@ import (
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
-	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
@@ -46,7 +45,7 @@ type Run struct {
 	Metadata          map[string]string                           // metadata 保存插件提交轮次时的注释，只交给钩子，不进入提示词。
 	Skip              bool                                        // skip 记录 BeforeRun 要求静默结束本轮；此时不调用模型也不写历史。
 	SkipSupported     bool                                        // skipSupported 表示该入口支持轮次跳过语义，独立任务保持关闭。
-	deliveries        []hook.Delivery                             // deliveries 按实际投递顺序保存正文、消息句柄与失败。
+	deliveries        []agentapi.TurnDelivery                     // deliveries 按实际投递顺序保存正文、消息句柄与失败。
 	Result            agentapi.RunResult                          // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
 	RunRequestPatched bool                                        // runRequestPatched 记录本轮是否已应用 RunPatch.Request，即使消息文本保持相同。
 	HistoryWritten    bool                                        // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
@@ -375,7 +374,7 @@ func (h *Run) AfterRun(ctx context.Context, err error) {
 
 	// 2. 去除原调用取消信号，继续按快照通知观察者。
 	_ = hookCall[hook.RunOutcome, hook.Observed](context.WithoutCancel(ctx), h, "AfterRun", func() hook.RunOutcome {
-		return hook.RunOutcome{Meta: h.Meta, Result: h.Result, Inputs: h.Inputs, Deliveries: h.deliveries, Skipped: h.Skip, HistoryWritten: h.HistoryWritten, Failure: FailureOf(err)}
+		return hook.RunOutcome{Meta: h.Meta, Result: h.Result, Inputs: h.Inputs, Deliveries: hookDeliveries(h.deliveries), Skipped: h.Skip, HistoryWritten: h.HistoryWritten, Failure: FailureOf(err)}
 	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 }
 
@@ -398,36 +397,21 @@ func responseFrom(model, text string, result provider.Result) llm.Response {
 }
 
 // Deliveries 返回本轮按实际顺序记录的投递正文、句柄与未确认原因。
-func (h *Run) Deliveries() []hook.Delivery { return h.deliveries }
+func (h *Run) Deliveries() []agentapi.TurnDelivery { return h.deliveries }
 
-// RecordDelivery 保存一条逻辑投递并返回事件和结果共用的投递记录。
-func (h *Run) RecordDelivery(text string, receipts []agentmessaging.Receipt) agentapi.TurnDelivery {
-	delivery := agentapi.TurnDelivery{Text: text}
-	var failures []string
-	for _, receipt := range receipts {
-		if receipt.Error != "" {
-			failures = append(failures, receipt.Error)
-		} else if !receipt.Accepted() {
-			failures = append(failures, "delivery status: "+receipt.Status)
-		}
-		delivery.Messages = append(delivery.Messages, receipt.Confirmed...)
-		for _, part := range receipt.Parts {
-			if part.Error != "" {
-				failures = append(failures, fmt.Sprintf("part %d: %s", part.Index, part.Error))
-			}
-		}
+// hookDeliveries 把 Agent 投递事实投影为 Core 钩子契约。
+func hookDeliveries(deliveries []agentapi.TurnDelivery) []hook.Delivery {
+	result := make([]hook.Delivery, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		result = append(result, hook.Delivery{Text: delivery.Text, Messages: delivery.Messages, Failure: delivery.Failure})
 	}
-	if len(failures) > 0 {
-		delivery.Failure = &agentapi.Failure{Code: errcode.Unavailable.String(), Message: strings.Join(failures, "; ")}
-	}
-	h.deliveries = append(h.deliveries, hook.Delivery(delivery))
-	h.deliveryEvent(delivery, receipts)
-	return delivery
+	return result
 }
 
 // Delivery 按实际投递顺序保存句柄、正文及未确认投递的原因。
-func (h *Run) Delivery(text string, receipts []agentmessaging.Receipt) {
-	h.RecordDelivery(text, receipts)
+func (h *Run) Delivery(delivery agentapi.TurnDelivery) {
+	h.deliveries = append(h.deliveries, delivery)
+	h.deliveryEvent(delivery)
 }
 
 // HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图；reasoning 保存会话对各模型的思考等级选择。

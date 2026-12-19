@@ -34,6 +34,7 @@ const (
 // 发送回执中可写入聊天历史的两种整体状态。
 const (
 	receiptAccepted = "accepted"
+	receiptUnknown  = "unknown"
 	receiptPartial  = "partial"
 )
 
@@ -83,11 +84,10 @@ type messageButton struct {
 
 // Receipt 保留一条逻辑消息的完整物理投递状态、失败和已确认句柄。
 type Receipt struct {
-	ConfirmedText string            `json:"-"` // 部分投递中能从片段下标还原的已接受正文。
-	Confirmed     []string          `json:"-"` // SDK 汇总去重的已确认句柄，包括无法还原物理片段的部分成功。
-	Status        string            `json:"status"`
-	Parts         []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
-	Error         string            `json:"error,omitempty"`
+	Confirmed []string          `json:"-"` // SDK 汇总去重的已确认句柄，包括无法还原物理片段的部分成功。
+	Status    string            `json:"status"`
+	Parts     []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
+	Error     string            `json:"error,omitempty"`
 }
 
 // Accepted 判断投递回执是否记录为全部接受。
@@ -158,16 +158,17 @@ func (r *Round) sendMessage(approve agenttools.Approval, arguments json.RawMessa
 	}
 	receipt := SendReceipt(result, err)
 	summary := parts.summary()
+	delivery := SentDelivery(summary, result, err)
 	if receipt.Status == receiptPartial {
 		selected, _ := parts.accepted(receipt)
 		if len(selected) > 0 {
-			receipt.ConfirmedText = selected.summary()
+			delivery.Accepted = selected.summary()
 		}
 	}
-	r.OnDelivery(summary, []Receipt{receipt})
+	r.OnDelivery(delivery)
 	if r.scheduled && r.conversation != nil {
 		// 服务延续无入站事件，聊天历史只保留已确认的片段，完整回执仍交给工具和订阅者。
-		r.recordTurnDelivery(parts, receipt, "rich")
+		r.recordRich(parts, receipt)
 	} else {
 		var refs []string
 		if result != nil {
@@ -464,7 +465,7 @@ func (r *Round) messageReference(ref string) (string, error) {
 
 // SendReceipt 将实际发送结果与错误转换为完整物理回执。
 func SendReceipt(result *message.SendResult, err error) Receipt {
-	receipt := Receipt{Status: "unknown", Parts: []messageDelivery{}}
+	receipt := Receipt{Status: receiptUnknown, Parts: []messageDelivery{}}
 	if err != nil {
 		receipt.Error = err.Error()
 	}

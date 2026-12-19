@@ -9,7 +9,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
@@ -38,24 +37,17 @@ func (h *Run) contextEvent(start time.Time, system string, messages []hook.Messa
 }
 
 // deliveryEvent 只在回执明确确认正文时填写已送达内容。
-func (h *Run) deliveryEvent(d agent.TurnDelivery, receipts []messaging.Receipt) {
-	b := &execution.Body{Delivery: d.Text}
+func (h *Run) deliveryEvent(d agent.TurnDelivery) {
+	b := &execution.Body{Delivery: d.Text, Confirmed: d.Accepted}
 	e := execution.Report{Stage: "delivery", Name: fmt.Sprintf("part-%d", len(h.deliveries)), Status: "succeeded", Body: b}
-	if d.Failure == nil {
-		b.Confirmed = d.Text
-	} else {
+	if d.Unknown {
+		e.Status = "unknown"
+	} else if d.Failure != nil {
 		e.Status = "failed"
 		e.ErrorCode = d.Failure.Code
 		b.Error = d.Failure.Message
-		for _, receipt := range receipts {
-			if receipt.Status == "partial" || receipt.Accepted() || len(receipt.Confirmed) > 0 {
-				e.Status = "partial"
-				b.Confirmed = receipt.ConfirmedText
-				break
-			}
-			if receipt.Status == "unknown" {
-				e.Status = "unknown"
-			}
+		if d.Accepted != "" || len(d.Messages) > 0 {
+			e.Status = "partial"
 		}
 	}
 	h.Records.Send(time.Now(), e)

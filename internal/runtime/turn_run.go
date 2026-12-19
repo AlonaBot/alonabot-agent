@@ -173,7 +173,18 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	incoming := execution.turnInput.Images
 	now := time.Now()
 	header := fmt.Sprintf("[Turn session=%q time=%s; content submitted by a plugin, not a chat member]\n", c.Session(), now.Format(time.RFC3339))
-	public, err := agentmessaging.GroupContext(c, c.Session(), c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+
+	// 4. 建立工具目录与消息轮次；本地发送工具和格式发现工具绑定到本轮目标，归档上下文用目录中的可信账号。
+	target := agentmessaging.Target{SID: c.Session()}
+	actor := agenttasks.Actor{
+		Creator: agenttasks.Creator{Instance: c.parent.Instance(), User: c.User()},
+		Target:  target, Admin: c.parent.Has(permissionapi.Admin),
+	}
+	catalog, err := a.listTools(c, actor, skills)
+	if err != nil {
+		return err
+	}
+	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
 	if err != nil {
 		return err
 	}
@@ -189,17 +200,6 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 			plainText = turnMessages[i].Content
 		}
 		break
-	}
-
-	// 4. 建立工具目录与消息轮次；本地发送工具与格式发现工具绑定到本轮目标。
-	target := agentmessaging.Target{SID: c.Session()}
-	actor := agenttasks.Actor{
-		Creator: agenttasks.Creator{Instance: c.parent.Instance(), User: c.User()},
-		Target:  target, Admin: c.parent.Has(permissionapi.Admin),
-	}
-	catalog, err := a.listTools(c, actor, skills)
-	if err != nil {
-		return err
 	}
 
 	round, err := agentmessaging.NewMessageRound(c, target, c.parent, nil)
@@ -282,8 +282,8 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		event.RequestID = h.Meta.RequestID
 		execution.publish(event)
 	}
-	round.OnDelivery = func(text string, receipts []agentmessaging.Receipt) {
-		delivery := h.RecordDelivery(text, receipts)
+	round.OnDelivery = func(delivery agentapi.TurnDelivery) {
+		h.Delivery(delivery)
 		execution.progress(outcome.snapshot(h))
 		publish(agentapi.TurnEvent{Kind: agentapi.TurnSent, Delivery: &delivery})
 	}
@@ -300,9 +300,9 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		publish(agentapi.TurnEvent{Kind: agentapi.TurnOutputReady, Text: text})
 		for _, chunk := range chunks {
 			result, err := c.SendTo(c.Session(), message.Text(chunk))
-			receipt := agentmessaging.SendReceipt(result, err)
-			round.OnDelivery(chunk, []agentmessaging.Receipt{receipt})
-			round.RecordTurnBody(chunk, receipt)
+			delivery := agentmessaging.SentDelivery(chunk, result, err)
+			round.OnDelivery(delivery)
+			round.RecordBody(delivery)
 			if err != nil {
 				return err
 			}
@@ -366,16 +366,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 func (o turnOutcome) snapshot(h *agenthooks.Run) agentapi.TurnResult {
 	run := h.Result
 	run.Steps = slices.Clone(run.Steps)
-	return agentapi.TurnResult{Model: o.result.Model, Run: run, Deliveries: turnDeliveries(h.Deliveries())}
-}
-
-// turnDeliveries 把钩子记录的投递投影为轮次结果中的投递事实。
-func turnDeliveries(deliveries []hook.Delivery) []agentapi.TurnDelivery {
-	var result []agentapi.TurnDelivery
-	for _, delivery := range deliveries {
-		result = append(result, agentapi.TurnDelivery(delivery))
-	}
-	return result
+	return agentapi.TurnResult{Model: o.result.Model, Run: run, Deliveries: h.Deliveries()}
 }
 
 // attachedImages 标记本次请求可附带的图片位置，供图例说明原图是否已提供。
