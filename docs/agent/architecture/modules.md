@@ -19,6 +19,7 @@
 | `personas` | 人格存储、基础人格快照锁及 Core Profile 引用维护。 |
 | `hooks` | `Run` 持有轮次路由快照，按身份合并压缩重点。`compression` 经 `CompactHooks` 在移出历史前派发 BeforeCompact，检查点发布并解锁后派发 AfterCompact。媒体授权留在 runtime，钩子只接收描述。 |
 | `pages` | 管理页路由及 `assets/`，JSON 操作交给领域所有者；Conversations 返回包含 `tool_calls` 的原始条目。 |
+| `records` | 持有单次运行的标识和逐请求用量汇总，清理正文并在父调用返回前同步上报 Core。 |
 | `httpapi` | 严格单 JSON 值解码及响应编码，统一工具、页面和模型管理的解码机制。 |
 | `provider` | 共享策略接口、请求与结果类型、请求校验和错误分类。 |
 | `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；`openai.OpenAIProvider` 另提供五种单次模型能力。 |

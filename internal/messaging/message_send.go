@@ -105,7 +105,7 @@ type messageDelivery struct {
 }
 
 // sendMessage 校验并提交一条富消息，保留各物理投递状态、回执及已发送历史。
-func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
+func (r *Round) sendMessage(approve agenttools.Approval, arguments json.RawMessage) (string, error) {
 	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
 	var input struct {
 		Parts []json.RawMessage `json:"parts"`
@@ -126,11 +126,7 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 	if len(confirmation) > agenttools.ToolSummaryBytes {
 		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", agenttools.ToolSummaryBytes)
 	}
-	if len(paths) > 0 {
-		err = toolapi.RequireConfirmation(r.context, agenttools.SendMessageOperation, confirmation, toolapi.Write)
-	} else {
-		err = toolapi.Authorize(r.context, agenttools.SendMessageOperation, confirmation, toolapi.Write)
-	}
+	err = approve(confirmation, toolapi.Write, len(paths) > 0)
 	if err != nil {
 		return "", err
 	}
@@ -162,7 +158,14 @@ func (r *Round) sendMessage(arguments json.RawMessage) (string, error) {
 	}
 	receipt := SendReceipt(result, err)
 	summary := parts.summary()
-	r.OnDelivery(SentDelivery(summary, result, err))
+	delivery := SentDelivery(summary, result, err)
+	if receipt.Status == receiptPartial {
+		selected, _ := parts.accepted(receipt)
+		if len(selected) > 0 {
+			delivery.Accepted = selected.summary()
+		}
+	}
+	r.OnDelivery(delivery)
 	if r.scheduled && r.conversation != nil {
 		// 服务延续无入站事件，聊天历史只保留已确认的片段，完整回执仍交给工具和订阅者。
 		r.recordRich(parts, receipt)

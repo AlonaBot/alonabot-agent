@@ -86,7 +86,7 @@ type toolMatch struct {
 }
 
 // search 校验模型查询，按精确选择或相关性排序加载当前页的完整定义。
-func (c *Catalog) search(arguments json.RawMessage) (string, error) {
+func (c *Catalog) search(_ Approval, arguments json.RawMessage) (string, error) {
 	var input struct {
 		Query      *string `json:"query"`
 		Cursor     string  `json:"cursor"`

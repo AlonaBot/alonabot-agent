@@ -13,6 +13,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 )
@@ -61,7 +62,8 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 			return compressionFailure(c, err)
 		}
 
-		state, err := agentcompression.NewCompressionContext(a.Compression, c, db, key, settings.ResetGeneration, c.Config(), entries, images)
+		events := records.New(c, "", "", a.Configuration.Sanitize)
+		state, err := agentcompression.NewCompressionContext(a.Compression, events.Context(c), db, key, settings.ResetGeneration, c.Config(), entries, images)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
@@ -72,7 +74,7 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 			}
 			state.Focus = focus
 		}
-		state.Hooks, err = a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: key, Persona: c.Config().String("default_persona")}, nil, true)
+		state.Hooks, err = a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: key, Persona: c.Config().String("default_persona")}, nil, true, events)
 		if err != nil {
 			return compressionFailure(c, err)
 		}
@@ -133,7 +135,9 @@ func (a *Engine) compact(c *sdk.CommandContext, focus string) error {
 		request := provider.Request{MaxTokens: model.MaxOutputTokens, Tools: catalog.Definitions}
 		before := a.Compression.Estimate(model, state.Build(model, prefix, suffix, request, false))
 
+		events.Event("run", "running")
 		prepared, err := state.Prepare(model, prefix, suffix, request, true)
+		events.Finish("", false, err)
 		if err != nil {
 			return compressionFailure(c, err)
 		}

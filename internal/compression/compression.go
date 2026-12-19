@@ -129,14 +129,14 @@ func (a *Coordinator) Estimate(model *agentconfig.Model, request provider.Reques
 
 // Calibrate 将一次实际输入用量并入有界 EMA，后续正常样本可降低异常高估。
 func (a *Coordinator) Calibrate(model *agentconfig.Model, request provider.Request, usage *provider.Usage) {
-	if usage == nil || usage.InputTokens <= 0 {
+	if usage == nil || usage.InputTokens == nil || *usage.InputTokens <= 0 {
 		return
 	}
 	estimate := estimateRequest(request)
 	if estimate == 0 {
 		return
 	}
-	ratio := max(minimumCalibration, min(maximumCalibration, float64(usage.InputTokens)/float64(estimate)))
+	ratio := max(minimumCalibration, min(maximumCalibration, float64(*usage.InputTokens)/float64(estimate)))
 	// CAS 使并发轮次的每个观测都进入移动平均。
 	for {
 		previous, _ := a.tokenEstimates.LoadOrStore(model.Name, float64(1))

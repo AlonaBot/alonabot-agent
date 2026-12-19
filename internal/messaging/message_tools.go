@@ -209,7 +209,7 @@ func MessageJSON(value any) string {
 }
 
 // getMessageFormat 按格式名返回完整声明，或按用途分页发现目标扩展格式。
-func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
+func (r *Round) getMessageFormat(approve agenttools.Approval, arguments json.RawMessage) (string, error) {
 	// 1. 区分按名称查详情与按用途发现扩展，拒绝混用参数和显式 null。
 	var input struct {
 		Type        *string   `json:"type"`
@@ -241,7 +241,7 @@ func (r *Round) getMessageFormat(arguments json.RawMessage) (string, error) {
 	if input.Version != nil && *input.Version == 0 {
 		return "", errcode.InvalidArgument.New("format version must be positive")
 	}
-	if err := toolapi.Authorize(r.context, agenttools.MessageFormatOperation, agenttools.ConfirmSummary(string(arguments)), toolapi.ReadOnly); err != nil {
+	if err := approve(agenttools.ConfirmSummary(string(arguments)), toolapi.ReadOnly, false); err != nil {
 		return "", err
 	}
 	if input.Query != nil {

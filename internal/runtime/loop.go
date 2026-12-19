@@ -117,7 +117,7 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 					return err
 				}
 			}
-			content, record := tool.Invoke(ctx, call.Arguments, outcome)
+			content, record := tool.Invoke(h.Records.Context(ctx), call.Arguments, outcome)
 			*records = append(*records, record)
 			if exists && record.Status == "ok" {
 				catalog.RecordUse(record.OriginalName)
