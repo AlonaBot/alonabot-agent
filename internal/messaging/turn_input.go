@@ -15,16 +15,17 @@ import (
 
 // TurnInput 汇集插件提交的消息链正文与媒体，图片在提交时读取，后台轮次仍可继续使用。
 type TurnInput struct {
-	Text       string           // 按片段顺序展开的正文，含媒体与引用的位置标记。
-	Media      []llm.MediaPart  // 与片段同序的无令牌描述，供钩子与模型媒体使用。
-	Images     []provider.Image // 本次读取成功的图片，按片段顺序保存。
-	ImagePaths []string         // 与 Images 同序的片段路径。
-	text       strings.Builder  // text 累积正文，导出时写入 Text。
+	Attachments map[string]message.MediaSource // 插件授权给本轮的图片来源。
+	Text        string                         // 按片段顺序展开的正文，含媒体与引用的位置标记。
+	Media       []llm.MediaPart                // 与片段同序的无令牌描述，供钩子与模型媒体使用。
+	Images      []provider.Image               // 本次读取成功的图片，按片段顺序保存。
+	ImagePaths  []string                       // 与 Images 同序的片段路径。
+	text        strings.Builder                // text 累积正文，导出时写入 Text。
 }
 
 // ReadTurnChain 展开插件提交的消息链；图片读取失败直接返回带位置的完整原因。
 func ReadTurnChain(ctx context.Context, chain message.Chain) (TurnInput, error) {
-	input := &TurnInput{}
+	input := &TurnInput{Attachments: make(map[string]message.MediaSource)}
 	if err := input.read(ctx, chain, "message"); err != nil {
 		return TurnInput{}, err
 	}
@@ -47,6 +48,7 @@ func (input *TurnInput) read(ctx context.Context, chain message.Chain, path stri
 				return fmt.Errorf("%s: %w", at, err)
 			}
 			input.Media = append(input.Media, llm.MediaPart{MIME: image.MediaType, Size: uint64(len(image.Data))})
+			input.Attachments[at] = value.Source
 			input.Images = append(input.Images, image)
 			input.ImagePaths = append(input.ImagePaths, at)
 			input.text.WriteString(value.Caption)
@@ -113,6 +115,7 @@ func turnImageError(source message.MediaSource, err error) error {
 		detail = strings.ReplaceAll(detail, source.MediaRef, "[REDACTED]")
 	}
 	// 只重建脱敏后的协议错误和标准上下文错误，避免解包时泄露原始令牌。
+	detail = provider.SanitizeErrorSummary(detail)
 	cause := errors.New(detail)
 	if code := errcode.Of(err); code != 0 {
 		cause = code.New(strings.TrimPrefix(detail, code.String()+": "))

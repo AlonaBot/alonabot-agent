@@ -20,13 +20,20 @@ const (
 	formatPNG  = "png"
 )
 
-// resizeImages 只替换本次尝试中的图片，回退模型和消息记录共享原始字节。
-func (m *Model) resizeImages(messages []provider.Message) []provider.Message {
-	if m.imageMaxEdge == 0 {
+// fitImages 在副本上按模型调整图片：无视觉能力时去掉工具查看的图片，否则缩放超限图片；失败时保留原图。
+func (m *Model) fitImages(messages []provider.Message) []provider.Message {
+	if m.imageMaxEdge == 0 && m.AcceptsImages() {
 		return messages
 	}
 	out := slices.Clone(messages)
 	for i, msg := range messages {
+		if len(msg.ToolResults) > 0 && !m.AcceptsImages() {
+			out[i].Images = nil
+			continue
+		}
+		if m.imageMaxEdge == 0 {
+			continue
+		}
 		out[i].Images = slices.Clone(msg.Images)
 		for j, src := range msg.Images {
 			resized, err := m.resizeImage(src)

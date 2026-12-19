@@ -135,7 +135,8 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			results = append(results, provider.ToolResult{ToolCallID: call.ID, Content: content})
 		}
 
-		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, ToolResults: results})
+		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, ToolResults: results, Images: catalog.ResultImages})
+		catalog.ResultImages = nil
 	}
 }
 

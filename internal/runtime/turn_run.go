@@ -202,7 +202,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		break
 	}
 
-	round, err := agentmessaging.NewMessageRound(c, target, c.parent, nil)
+	round, err := agentmessaging.NewMessageRound(c, target, c.parent, execution.turnInput.Attachments)
 	if err != nil {
 		return err
 	}
