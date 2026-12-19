@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
@@ -23,6 +24,9 @@ func (a *Engine) Run(c *sdk.RPCContext, input agent.RunRequest) (agent.RunResult
 // RunStream 按执行顺序发布独立任务的正文和工具事件，不加载或写入对话。
 func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(agent.RunEvent) error) (result agent.RunResult, runError error) {
 	// 1. 复用模型服务准入与默认模型，记录原始用户输入的公开描述。
+	events := records.New(c, "", "", a.Configuration.Sanitize)
+	events.Event("run", "running")
+	defer func() { events.Finish(result.Text, false, runError) }()
 	selected, _, err := a.prepareGenerate(c, input.Input)
 	if err != nil {
 		return result, err
@@ -35,7 +39,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 			inputs = append(inputs, hook.TurnInput{Text: m.Text, Media: hooks.Metadata(m.Media)})
 		}
 	}
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{}, inputs, false)
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{}, inputs, false, events)
 	if h != nil {
 		defer func() { h.AfterRun(c, runError); result = h.Result }()
 	}
@@ -73,7 +77,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 	stream := h.IndependentStream(c, input.Input, fallback, func(model *config.Model, targets []provider.Message) error {
-		return a.attachMedia(c, model, targets, input.Input.Messages)
+		return a.attachMedia(events.Context(c), c, model, targets, input.Input.Messages)
 	})
 	var sequence uint64
 	publish := func(event agent.RunEvent) error {

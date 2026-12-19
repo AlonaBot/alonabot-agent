@@ -16,6 +16,10 @@ import (
 // Agent 自身执行的操作名，上报、策略查询和确认使用同一个值。
 const (
 	shellOperation = "agent/shell"
+	// RenderImageOperation 控制向受限渲染服务提交文档。
+	RenderImageOperation = "agent/render_image"
+	// ViewImageOperation 控制模型主动查看本轮图片。
+	ViewImageOperation = "agent/view_image"
 	// SendMessageOperation 保留富消息发送的 Core 策略键。
 	SendMessageOperation = "agent/send_message"
 	// MessageFormatOperation 保留消息格式查询的 Core 策略键。
@@ -35,6 +39,8 @@ const mcpDiscoverTimeout = 15 * time.Second
 
 // builtinOperations 列出不依赖外部连接的操作。
 var builtinOperations = []toolapi.OperationSpec{
+	{Name: RenderImageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: ViewImageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
 	{Name: shellOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
 	{Name: SendMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
 	{Name: MessageFormatOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},

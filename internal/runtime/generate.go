@@ -13,9 +13,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
-	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
 // allPlugins 表示允许名单配置覆盖所有插件。
@@ -32,13 +32,16 @@ func allowPlugins(caller string, allowed []string, denied string) error {
 // Generate 应用请求级钩子并生成一次文本，失败时保留实际模型和部分正文。
 func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Response, generationError error) {
 	// 1. 校验独立生成的准入、模型与消息。
+	run := records.New(c, "", "", a.Configuration.Sanitize)
+	run.Event("run", "running")
+	defer func() { run.Finish(response.Text, false, generationError) }()
 	selected, request, err := a.prepareGenerate(c, input)
 	if err != nil {
 		return llm.Response{}, err
 	}
 
 	// 2. 请求钩子只应用一次；defer 观察后续生成或用量记录的最终结果。
-	h, selected, request, err := a.Hooks.GenerateHooks(c, selected, request, input.Messages)
+	h, selected, request, err := a.Hooks.GenerateHooks(c, run, selected, request, input.Messages)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -46,13 +49,13 @@ func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Re
 
 	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
 	var text strings.Builder
-	stream := a.generateStream(c, c, selected, input)
+	stream := a.generateStream(run.Context(c), c, selected, input)
 	actual, result, err := stream(request, func(event provider.Event) error {
 		text.WriteString(event.Text)
 		return nil
 	})
 
-	response = agenthooks.ResponseFrom(actual, text.String(), result)
+	response = h.GenerateResponse(actual, text.String(), result.StopReason)
 	if err != nil {
 		return response, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
@@ -114,12 +117,12 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 func (a *Engine) generateStream(ctx context.Context, c *sdk.RPCContext, selected *agentconfig.Model, input llm.Request) agentconfig.ConversationStream {
 	return a.Configuration.RetryStream(ctx, selected, input.Model == "" || input.Fallback, input.Messages, nil, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
 		current.Messages = slices.Clone(current.Messages)
-		return current, a.attachMedia(c, model, current.Messages[1:], input.Messages)
+		return current, a.attachMedia(ctx, c, model, current.Messages[1:], input.Messages)
 	})
 }
 
 // attachMedia 按最终模型与消息角色读取图片或生成转述，目标切片从第一条非系统消息开始。
-func (a *Engine) attachMedia(c *sdk.RPCContext, selected *agentconfig.Model, targets []provider.Message, messages []llm.Message) error {
+func (a *Engine) attachMedia(ctx context.Context, c *sdk.RPCContext, selected *agentconfig.Model, targets []provider.Message, messages []llm.Message) error {
 	for i, m := range messages {
 		var captions strings.Builder
 		for _, part := range m.Media {
@@ -142,7 +145,7 @@ func (a *Engine) attachMedia(c *sdk.RPCContext, selected *agentconfig.Model, tar
 			if err != nil {
 				return err
 			}
-			text, err := a.describeImage(c, db, caption, image)
+			text, err := a.describeImage(ctx, db, caption, image)
 			if err != nil {
 				return err
 			}

@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 	"gorm.io/gorm"
 )
 
@@ -106,7 +107,7 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 		})
 		switch action {
 		case "busy":
-			route.Args("policy").Optional("policy").Handle(a.busy)
+			route.Handle(a.busy)
 		case "stop":
 			route.Handle(func(c *sdk.CommandContext) error {
 				c.StopPropagation()
@@ -129,11 +130,7 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 				}
 			})
 		default:
-			route.Args("content")
-			if action == policyQueue {
-				route.Optional("content")
-			}
-			route.Handle(func(c *sdk.CommandContext, chain message.Chain) error {
+			handle := func(c *sdk.CommandContext, chain message.Chain) error {
 				c.StopPropagation()
 				r, n, ok, err := a.control(c, action)
 				if err != nil {
@@ -146,7 +143,23 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 					return c.Reply(c.T("agent.queue_count", "count", strconv.Itoa(n)))
 				}
 				return c.Continue(func(parent *sdk.ContinuationContext) error { return a.converse(parent, chain, true, action, r) })
-			})
+			}
+			if action == policyQueue {
+				route.Handle(func(c *sdk.CommandContext, args struct {
+					Content *message.Chain `arg:"content"`
+				}) error {
+					if args.Content == nil {
+						return handle(c, nil)
+					}
+					return handle(c, *args.Content)
+				})
+			} else {
+				route.Handle(func(c *sdk.CommandContext, args struct {
+					Content message.Chain `arg:"content"`
+				}) error {
+					return handle(c, args.Content)
+				})
+			}
 		}
 	}
 }
@@ -165,7 +178,8 @@ func (s *TurnService) cancelRun(ctx context.Context, r *turnRun) {
 	}
 	s.mutex.Unlock()
 	if pending {
-		s.finish(ctx, r, turnOutcome{err: context.Canceled})
+		events := records.New(ctx, r.id, r.id, s.Engine.Configuration.Sanitize)
+		s.finish(events.Context(ctx), r, turnOutcome{err: context.Canceled})
 	}
 }
 
@@ -198,7 +212,10 @@ func busyPolicy(c controlActor, db *gorm.DB) (string, error) {
 }
 
 // busy 查询或保存当前用户的会话策略，reset 删除个人覆盖。
-func (a *Engine) busy(c *sdk.CommandContext, value string) error {
+func (a *Engine) busy(c *sdk.CommandContext, args struct {
+	Policy *string `arg:"policy"`
+}) error {
+	value := commandText(args.Policy)
 	c.StopPropagation()
 	r, n, ok, err := a.control(c, "busy")
 	if err != nil {

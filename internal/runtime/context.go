@@ -86,7 +86,7 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 	}
 
 	// 4. 归档按公开前文窗口读取，可用状态告诉调用方本会话是否有长期归档覆盖。
-	records, available, err := agentmessaging.ArchiveWindow(c, session, settings.ArchiveSince, time.Now(), "", entries)
+	records, available, err := agentmessaging.ArchiveWindow(c, session, "", settings.ArchiveSince, time.Now(), "", entries)
 	if err != nil {
 		return agentapi.Context{}, err
 	}

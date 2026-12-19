@@ -23,6 +23,9 @@ const (
 
 // chatParams 为 OpenAI 官方或兼容端点构造消息与工具参数。
 func chatParams(official bool, request provider.Request) openai.ChatCompletionNewParams {
+	if !official {
+		request.Messages = request.JoinUserText()
+	}
 	params := openai.ChatCompletionNewParams{Model: shared.ChatModel(request.Model)}
 	for _, message := range request.Messages {
 		for _, result := range message.ToolResults {

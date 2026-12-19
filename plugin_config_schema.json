@@ -1209,7 +1209,7 @@
   },
   "datetime_prompt": {
     "type": "bool",
-    "description": "Add current date and time to the system prompt",
+    "description": "Include the date and time after the current input",
     "default": true,
     "profile": true
   },

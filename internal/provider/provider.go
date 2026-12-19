@@ -113,13 +113,26 @@ const (
 
 // Usage 保留上游声明的输入和输出 token，零值仍有实际含义。
 type Usage struct {
-	InputTokens  int // 计数沿用协议定义，可能包含缓存 token
-	OutputTokens int
+	InputTokens, OutputTokens                          *int
+	ReasoningTokens, CacheReadTokens, CacheWriteTokens *int
+}
+
+// AppendUsage 在日志中只追加已知计数，保留真实的零值。
+func (u *Usage) AppendUsage(fields []any) []any {
+	if u.InputTokens != nil {
+		fields = append(fields, "input_tokens", *u.InputTokens)
+	}
+	if u.OutputTokens != nil {
+		fields = append(fields, "output_tokens", *u.OutputTokens)
+	}
+	return fields
 }
 
 // Result 汇总请求结束原因及可选用量，失败时可同时携带部分结果。
 type Result struct {
+	Reasoning  string     // 上游公开返回的思考正文。
 	StopReason StopReason // Provider 未给出时为空
+	Total      *Usage     // 同一逻辑请求中所有实际尝试的完整计数。
 	Usage      *Usage     // Provider 未返回用量时为 nil
 }
 

@@ -23,6 +23,7 @@ import (
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
 // TurnService 拥有轮次状态、控制入口与事件订阅，对话执行交给 Engine。
@@ -399,7 +400,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 		s.mutex.Unlock()
 
 		execution := &turnExecution{
-			runID: id, historyKey: target.historyKey, turnInput: input, instruction: instruction, metadata: metadata,
+			historyKey: target.historyKey, turnInput: input, instruction: instruction, metadata: metadata,
 			predecessor: predecessor,
 			call:        turnCall{Context: ctx, parent: parent, target: target, memory: s.Engine.Memory, reentrant: reentrant},
 			publish:     func(event agentapi.TurnEvent) { s.publish(ctx, run, event) },
@@ -417,6 +418,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 	s.runs[id] = run
 	run.expiry = time.AfterFunc(s.Engine.Configuration.TurnResultRetention, func() { s.abandon(run) })
 	s.mutex.Unlock()
+	records.New(c, id, id, s.Engine.Configuration.Sanitize).Event("queue", "queued")
 	return agentapi.TurnReference{RunID: id}, nil
 }
 
@@ -433,6 +435,8 @@ func (s *TurnService) abandon(run *turnRun) {
 
 // execute 在延续期限内等待前驱和会话槽；异常退出也发布部分结果，并向 SDK 返回原始 panic 原因。
 func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure error) {
+	events := records.New(execution.call, run.id, run.id, s.Engine.Configuration.Sanitize)
+	execution.call.Context = events.Context(execution.call.Context)
 	ctx := execution.call.Context
 	var outcome turnOutcome
 	defer func() {
@@ -465,6 +469,7 @@ func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure e
 		return nil
 	}
 
+	events.Event("run", "running")
 	s.start(run)
 	s.Engine.executeTurn(execution, &outcome)
 	return nil
@@ -522,6 +527,14 @@ func (s *TurnService) finish(ctx context.Context, run *turnRun, outcome turnOutc
 	run.ended.Kind, run.ended.RunID, run.ended.Status = agentapi.TurnEnded, run.id, status
 	close(run.done)
 	s.mutex.Unlock()
+	if status == agentapi.TurnCancelled || status == agentapi.TurnInterrupted {
+		outcome.err = context.Canceled
+	} else if status == agentapi.TurnFailed && outcome.err == nil {
+		outcome.err = errcode.Internal.New("turn delivery incomplete")
+	}
+	if events := records.From(ctx); events != nil {
+		events.Finish(result.Run.Text, outcome.skipped, outcome.err)
+	}
 }
 
 // start 取得历史执行槽后开始计算免点名窗口。

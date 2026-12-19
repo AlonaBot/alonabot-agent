@@ -57,7 +57,7 @@ func (c *GeminiProvider) Stream(ctx context.Context, request provider.Request, e
 		}
 		state := geminiStream{emit: transport.CancelableEmit(ctx, emit), connection: c.connection}
 		if err := state.consume(chunk); err != nil {
-			return provider.Result{}, err
+			return state.result, err
 		}
 		return state.finish()
 	}
@@ -95,7 +95,7 @@ func (c *GeminiProvider) geminiURL(model string) *url.URL {
 func (c *GeminiProvider) streamGemini(r io.Reader, emit func(provider.Event) error) (provider.Result, error) {
 	state := geminiStream{emit: emit, connection: c.connection}
 	if err := transport.ReadSSE(r, state.chunk); err != nil {
-		return provider.Result{}, err
+		return state.result, err
 	}
 
 	return state.finish()
@@ -103,6 +103,7 @@ func (c *GeminiProvider) streamGemini(r io.Reader, emit func(provider.Event) err
 
 // geminiStream 保存一次 Gemini 流的累计用量、候选项结束原因和工具状态。
 type geminiStream struct {
+	candidates   *int
 	emit         func(provider.Event) error
 	connection   *transport.Connection
 	result       provider.Result
@@ -126,7 +127,28 @@ func (s *geminiStream) consume(chunk geminiChunk) error {
 		return fmt.Errorf("gemini provider reported an error%s", s.connection.DescribeError(chunk.Error))
 	}
 	if usage := chunk.UsageMetadata; usage != nil {
-		s.result.Usage = &provider.Usage{InputTokens: usage.PromptTokenCount, OutputTokens: usage.CandidatesTokenCount + usage.ThoughtsTokenCount}
+		if s.result.Usage == nil {
+			s.result.Usage = &provider.Usage{}
+		}
+		u := s.result.Usage
+		if usage.PromptTokenCount != nil {
+			u.InputTokens = usage.PromptTokenCount
+		}
+		if usage.CachedContentTokenCount != nil {
+			u.CacheReadTokens = usage.CachedContentTokenCount
+		}
+		if usage.ThoughtsTokenCount != nil {
+			u.ReasoningTokens = usage.ThoughtsTokenCount
+		}
+		if usage.CandidatesTokenCount != nil {
+			s.candidates = usage.CandidatesTokenCount
+		}
+		if s.candidates != nil {
+			u.OutputTokens = new(*s.candidates)
+			if u.ReasoningTokens != nil {
+				*u.OutputTokens += *u.ReasoningTokens
+			}
+		}
 	}
 	if len(chunk.Candidates) == 0 {
 		if reason := chunk.PromptFeedback.BlockReason; reason != "" {
@@ -152,6 +174,7 @@ func (s *geminiStream) consume(chunk geminiChunk) error {
 // part 跳过内部推理内容，再按文本和工具调用的顺序交付片段。
 func (s *geminiStream) part(part geminiPart) error {
 	if part.Thought {
+		s.result.Reasoning += part.Text
 		return nil
 	}
 
@@ -196,7 +219,7 @@ func (s *geminiStream) toolCall(part geminiPart) error {
 // finish 在完整读取 SSE 后映射结束原因，缺少结束原因时报告错误。
 func (s *geminiStream) finish() (provider.Result, error) {
 	if s.finishReason == "" {
-		return provider.Result{}, errors.New("gemini stream ended without finishReason")
+		return s.result, errors.New("gemini stream ended without finishReason")
 	}
 
 	switch s.finishReason {

@@ -17,7 +17,7 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 命令使用 `sdk.CommandContext`，`p.OnMessage()` 的新消息回调使用 `sdk.MessageContext`，调度任务使用 `sdk.TaskContext`，对话使用 `sdk.ContinuationContext`。用 `p.RPC` 或 `p.RPCStream` 登记模型服务，用 `p.AgentHook` 或 `p.AgentObserver` 登记 AI Hook。工具用 `p.Tool(name).Description(description).Handle(handler)` 登记，路由用 `p.HTTP(method, path).Handle(handler)` 登记。记忆工具和私有 RPC 共用可信身份校验与事务处理。gopls 需使用 Go 1.27 或更新版本构建，以识别泛型方法。
 
-集成测试用 `plugintest.New(t).Plugin(p).Config(p, configuration).Start()` 登记插件和配置并启动。登记具名可选参数时，先用 `.Args(...)` 声明参数名，再调用 `.Optional(...)`，让普通 Go 构建也能显示正确的用法。
+集成测试用 `plugintest.New(t).Plugin(p).Config(p, configuration).Start()` 登记插件和配置并启动。命令参数结构体用指针字段声明可选值，用 `arg` 标签指定用法中的参数名。例如，给 `Name *string` 标注 `arg:"name"`。
 
 ## 源码导航
 

@@ -15,7 +15,8 @@ const (
 )
 
 // selectProfile 按名称选择当前会话 Profile，省略名称时显示当前配置。
-func (a *Engine) selectProfile(c *sdk.CommandContext, name string) error {
+func (a *Engine) selectProfile(c *sdk.CommandContext, args selectionArgs) error {
+	name := commandText(args.Name)
 	c.StopPropagation()
 	if name != "" {
 		id := ""

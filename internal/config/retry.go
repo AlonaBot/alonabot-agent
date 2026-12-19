@@ -11,6 +11,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
 const providerRetryInterval = time.Second
@@ -83,13 +84,20 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 			}
 			return lastModel, lastResult, errors.Join(&attemptFailure{attempts: tried, cause: lastError}, err)
 		}
-		var reason string
+		var reason, fallbackReason string
+		var total records.Totals
+		run := records.From(ctx)
+		if run == nil {
+			run = records.New(ctx, "", "", s.Sanitize)
+		}
+
 		for _, model := range models {
 			p := model.Provider
 			if reason != "" {
 				slog.Info("Agent is falling back to another chat model", "provider", p.Name, "model", model.Name, "reason", reason)
 			}
 			if missing := model.missingModality(messages, request.Messages); missing != "" {
+				fallbackReason = "unsupported_modality"
 				reason = fmt.Sprintf("model %s does not support %s input", model.Name, missing)
 				slog.Info("Agent skipped an incompatible chat model", "provider", p.Name, "model", model.Name, "reason", reason)
 				continue
@@ -102,6 +110,9 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 			for attempt := int64(1); attempt <= p.maxAttempts; attempt++ {
 				index := model.availableKey(cursor)
 				if index < 0 {
+					if fallbackReason == "" {
+						fallbackReason = "cooldown"
+					}
 					reason = fmt.Sprintf("all keys for model %s are cooling down", model.Name)
 					break
 				}
@@ -137,7 +148,7 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 					return fail(err)
 				}
 
-				current.Messages = model.resizeImages(current.Messages)
+				current.Messages = model.fitImages(current.Messages)
 				// 插件轮次在请求准备完成后复核代次，覆盖转述、摘要及主模型的重试与回退。
 				if turn, ok := ctx.(interface{ CheckGeneration() error }); ok {
 					if err := turn.CheckGeneration(); err != nil {
@@ -149,13 +160,14 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 				fields := []any{"provider", p.Name, "model", model.Name, "key", fmt.Sprintf("%d/%d", index+1, len(p.keys)), "attempt", attempt}
 				slog.Info("Agent is requesting a chat model", fields...)
 				delivered := false
-				result, err := p.keys[index].strategy.Stream(ctx, current, func(event provider.Event) error {
+
+				result, err := model.streamAttempt(ctx, run, selected, index, fallbackReason, current, func(event provider.Event) error {
 					if err := ctx.Err(); err != nil {
 						return err
 					}
 					delivered = delivered || event.Text != "" || event.ToolCall != nil
 					return emit(event)
-				})
+				}, &total)
 
 				// 3. 保留最终尝试的模型与部分用量，外层观察者只接收这一次结果。失败时，已交付内容或不可重试的错误
 				// 立即返回；否则在达到 maxAttempts 前重试，用尽后换下一个模型。
@@ -163,7 +175,7 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 				fields = append(fields, "duration_ms", time.Since(started).Milliseconds())
 				if err == nil {
 					if result.Usage != nil {
-						fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
+						fields = result.Usage.AppendUsage(fields)
 					}
 					slog.Info(fmt.Sprintf("Agent model %s completed in %s", model.Name, time.Since(started).Round(time.Millisecond)), fields...)
 					return model.Name, result, nil
@@ -186,6 +198,7 @@ func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallba
 				if delivered || ctx.Err() != nil || !provider.Retryable(err) {
 					return model.Name, result, &attemptFailure{attempts: tried, interrupted: delivered, cause: err}
 				}
+				fallbackReason = reasonCode(report)
 				lastError = err
 				reason = fmt.Sprintf("%s exhausted its attempt budget: %s", model.Name, report.Category)
 			}
@@ -220,7 +233,8 @@ func (m *Model) missingModality(messages []llm.Message, prepared []provider.Mess
 		}
 	}
 	for _, message := range prepared {
-		if len(message.Images) > 0 && !m.AcceptsImages() {
+		// 工具查看的图片可以省略，由 fitImages 按模型处理。
+		if len(message.ToolResults) == 0 && len(message.Images) > 0 && !m.AcceptsImages() {
 			return ModalityImage
 		}
 	}

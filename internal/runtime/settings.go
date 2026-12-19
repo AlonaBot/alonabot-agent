@@ -19,6 +19,19 @@ import (
 // thinkingLevelReset 是恢复模型默认思考等级的 /think 参数。
 const thinkingLevelReset = "reset"
 
+// selectionArgs 让选择命令在省略名称时展示可选项或当前配置。
+type selectionArgs struct {
+	Name *string `arg:"name"`
+}
+
+// commandText 将省略的可选参数按命令约定视为空字符串。
+func commandText(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
 // canManageConversation 判断调用者能否重置或手动压缩当前会话，群共享会话仅允许机器人管理员操作。
 func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
 	return managesHistory(c), nil
@@ -27,7 +40,7 @@ func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
 // RegisterCommands 登记压缩、重置与 Profile 命令，并设置相应用户或管理员权限。
 func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	a.registerControls(p)
-	p.Command("compact").Args("focus").Optional("focus").RawTail().Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
+	p.Command("compact").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		return agentpersonas.SetProfile(c, "triggers", []string{"mention", "wake_word", "private"})
@@ -36,10 +49,10 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 		c.StopPropagation()
 		return agentpersonas.SetProfile(c, "triggers", []string{})
 	})
-	p.Command("persona").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
-	p.Command("provider").Args("name").Optional("name").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
-	p.Command("profile").Args("name").Optional("name").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
-	p.Command("think").Args("level").Optional("level").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
+	p.Command("persona").Permission(permissionapi.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
+	p.Command("provider").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
+	p.Command("profile").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
+	p.Command("think").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
 	p.Command("new").Alias("reset").Alias("clear").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		if !managesHistory(c) {
@@ -57,7 +70,10 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 }
 
 // selectThinkingLevel 查看、切换或重置当前对话模型在本会话的思考等级。
-func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, level string) error {
+func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, args struct {
+	Level *string `arg:"level"`
+}) error {
+	level := commandText(args.Level)
 	c.StopPropagation()
 	if !managesHistory(c) {
 		return c.Reply(c.T("agent.missed"))
@@ -127,7 +143,8 @@ func thinkingLevelLabel(c *sdk.CommandContext, level string) string {
 }
 
 // selectPersona 列出可用人格或校验并更新当前 Profile 的人格引用。
-func (a *Engine) selectPersona(c *sdk.CommandContext, name string) error {
+func (a *Engine) selectPersona(c *sdk.CommandContext, args selectionArgs) error {
+	name := commandText(args.Name)
 	c.StopPropagation()
 	db, err := gormdb.Open(c)
 	if err != nil {
@@ -154,7 +171,8 @@ func (a *Engine) selectPersona(c *sdk.CommandContext, name string) error {
 }
 
 // selectModel 列出聊天模型或更新当前 Profile 的有效聊天模型。
-func (a *Engine) selectModel(c *sdk.CommandContext, name string) error {
+func (a *Engine) selectModel(c *sdk.CommandContext, args selectionArgs) error {
+	name := commandText(args.Name)
 	c.StopPropagation()
 	if name == "" {
 		var names []string
