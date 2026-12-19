@@ -10,6 +10,7 @@ import (
 
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
+	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
@@ -82,5 +83,5 @@ func (a *Engine) describeImage(c context.Context, db *gorm.DB, model *agentconfi
 		fields = append(fields, "input_tokens", result.Usage.InputTokens, "output_tokens", result.Usage.OutputTokens)
 	}
 	slog.Info(fmt.Sprintf("Agent image caption model %s completed in %s", model.Name, time.Since(started).Round(time.Millisecond)), fields...)
-	return "[image: " + description.String() + "]\n", nil
+	return "[image: " + agentmessaging.EscapeSelfMarker(description.String()) + "]\n", nil
 }

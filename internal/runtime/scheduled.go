@@ -128,7 +128,11 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	}
 
 	now := time.Now()
-	public, err := agentmessaging.GroupContext(c, task.Target.SID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
+	if err != nil {
+		return err
+	}
+	public, err := agentmessaging.ArchiveContext(c, task.Target.SID, catalog.AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
 	if err != nil {
 		return err
 	}
@@ -138,11 +142,6 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 			suffix[i].Content = public + header + suffix[i].Content
 			break
 		}
-	}
-
-	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
-	if err != nil {
-		return err
 	}
 
 	round, err := agentmessaging.NewMessageRound(c, task.Target, nil, nil)
