@@ -26,6 +26,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
@@ -67,7 +68,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 
 	// 2. 按历史键与插件轮次共用串行队列。
 	events.Event("queue", "queued")
-	release, err := a.sessions.acquire(c, session)
+	release, err := a.sessions.Acquire(c, session)
 	if err != nil {
 		return err
 	}
@@ -233,14 +234,19 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return model, result, err
 	}
 
-	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
+	emitDelta := func(delta agentmessaging.Delta) error {
 		if delta.Flush {
 			return flush()
 		}
 		assistant.WriteString(delta.Text)
 		return nil
-	}, h, &round.ToolCalls, nil, nil)
-	if runError == nil || errors.Is(runError, ErrToolLimit) {
+	}
+	loop := toolloop.Loop{
+		DB: db, Stream: stream, Catalog: &catalog, Hooks: h,
+		Emit: emitDelta, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"),
+	}
+	runError := loop.Run(c, provider.Request{})
+	if runError == nil || errors.Is(runError, toolloop.ErrToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
 

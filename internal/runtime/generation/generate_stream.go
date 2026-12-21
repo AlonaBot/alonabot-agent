@@ -1,4 +1,4 @@
-package runtime
+package generation
 
 import (
 	"context"
@@ -18,12 +18,12 @@ import (
 )
 
 // GenerateStream 应用请求级钩子并交付有序文本增量，发送失败时取消上游并保留部分结果。
-func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(llm.Delta) error) (response llm.Response, generationError error) {
-	// 1. 与 generate 共用 prepareGenerate，完成准入、模型选择和请求组装。
+func (a *Service) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(llm.Delta) error) (response llm.Response, generationError error) {
+	// 1. 与 generate 共用 Prepare，完成准入、模型选择和请求组装。
 	run := records.New(c, "", "", a.Models.Sanitize)
 	run.Event("run", "running")
 	defer func() { run.Finish(response.Text, false, generationError) }()
-	selected, request, err := a.prepareGenerate(c, input)
+	selected, request, err := a.Prepare(c, input)
 	if err != nil {
 		return llm.Response{}, err
 	}

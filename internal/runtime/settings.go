@@ -13,6 +13,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentpersonas "github.com/AlonaBot/alonabot-agent/internal/personas"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	"gorm.io/gorm"
 )
 
@@ -34,12 +35,12 @@ func commandText(value *string) string {
 
 // canManageConversation 判断调用者能否重置或手动压缩当前会话，群共享会话仅允许机器人管理员操作。
 func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
-	return managesHistory(c), nil
+	return turn.ManagesHistory(c), nil
 }
 
 // RegisterCommands 登记压缩、重置与 Profile 命令，并设置相应用户或管理员权限。
 func (a *Engine) RegisterCommands(p *sdk.Plugin) {
-	a.registerControls(p)
+	a.Turns.RegisterControls(p, a.converse)
 	p.Command("compact").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	a.registerQueries(p)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
@@ -56,14 +57,14 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	p.Command("think").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
 	p.Command("new").Alias("reset").Alias("clear").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
-		if !managesHistory(c) {
+		if !turn.ManagesHistory(c) {
 			return c.Reply(c.T("agent.missed"))
 		}
 		key, err := agentmemory.ConversationKey(c)
 		if err != nil {
 			return err
 		}
-		if err := a.Memory.ResetConversation(c, key, a.Turns.resetRuns); err != nil {
+		if err := a.Memory.ResetConversation(c, key, a.Turns.ResetRuns); err != nil {
 			return err
 		}
 		return c.Reply(c.T("agent.reset"))
@@ -76,7 +77,7 @@ func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, args struct {
 }) error {
 	level := commandText(args.Level)
 	c.StopPropagation()
-	if !managesHistory(c) {
+	if !turn.ManagesHistory(c) {
 		return c.Reply(c.T("agent.missed"))
 	}
 

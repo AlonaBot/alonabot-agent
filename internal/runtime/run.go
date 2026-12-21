@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
@@ -27,7 +28,8 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	events := records.New(c, "", "", a.Models.Sanitize)
 	events.Event("run", "running")
 	defer func() { events.Finish(result.Text, false, runError) }()
-	selected, _, err := a.prepareGenerate(c, input.Input)
+	generator := a.generation()
+	selected, _, err := generator.Prepare(c, input.Input)
 	if err != nil {
 		return result, err
 	}
@@ -77,7 +79,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 	stream := h.IndependentStream(c, input.Input, fallback, func(model *models.Model, targets []provider.Message) error {
-		return a.attachMedia(events.Context(c), c, model, targets, input.Input.Messages)
+		return generator.AttachMedia(events.Context(c), c, model, targets, input.Input.Messages)
 	})
 	var sequence uint64
 	publish := func(event agent.RunEvent) error {
@@ -86,12 +88,17 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		return emit(event)
 	}
 	var records []memory.ToolCallRecord
-	err = runToolLoop(c, db, request, &catalog, false, stream, func(delta messaging.Delta) error {
+	emitDelta := func(delta messaging.Delta) error {
 		if delta.Flush {
 			return nil
 		}
 		return publish(agent.RunEvent{Kind: agent.TextDelta, Text: delta.Text})
-	}, h, &records, publish, nil)
+	}
+	loop := toolloop.Loop{
+		DB: db, Stream: stream, Catalog: &catalog, Hooks: h,
+		Emit: emitDelta, Records: &records, Publish: publish,
+	}
+	err = loop.Run(c, request)
 	return result, err
 }
 

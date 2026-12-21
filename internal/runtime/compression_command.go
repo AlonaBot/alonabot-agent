@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
@@ -32,7 +33,7 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 }) error {
 	focus := commandText(args.Focus)
 	c.StopPropagation()
-	if !managesHistory(c) {
+	if !turn.ManagesHistory(c) {
 		return c.Reply(c.T("agent.missed"))
 	}
 

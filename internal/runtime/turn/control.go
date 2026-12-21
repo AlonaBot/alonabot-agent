@@ -1,4 +1,4 @@
-package runtime
+package turn
 
 import (
 	"context"
@@ -15,6 +15,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// StatusCommand 选择本人任务并显示上下文用量。
+const StatusCommand = "status"
+
 // controlActor 仅读取 Core 提供的会话与身份，引用内容不参与鉴权。
 type controlActor interface {
 	Config() config.Config
@@ -26,17 +29,17 @@ type controlActor interface {
 	Has(permission.Permission) bool
 }
 
-// managesHistory 统一核对菜单查询和命令执行权限。
-func managesHistory(c controlActor) bool {
+// ManagesHistory 统一核对菜单查询和命令执行权限。
+func ManagesHistory(c controlActor) bool {
 	return !memory.SharedGroupConversation(c) || c.Has(permission.Admin)
 }
 
 // current 在登记锁内选择本人任务，只有共享群管理员停止任务时可跨发起人。
-func (s *TurnService) current(c controlActor, key, action string) (*turnRun, int) {
-	var selected *turnRun
+func (s *Service) current(c controlActor, key, action string) (*Run, int) {
+	var selected *Run
 	count := 0
 	for _, r := range s.runs {
-		if !r.live() || r.closing && action != statusCommand || r.target.historyKey != key || r.target.instance != c.Instance() || r.target.sid != c.Session() {
+		if !r.live() || r.closing && action != StatusCommand || r.target.historyKey != key || r.target.instance != c.Instance() || r.target.sid != c.Session() {
 			continue
 		}
 		own := r.owner == c.User() && c.User() != ""
@@ -53,7 +56,7 @@ func (s *TurnService) current(c controlActor, key, action string) (*turnRun, int
 			}
 			continue
 		}
-		if r.phase == queued && action != "stop" && action != statusCommand {
+		if r.phase == queued && action != "stop" && action != StatusCommand {
 			continue
 		}
 		if action == "" && r.phase == collecting {
@@ -72,12 +75,11 @@ func (s *TurnService) current(c controlActor, key, action string) (*turnRun, int
 }
 
 // control 同时为菜单和执行入口确定可用性及控制目标。
-func (a *Engine) control(c controlActor, action string) (*turnRun, int, bool, error) {
+func (s *Service) control(c controlActor, action string) (*Run, int, bool, error) {
 	key, err := memory.ConversationKey(c)
 	if err != nil {
 		return nil, 0, false, err
 	}
-	s := a.Turns
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	r, n := s.current(c, key, action)
@@ -91,8 +93,8 @@ func (a *Engine) control(c controlActor, action string) (*turnRun, int, bool, er
 	}
 }
 
-// registerControls 用同一条权限路径处理菜单、直接命令及执行前复核。
-func (a *Engine) registerControls(p *sdk.Plugin) {
+// RegisterControls 用同一条权限路径处理菜单、直接命令及执行前复核。
+func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.ContinuationContext, message.Chain, bool, string, *Run) error) {
 	for _, spec := range []struct{ name, description string }{
 		{"busy", "Show or set your busy policy"},
 		{policyQueue, "List your queue or add a follow-up"},
@@ -102,23 +104,23 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 	} {
 		action := spec.name
 		route := p.Command(action).Permission(permission.User).Description(spec.description).Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
-			_, _, ok, err := a.control(c, action)
+			_, _, ok, err := s.control(c, action)
 			return ok, err
 		})
 		switch action {
 		case "busy":
-			route.Handle(a.busy)
+			route.Handle(s.busy)
 		case "stop":
 			route.Handle(func(c *sdk.CommandContext) error {
 				c.StopPropagation()
-				r, _, ok, err := a.control(c, action)
+				r, _, ok, err := s.control(c, action)
 				if err != nil {
 					return err
 				}
 				if !ok {
 					return c.Reply(c.T("agent.missed"))
 				}
-				a.Turns.cancelRun(c, r)
+				s.cancelRun(c, r)
 				select {
 				case <-c.Done():
 					return c.Err()
@@ -132,7 +134,7 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 		default:
 			handle := func(c *sdk.CommandContext, chain message.Chain) error {
 				c.StopPropagation()
-				r, n, ok, err := a.control(c, action)
+				r, n, ok, err := s.control(c, action)
 				if err != nil {
 					return err
 				}
@@ -142,7 +144,7 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 				if action == policyQueue && len(chain) == 0 {
 					return c.Reply(c.T("agent.queue_count", "count", strconv.Itoa(n)))
 				}
-				return c.Continue(func(parent *sdk.ContinuationContext) error { return a.converse(parent, chain, true, action, r) })
+				return c.Continue(func(parent *sdk.ContinuationContext) error { return converse(parent, chain, true, action, r) })
 			}
 			if action == policyQueue {
 				route.Handle(func(c *sdk.CommandContext, args struct {
@@ -165,7 +167,7 @@ func (a *Engine) registerControls(p *sdk.Plugin) {
 }
 
 // cancelRun 标记取消并唤醒模型或工具；尚未收到延续的插件轮次直接结束。
-func (s *TurnService) cancelRun(ctx context.Context, r *turnRun) bool {
+func (s *Service) cancelRun(ctx context.Context, r *Run) bool {
 	s.mutex.Lock()
 	if !r.live() {
 		s.mutex.Unlock()
@@ -178,18 +180,18 @@ func (s *TurnService) cancelRun(ctx context.Context, r *turnRun) bool {
 	}
 	s.mutex.Unlock()
 	if pending {
-		events := records.New(ctx, r.id, r.id, s.Engine.Models.Sanitize)
-		s.finish(events.Context(ctx), r, turnOutcome{err: context.Canceled})
+		events := records.New(ctx, r.id, r.id, s.models.Sanitize)
+		s.finish(events.Context(ctx), r, Outcome{Err: context.Canceled})
 	}
 	return true
 }
 
-// resetRuns 取消同一历史的执行者和排队者，保留重置后提交的轮次。
-func (s *TurnService) resetRuns(ctx context.Context, key string, generation uint64) {
+// ResetRuns 取消同一历史的执行者和排队者，保留重置后提交的轮次。
+func (s *Service) ResetRuns(ctx context.Context, key string, generation uint64) {
 	s.mutex.Lock()
-	var runs []*turnRun
+	var runs []*Run
 	for _, r := range s.runs {
-		if r.target.historyKey == key && r.target.generation < generation && !r.finished {
+		if r.target.historyKey == key && r.target.Generation < generation && !r.finished {
 			runs = append(runs, r)
 		}
 	}
@@ -213,12 +215,15 @@ func busyPolicy(c controlActor, db *gorm.DB) (string, error) {
 }
 
 // busy 查询或保存当前用户的会话策略，reset 删除个人覆盖。
-func (a *Engine) busy(c *sdk.CommandContext, args struct {
+func (s *Service) busy(c *sdk.CommandContext, args struct {
 	Policy *string `arg:"policy"`
 }) error {
-	value := commandText(args.Policy)
+	var value string
+	if args.Policy != nil {
+		value = *args.Policy
+	}
 	c.StopPropagation()
-	r, n, ok, err := a.control(c, "busy")
+	r, n, ok, err := s.control(c, "busy")
 	if err != nil {
 		return err
 	}
@@ -251,15 +256,15 @@ func (a *Engine) busy(c *sdk.CommandContext, args struct {
 		phase = queued
 	}
 	if r != nil {
-		a.Turns.mutex.Lock()
+		s.mutex.Lock()
 		phase = r.phase
-		a.Turns.mutex.Unlock()
+		s.mutex.Unlock()
 	}
 	return c.Reply(c.T("agent.busy_state", "policy", value, "phase", c.T("agent.phase."+phase), "count", strconv.Itoa(n)))
 }
 
-// inWindow 仅为发起人的收集期或执行期开放免点名入口。
-func (a *Engine) inWindow(c *sdk.MessageContext) (*turnRun, error) {
+// InWindow 仅为发起人的收集期或执行期开放免点名入口。
+func (s *Service) InWindow(c *sdk.MessageContext) (*Run, error) {
 	if len(c.Config().Strings("triggers")) == 0 {
 		return nil, nil
 	}
@@ -267,12 +272,11 @@ func (a *Engine) inWindow(c *sdk.MessageContext) (*turnRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	release, err := a.sessions.acquireInput(c, c.Session(), c.User())
+	release, err := s.sessions.AcquireInput(c, c.Session(), c.User())
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	s := a.Turns
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	r, _ := s.current(c, key, "")
