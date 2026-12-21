@@ -168,7 +168,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	if err != nil {
 		return err
 	}
-	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config(), settings.ArchiveSince, now, "", history)
 	if err != nil {
 		return err
 	}

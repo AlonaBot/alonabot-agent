@@ -16,7 +16,7 @@ The Agent responds to a bare group mention by default. Set `respond_to_bare_ment
 
 In a quote or forward header or an archive row, `self=true` means this bot account sent the message. Other plugins can send messages from the same account, so the marker alone does not establish whether the Agent generated the content.
 
-With Core message archiving enabled, each turn selects the newest complete records from the same session over the last 10 minutes, up to 10 messages and 2,048 characters in total. Private chats and group chats by default include only outgoing messages from this bot account. Enable `group_context` in a Profile to include other members’ messages in groups as well. Scheduled tasks and plugin turns follow the same rules.
+With Core message archiving enabled, each turn selects the newest complete records from the same session over the last 10 minutes, up to 10 messages and 2,048 characters in total. Private chats and group chats by default include only outgoing messages from this bot account. With `member_sessions` enabled, group archive context excludes all outgoing messages from this account, including those sent by plugins and scheduled tasks. Replies to you remain in your own conversation history. Enabling `group_context` includes other members’ messages in either mode. Scheduled tasks and plugin turns follow the same rules.
 
 The Agent uses saved message references to exclude replies it already delivered. Archived media appear as placeholders; directly quoted images still follow the usual image-reading flow. Archive context lasts for one request. The Agent saves neither the context nor a cursor. `/new` resets the starting point. Disabling Core archiving skips this context.
 

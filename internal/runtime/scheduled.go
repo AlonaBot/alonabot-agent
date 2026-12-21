@@ -140,7 +140,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	if err != nil {
 		return err
 	}
-	public, err := agentmessaging.ArchiveContext(c, task.Target.SID, catalog.AccountID, c.Config().Bool("group_context"), settings.ArchiveSince, now, "", history)
+	public, err := agentmessaging.ArchiveContext(c, task.Target.SID, catalog.AccountID, c.Config(), settings.ArchiveSince, now, "", history)
 	if err != nil {
 		return err
 	}
