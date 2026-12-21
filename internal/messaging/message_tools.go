@@ -32,6 +32,7 @@ type BackgroundCall interface {
 
 // Round 固定目标格式与本轮附件，按投递顺序保存正文、富消息及工具活动记录。
 type Round struct {
+	SendError      error      // 富消息工具向模型返回结构化回执，轮次另保留原始投递错误。
 	OnConfirmation func(bool) // 本地路径强制确认的开始与结束。
 	ToolCalls      []agentmemory.ToolCallRecord
 	OnDelivery     func(agentapi.TurnDelivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。

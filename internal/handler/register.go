@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/pages"
 	"github.com/AlonaBot/alonabot-agent/internal/personas"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
@@ -49,7 +50,7 @@ func Register(p *sdk.Plugin) {
 	coordinator := &compression.Coordinator{Configuration: configuration, Models: registry, Memory: store}
 	dispatcher := &hooks.Dispatcher{Configuration: configuration, Models: registry}
 	engine := &runtime.Engine{Configuration: configuration, Models: registry, Memory: store, Skills: directory, Personas: personaStore, Hooks: dispatcher, Compression: coordinator, Operations: operations}
-	router := &pages.Router{Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
+	router := &pages.Router{TaskRuns: &engine.TaskRuns, Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
 
 	// 2. 保留已发布迁移编号与数据库表名。
 	gormdb.Migrations(p, []gormdb.Migration{
@@ -77,7 +78,7 @@ func Register(p *sdk.Plugin) {
 			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
 		}},
 		{ID: 8, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{}, &memory.MemoryRecord{})
+			return tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{}, &memory.MemoryRecord{}, &turn.Interruption{})
 		}},
 	})
 	p.OnStart(func(ctx context.Context) error {
@@ -102,7 +103,10 @@ func Register(p *sdk.Plugin) {
 		operations.Reset()
 		return nil
 	})
-	p.OnActivated(operations.PublishOperations)
+	p.OnActivated(func(ctx context.Context) {
+		engine.Turns.Recover(ctx)
+		operations.PublishOperations(ctx)
+	})
 	p.OnStop(func(ctx context.Context) error {
 		return errors.Join(engine.Turns.Stop(ctx), connections.CloseMCP(ctx))
 	})

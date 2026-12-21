@@ -20,8 +20,6 @@ import (
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
-	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
-	agentprovider "github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
@@ -157,6 +155,7 @@ func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMess
 	} else {
 		result, err = r.conversation.Send(chain, sendapi.Options{KeepSegmentIndexes: true, ReplyConfig: true})
 	}
+	r.SendError = errors.Join(r.SendError, err)
 	receipt := SendReceipt(result, err)
 	summary := parts.summary()
 	delivery := SentDelivery(summary, result, err)
@@ -167,16 +166,7 @@ func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMess
 		}
 	}
 	r.OnDelivery(delivery)
-	if r.scheduled && r.conversation != nil {
-		// 服务延续无入站事件，聊天历史只保留已确认的片段，完整回执仍交给工具和订阅者。
-		r.recordRich(parts, receipt)
-	} else {
-		var refs []string
-		if result != nil {
-			refs = result.Refs()
-		}
-		r.History = append(r.History, agentmemory.Entry{Role: agentprovider.RoleAssistant, Category: agentmemory.RichCategory, References: refs, Content: summary + "\n" + MessageJSON(receipt)})
-	}
+	r.recordRich(parts, receipt)
 	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
 	return MessageJSON(receipt), nil
 }

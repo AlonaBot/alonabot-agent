@@ -93,9 +93,30 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	// 2. 按发起人顺序接纳输入，释放输入槽后再收集追补、等待历史执行槽。
+	var replied, cancelled bool
+	round := &agentmessaging.Round{}
+	reply := func(text string) error {
+		replied = true
+		return c.Reply(agentmessaging.FailureNotice(c, text, round.RanTools()))
+	}
+	defer func() {
+		if turnError == nil || cancelled || c.Err() != nil || errors.Is(turnError, agentmemory.ErrConversationReset) {
+			return
+		}
+		slog.Error("Agent conversation failed", "error", turnError)
+		if replied {
+			return
+		}
+		text := c.T("agent.internal_error")
+		var hookFailure *agenthooks.Failure
+		if errors.As(turnError, &hookFailure) {
+			text = models.FormatServiceError(c, "agent.hook_error", turnError)
+		}
+		turnError = errors.Join(turnError, reply(text))
+	}()
 	session, err := agentmemory.ConversationKey(c)
 	if err != nil {
-		return agentmemory.MemoryError(c, err)
+		return err
 	}
 	admit, err := a.sessions.AcquireInput(c, c.Session(), c.User())
 	if err != nil {
@@ -108,7 +129,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}()
 	db, err := gormdb.Open(c)
 	if err != nil {
-		return agentmemory.MemoryError(c, err)
+		return err
 	}
 	lock := a.Memory.SessionLock(session)
 	lock.Lock()
@@ -129,7 +150,21 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 	admit()
 	admit = nil
+	run, input := admission.Run, admission.Input
+	header := agentmessaging.EventHeader(c.Event(), c.Config().Bool("show_group_name"))
+	saved := turn.History{Input: input, Header: header, Round: round}
+	if c.ChatType() == message.ChatGroup && c.Event().Actor != nil {
+		saved.Speaker = c.Event().Actor.ExternalUserID
+	}
+	started := false
 	defer func() {
+		cancelled = ctx.Err() != nil
+		if !started && cancelled {
+			_, saveErr := run.Save(c, saved)
+			if saveErr != nil {
+				turnError = errors.Join(turnError, saveErr)
+			}
+		}
 		admission.Close()
 		if ctx.Err() != nil && c.Err() == nil && turnError == context.Canceled {
 			turnError = nil
@@ -139,7 +174,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	if err != nil || !ready {
 		return err
 	}
-	run, input := admission.Run, admission.Input
 	id := run.ID()
 	events := records.New(c, id, id, a.Models.Sanitize)
 	events.Event("queue", "queued")
@@ -171,18 +205,40 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	events.Event("run", "running")
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false, events)
-	if h != nil {
-		h.Meta.RunID, h.Result.RunID = id, id
-		h.SkipSupported = true
-		defer func() { h.AfterRun(c, errors.Join(reported, turnError)); candidate, silent = h.Result.Text, h.Skip }()
-	}
+	h.SkipSupported = true
+	defer func() { h.AfterRun(c, errors.Join(reported, turnError)); candidate, silent = h.Result.Text, h.Skip }()
+	started = true
+	var usedModel string
+	defer func() {
+		if h.Skip {
+			replied = true
+			return
+		}
+		saved.Round = round
+		if saved.Note == "" && (turnError != nil || reported != nil) {
+			saved.Note = failedTurnNote
+		}
+		var saveErr error
+		h.HistoryWritten, saveErr = run.Save(c, saved)
+		if usedModel != "" && ctx.Err() == nil && !errors.Is(saveErr, agentmemory.ErrConversationReset) {
+			lock.Lock()
+			modelErr := call.CheckGeneration()
+			if modelErr == nil {
+				modelErr = a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel)
+			}
+			lock.Unlock()
+			saveErr = errors.Join(saveErr, modelErr)
+		}
+		if saveErr != nil {
+			turnError = errors.Join(turnError, saveErr)
+		}
+	}()
 	if err != nil {
-		return errors.Join(err, c.Reply(models.FormatServiceError(c, "agent.hook_error", err)))
+		return err
 	}
 
 	// 3. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再读取记忆。
 	incoming := input.Images
-	imagesToSave := incoming
 	plainText := input.Text
 	attached := make([]bool, len(incoming))
 	for index := range attached {
@@ -209,26 +265,13 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
 	h.Inputs = []hook.TurnInput{{Media: agenthooks.Metadata(input.Media), Text: plainText, Speaker: speaker, Message: agenthooks.TriggerMessage(c.Event())}}
 
-	// 后登记的 defer 先核对代次，再让外层 AfterRun 读取最终取消与写入结果。
-	defer func() {
-		lock.Lock()
-		current, readError := a.Memory.Settings(context.WithoutCancel(c), session, db)
-		lock.Unlock()
-		if readError != nil {
-			turnError = errors.Join(turnError, readError)
-		} else if current.ResetGeneration != settings.ResetGeneration {
-			h.HistoryWritten = false
-			turnError = errors.Join(agentmemory.ErrConversationReset, turnError)
-		}
-	}()
-
 	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	runRequest.Input.Messages[0].Media = input.Media
 	if err := h.BeforeRun(call, &runRequest); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.Join(err, c.Reply(models.FormatServiceError(c, "agent.hook_error", err)))
+		return err
 	}
 
 	// BeforeRun 要求静默结束时本轮不调用模型、不写历史，也不再投递任何正文。
@@ -241,13 +284,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	current, err := a.Memory.Settings(c, session, db)
 	if err != nil || current.ResetGeneration != settings.ResetGeneration {
 		lock.Unlock()
+		if err == nil {
+			return agentmemory.ErrConversationReset
+		}
 		return err
 	}
 	settings = current
 	history, memory, profile, err := a.Memory.ConversationMemory(c, db, session, true)
 	if err != nil {
 		lock.Unlock()
-		reported = err
+		reported, replied = err, true
 		return agentmemory.MemoryError(c, err)
 	}
 
@@ -259,7 +305,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	compression, err := agentcompression.NewCompressionContext(a.Compression, events.Context(ctx), db, session, settings.ResetGeneration, c.Config(), history, images)
 	if err != nil {
-		reported = err
+		reported, replied = err, true
 		return compressionFailure(c, err)
 	}
 
@@ -270,8 +316,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 
-	originalText := plainText
-	header := agentmessaging.EventHeader(c.Event(), c.Config().Bool("show_group_name"))
 	public, err := agentmessaging.ArchiveContext(c, c.Session(), c.Event().AccountID, c.Config(), settings.ArchiveSince, c.Event().OccurredAt, c.Event().Ref(), history)
 	if err != nil {
 		return err
@@ -308,7 +352,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		if model.AcceptsImages() {
 			current.Content = agentmemory.ImageLegend(plainText, input.ImagePaths, attached)
 		} else if attemptCaption == nil {
-			current.Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(imagesToSave)), input.ImagePaths, make([]bool, len(incoming)))
+			current.Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), input.ImagePaths, make([]bool, len(incoming)))
 		}
 		suffix = append(suffix, turnMessages...)
 		if userIndex >= 0 && (!h.RunRequestPatched || len(incoming) > 0) {
@@ -326,10 +370,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		slog.Error("tool directory failed", "error", err)
 		reported = err
-		return c.Reply(models.FormatServiceError(c, "agent.tools_error", err))
+		return reply(models.FormatServiceError(c, "agent.tools_error", err))
 	}
 
-	round, err := agentmessaging.NewMessageRound(call, agentmessaging.Target{SID: c.Session()}, c, input.Attachments)
+	round, err = agentmessaging.NewMessageRound(call, agentmessaging.Target{SID: c.Session()}, c, input.Attachments)
 	if err != nil {
 		return err
 	}
@@ -349,7 +393,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	if runRequest.Tools != nil {
 		if err := agenthooks.FilterRunTools(&catalog, runRequest.Tools.Names); err != nil {
-			return errors.Join(err, c.Reply(models.FormatServiceError(c, "agent.hook_error", err)))
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errors.Join(err, reply(models.FormatServiceError(c, "agent.hook_error", err)))
 		}
 	}
 
@@ -363,7 +410,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 
 	// 6. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
-	var usedCaption *string
 	run.BindRound(round)
 	currentMessages := func(request provider.Request) []provider.Message {
 		// 钩子看到的是图片占位文本；消息未被钩子替换时，各模型尝试再经 prepare 附原图或转述。
@@ -374,7 +420,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return append(viewTurn, request.Messages...)
 	}
 
-	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		if err := call.CheckGeneration(); err != nil {
 			return "", provider.Result{}, err
@@ -387,7 +432,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 			usedModel = model
 		}
 		if err == nil && attemptCaption != nil {
-			usedCaption = attemptCaption
+			saved.Caption = attemptCaption
 		}
 		return model, result, err
 	}
@@ -399,69 +444,37 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		return loop.Run(call, provider.Request{})
 	}, h.Delivery)
-	round.RecordTools()
+
+	// 7. 在写历史和模型记录之前发出具体提示，收尾失败仍由调用方记录。
+	if ctx.Err() != nil && providerError == nil {
+		providerError = ctx.Err()
+	}
+	saved.Delivered, saved.Note, providerError = finishRound(h, round, providerError)
+	replied = saved.Delivered
 	round.RecordCapabilities(scope, catalog.RequestedTools())
-	toolLimitReached := errors.Is(providerError, toolloop.ErrToolLimit)
-
-	// 7. 已投递条目按原序追加；reset 代次保护旧轮次，后续错误也保留发送事实。
-	user := agentmemory.Entry{Role: provider.RoleUser, Content: originalText, ImagePaths: input.ImagePaths}
-	user.EventHeader = header
-	user.References = input.References
-	if usedCaption != nil {
-		user.Content = *usedCaption + originalText
-		imagesToSave = nil
-		user.ImagePaths = nil
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	if c.ChatType() == message.ChatGroup && c.Event().Actor != nil {
-		user.Speaker = c.Event().Actor.ExternalUserID
+	if providerError == nil {
+		return nil
 	}
 
-	run.RetainInputs(&user, &imagesToSave)
-	if len(round.History) > 0 {
-		lock.Lock()
-		h.HistoryWritten, err = a.Memory.AppendImages(c, db, session, settings.ResetGeneration, user, round.History, imagesToSave)
-		lock.Unlock()
-		if err != nil {
-			return errors.Join(providerError, err)
-		}
-	}
-
-	// 模型记录与是否写历史无关：只调用工具或没有正文的轮次同样更新最近使用的模型。
-	if usedModel != "" && ctx.Err() == nil {
-		lock.Lock()
-		if err = call.CheckGeneration(); err == nil {
-			err = a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel)
-		}
-		lock.Unlock()
-		if err != nil {
-			return errors.Join(providerError, err)
-		}
-	}
-
-	// 8. 按失败类型回复用户：工具上限、钩子失败、压缩失败和用量记录失败各自处理，其余记录日志并回复 Provider 错误。
-	if toolLimitReached {
+	switch {
+	case errors.Is(providerError, errEmptyReply):
 		reported = providerError
-		return c.Reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolloop.StepLimit)))
-	}
-	if providerError != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		var hookFailure *agenthooks.Failure
-		if errors.As(providerError, &hookFailure) {
-			return errors.Join(providerError, c.Reply(models.FormatServiceError(c, "agent.hook_error", providerError)))
-		}
-		if errors.Is(providerError, agentcompression.ErrCompression) {
-			reported = providerError
-			return compressionFailure(c, providerError)
-		}
-		if errors.Is(providerError, models.ErrModelUsage) {
-			return providerError
-		}
-
-		slog.Error("provider conversation failed", "error", providerError)
+		return reply(c.T("agent.empty_reply"))
+	case errors.Is(providerError, toolloop.ErrToolLimit):
 		reported = providerError
-		return c.Reply(models.FormatProviderError(c, providerError))
+		return reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolloop.StepLimit)))
+	case errors.Is(providerError, agentcompression.ErrCompression):
+		reported = providerError
+		slog.Error("Agent could not process conversation context", "error", providerError)
+		return reply(models.FormatErrorSummary(c, "agent.compression_error", providerError))
+	case models.AttemptedModel(providerError) && !errors.Is(providerError, models.ErrModelUsage):
+		reported = providerError
+		slog.Error("Agent model request failed", "error", providerError)
+		return reply(models.FormatProviderError(c, providerError))
+	default:
+		return providerError
 	}
-	return nil
 }

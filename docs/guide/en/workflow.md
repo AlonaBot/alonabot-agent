@@ -22,6 +22,16 @@ The Agent uses saved message references to exclude replies it already delivered.
 
 With `member_sessions` enabled, each member has separate history (including summaries) and a user profile. **Session notes remain shared across the group.**
 
+## When a task stops or returns no reply
+
+If the model returns an empty response and nothing was delivered during the turn, the Agent sends a notice. You won’t get this notice after a progress update or a `SendMessage` delivery, or when a plugin requests silence. An internal error before the first reply triggers a short failure message. If it says some actions may already have been performed, check the results before starting the task again.
+
+After `/stop`, you can still refer to your request in a follow-up. History distinguishes a user stop, a plugin cancellation, a failed model request and an empty response. It includes only confirmed output. `/new` clears the conversation and discards any later results from older turns.
+
+If a reload interrupts a task, the Agent temporarily stores your input and confirmed delivery records locally, excluding unsent drafts. At startup, the new instance adds your input, confirmed output and the reason for the interruption to history. It sends a notice only if you received no messages during the turn. It deletes the local record on success and retries unfinished cleanup at the next startup. It won’t rerun the task.
+
+If you cancel a running scheduled task, its history records the request, any delivered messages and your cancellation. You won’t receive a failure or reload notice. When a scheduled task fails, its target chat receives a notice with the task ID. If permission is denied, the chat is missing or the notice fails to send, administrators can check the logs for that ID.
+
 ## Upgrade note: 15 seconds for group follow-ups by default
 
 For 15 seconds from execution start, the initiator can add “Send it to Lee instead” without another mention. Set `follow_up_seconds` to `0` to disable this. Platforms that only deliver mentions still require one. Normal triggers apply outside the window, to other members and in private chats. Shared histories run serially; `member_sessions` lets different members run in parallel.

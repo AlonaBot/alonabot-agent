@@ -1,7 +1,10 @@
 package messaging
 
 import (
+	"context"
+
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	"github.com/AlonaBot/AlonaBot/sdk/i18n"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -91,4 +94,30 @@ func (parts deliveryParts) accepted(receipt Receipt) (deliveryParts, Receipt) {
 	}
 	accepted.Confirmed = refs
 	return selected, accepted
+}
+
+// RecordOutcome 将结束原因作为独立的历史标记，避免泄露服务错误或未投递的正文。
+func (r *Round) RecordOutcome(reason string, delivered bool) {
+	if !delivered {
+		reason += ". No output was confirmed delivered"
+	}
+	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Content: "[" + reason + ".]"})
+}
+
+// RanTools 排除授权拒绝和追补跳过的操作，结果未知时仍提醒用户核对。
+func (r *Round) RanTools() bool {
+	for _, call := range r.ToolCalls {
+		if call.Status != "denied" && call.Status != "skipped" {
+			return true
+		}
+	}
+	return false
+}
+
+// FailureNotice 提醒用户在重新发起任务前检查已有操作。
+func FailureNotice(ctx context.Context, text string, ranTools bool) string {
+	if ranTools {
+		text += "\n" + i18n.T(ctx, "agent.partial_actions")
+	}
+	return text
 }

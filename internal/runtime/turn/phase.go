@@ -258,8 +258,8 @@ func (r *Run) EndTool() (bool, error) {
 	return true, nil
 }
 
-// RetainInputs 把实际消费的补充要求及图片随本轮原始输入保存。
-func (r *Run) RetainInputs(user *memory.Entry, images *[]provider.Image) {
+// retainInputs 把收尾时保留的补充要求及图片随本轮原始输入保存。
+func (r *Run) retainInputs(user *memory.Entry, images *[]provider.Image) {
 	for _, input := range r.consumed {
 		user.Content += "\n" + input.Text
 		user.References = append(user.References, input.References...)

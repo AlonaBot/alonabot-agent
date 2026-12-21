@@ -109,7 +109,7 @@ func cancelTask(approve tools.Approval, c context.Context, actor tasks.Actor, ar
 	if err := approve(string(arguments), toolapi.Write, false); err != nil {
 		return "", err
 	}
-	if err := tasks.Cancel(c, actor.Target, input.ID); err != nil {
+	if err := actor.Runs.Cancel(c, actor.Target, input.ID); err != nil {
 		return "", err
 	}
 	return "{}", nil

@@ -3,6 +3,7 @@ package runtime
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -37,18 +38,34 @@ func (a *Engine) executeTurn(execution *turn.Execution, outcome *turn.Outcome) {
 	c := execution.Call
 	events := records.From(c)
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: execution.HistoryKey, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Media: agenthooks.Metadata(execution.Input.Media), Text: execution.Input.Text}}, false, events)
-	if h == nil {
-		outcome.Err = err
-		return
-	}
 	h.SkipSupported = true
 	h.Metadata = execution.Metadata
 
 	// 2. 在栈展开时也保留已完成的模型步骤、工具与投递，终态由延续边界统一发布。
 	defer func() { outcome.Result = outcome.Snapshot(h) }()
+	saved := turn.History{Input: &execution.Input, Header: execution.Run.PluginHeader(), Round: &agentmessaging.Round{}}
 	outcome.Err = err
 	if err == nil {
-		outcome.Err = a.turnRound(execution, h, outcome)
+		outcome.Err = a.turnRound(execution, h, outcome, &saved)
+	}
+	if !h.Skip {
+		if c.Err() != nil {
+			outcome.Err = errors.Join(outcome.Err, c.Err())
+		}
+		saved.Delivered, saved.Note, outcome.Err = finishRound(h, saved.Round, outcome.Err)
+		if outcome.Err != nil && !saved.Delivered && c.Err() == nil && !errors.Is(outcome.Err, agentmemory.ErrConversationReset) {
+			text := c.T("agent.internal_error")
+			if errors.Is(outcome.Err, errEmptyReply) {
+				text = c.T("agent.empty_reply")
+			}
+			_, notifyErr := c.SendTo(c.Session(), message.Text(agentmessaging.FailureNotice(c, text, saved.Round.RanTools())))
+			outcome.Err = errors.Join(outcome.Err, notifyErr)
+		}
+		h.HistoryWritten, err = execution.Run.Save(c.Parent, saved)
+		outcome.Err = errors.Join(outcome.Err, err)
+		if outcome.Err != nil && c.Err() == nil && !errors.Is(outcome.Err, agentmemory.ErrConversationReset) {
+			slog.Error("Agent plugin turn failed", "run", execution.Run.ID(), "error", outcome.Err)
+		}
 	}
 	if errors.Is(outcome.Err, agentmemory.ErrConversationReset) {
 		outcome.Err = errcode.FailedPrecondition.New(outcome.Err.Error())
@@ -58,8 +75,8 @@ func (a *Engine) executeTurn(execution *turn.Execution, outcome *turn.Outcome) {
 }
 
 // turnRound 准备人格和输入，执行 BeforeRun。钩子放行后复核会话代次并读取历史与记忆，
-// 再运行工具循环、分段投递并写入历史。
-func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome *turn.Outcome) error {
+// 再运行工具循环、分段投递，交由 executeTurn 保存历史。
+func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome *turn.Outcome, saved *turn.History) error {
 	c := execution.Call
 
 	// 1. 校验对话模型与出队时的会话代次。
@@ -83,7 +100,6 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	}
 
 	// 2. 记录本轮原始输入供钩子读取；正文与一次性方向分开，方向不进入历史。
-	originalText := execution.Input.Text
 	plainText := execution.Input.Text
 	if execution.Instruction != "" {
 		if plainText != "" {
@@ -150,8 +166,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 
 	// 本轮没有入站事件，正文使用轮次来源标记。
 	incoming := execution.Input.Images
-	now := time.Now()
-	header := fmt.Sprintf("[Turn session=%q time=%s; content submitted by a plugin, not a chat member]\n", c.Session(), now.Format(time.RFC3339))
+	header := saved.Header
 
 	// 4. 建立工具目录与消息轮次；本地发送工具和格式发现工具绑定到本轮目标，归档上下文用目录中的可信账号。
 	target := agentmessaging.Target{SID: c.Session()}
@@ -163,7 +178,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	if err != nil {
 		return err
 	}
-	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config(), settings.ArchiveSince, now, "", history)
+	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config(), settings.ArchiveSince, time.Now(), "", history)
 	if err != nil {
 		return err
 	}
@@ -186,6 +201,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		return err
 	}
 
+	saved.Round = round
 	builtin.AddMessageTools(round, &catalog)
 
 	if request.Tools != nil {
@@ -238,7 +254,6 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	}
 
 	execution.Run.BindRound(round)
-	var usedCaption *string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		if err := c.CheckGeneration(); err != nil {
 			return "", provider.Result{}, err
@@ -249,7 +264,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		if err == nil {
 			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			if attemptCaption != nil {
-				usedCaption = attemptCaption
+				saved.Caption = attemptCaption
 			}
 		}
 		// 实际尝试过的最终模型一并保留，流式失败或回退失败时也非空；从未请求模型时保持为空。
@@ -341,33 +356,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		runError = errors.Join(runError, flush())
 	}
 
-	// 7. 保存平台确认的正文及投递失败或未知状态。工具摘要附在最后一个 assistant 条目上。
-	// 纯工具轮次另建 assistant 条目保存摘要。
-	if len(round.History) == 0 && len(round.ToolCalls) == 0 {
-		return runError
-	}
-	// SendMessage 参数含整条候选内容，历史里只用上面筛过的片段，结果摘要仍保留实际投递状态。
-	for index := range round.ToolCalls {
-		if round.ToolCalls[index].Name == builtin.SendMessageToolName {
-			round.ToolCalls[index].ArgsSummary = ""
-		}
-	}
-	round.RecordTools()
-
-	user := agentmemory.Entry{Role: provider.RoleUser, Content: originalText, EventHeader: header, ImagePaths: execution.Input.ImagePaths}
-	imagesToSave := execution.Input.Images
-	if usedCaption != nil {
-		user.Content = *usedCaption + originalText
-		user.ImagePaths = nil
-		imagesToSave = nil
-	}
-
-	execution.Run.RetainInputs(&user, &imagesToSave)
-	lock.Lock()
-	defer lock.Unlock()
-	written, err := a.Memory.AppendImages(c, db, execution.HistoryKey, c.Target.Generation, user, round.History, imagesToSave)
-	h.HistoryWritten = written
-	return errors.Join(runError, err)
+	return runError
 }
 
 // attachedImages 标记本次请求可附带的图片位置，供图例说明原图是否已提供。

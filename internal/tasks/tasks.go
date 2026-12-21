@@ -3,6 +3,8 @@ package tasks
 import (
 	"context"
 	"encoding/json"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -47,6 +49,7 @@ type taskListing struct {
 
 // Actor 固定本轮任务工具使用的可信用户、管理员身份及目标能力。
 type Actor struct {
+	Runs         *Runs
 	Creator      Creator
 	Target       agentmessaging.Target
 	Admin        bool
@@ -114,14 +117,14 @@ func List(c context.Context, target agentmessaging.Target) (string, error) {
 }
 
 // Cancel 仅取消可解码且属于目标会话的任务，其他任务按未找到处理。
-func Cancel(c context.Context, target agentmessaging.Target, id string) error {
+func (r *Runs) Cancel(c context.Context, target agentmessaging.Target, id string) error {
 	instances, err := readAgentTasks(c)
 	if err != nil {
 		return err
 	}
 	for _, instance := range instances {
 		if instance.Key == id && instance.decodeError == nil && instance.Target.MatchesSession(target.SID) {
-			err := AgentTask.Cancel(c, id)
+			err := r.cancel(c, id)
 			if errcode.Of(err) == errcode.NotFound {
 				return errcode.NotFound.New("task not found")
 			}
@@ -129,4 +132,36 @@ func Cancel(c context.Context, target agentmessaging.Target, id string) error {
 		}
 	}
 	return errcode.NotFound.New("task not found")
+}
+
+// Runs 按任务键跟踪本实例的在途调用。Core 对同一任务键只允许一次执行。
+type Runs struct {
+	active sync.Map // 任务键到当前执行的用户取消请求数。
+}
+
+// Begin 在接收任务时登记，调用方在结束时调用 End。
+func (r *Runs) Begin(key string) {
+	r.active.Store(key, new(atomic.Int32))
+}
+
+// End 移除本次执行及其取消标记。
+func (r *Runs) End(key string) { r.active.Delete(key) }
+
+// UserCancelled 在 Begin 与 End 之间判断当前取消是否来自管理页或工具。
+func (r *Runs) UserCancelled(key string) bool {
+	requests, _ := r.active.Load(key)
+	return requests.(*atomic.Int32).Load() > 0
+}
+
+// cancel 在 Core 发出协作取消前标记来源，失败只撤销本次请求。
+func (r *Runs) cancel(ctx context.Context, key string) error {
+	requests, running := r.active.Load(key)
+	if running {
+		requests.(*atomic.Int32).Add(1)
+	}
+	err := AgentTask.Cancel(ctx, key)
+	if err != nil && running {
+		requests.(*atomic.Int32).Add(-1)
+	}
+	return err
 }
