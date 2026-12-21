@@ -11,9 +11,9 @@
 | Tool Operation Key（工具操作键） | Core 权限与确认使用的稳定键，如 `agent/shell`、`alonabot-agent-official/memory`、`mcp/server/tool`。 |
 | ToolSearch | 按 `select:` 精确名称、英文或中文关键词、`*` 或空查询分页浏览加载延迟工具的元工具。 |
 | Readable Tool Name（可读工具名） | 模型使用的 `plugin__builtin__commands_list` 或 `mcp__server__tool` 名称。过长或碰撞时才追加八位确定性短哈希。 |
-| Provider（模型提供方） | `config.Provider` 持有具名连接及共用策略；每个模型请求携带实际远端模型 ID。 |
+| Provider（模型提供方） | `models.Provider` 持有具名连接及共用策略；每个模型请求携带实际远端模型 ID。 |
 | Round（轮次） | 一次输入引发的模型请求、工具执行与投递过程，转向输入与工具结果进入同一消息序列，工具调用额度与已加载工具持续到该轮结束。 |
-| Turn（插件轮次） | `runtime.TurnService` 持有的 `@agent/agent.turn.*` 任务：提交时绑定会话重置代次，在 Core 服务延续中串行执行并自动投递，终态保留到原插件领取结果或保留期结束，以先到者为准。 |
+| Turn（插件轮次） | `turn.Service` 持有的 `@agent/agent.turn.*` 任务：提交时绑定会话重置代次，在 Core 服务延续中串行执行并自动投递，终态保留到原插件领取结果或保留期结束，以先到者为准。 |
 | Turn Skip（轮次跳过） | BeforeRun 返回 `RunPatch.Skip` 的状态；本轮不调用模型、不投递也不写历史，终态为 `silent`。 |
 | Body Stream（正文流） | 一段直接回复正文。执行任意工具前结束当前流并取得回执，后续正文开启新流。 |
 | Tool Call Record（工具调用记录） | `memory.ToolCallRecord` 保存工具名、操作键、状态、耗时及脱敏摘要，JSON 字段为 `tool_calls`。 |

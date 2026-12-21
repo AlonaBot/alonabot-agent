@@ -4,9 +4,9 @@
 
 | 要做的事 | 阅读入口 | 对应实现 |
 | --- | --- | --- |
-| 理解工具名称、策略与搜索 | [术语表](concepts/glossary.md) | `internal/tools` |
-| 修改轮次、投递与历史 | [模块地图](architecture/modules.md) | `runtime`、`messaging`、`memory` |
-| 调整模型、窗口与回退 | [依赖方向](architecture/dependencies.md) | `config`、`compression`、`provider` |
+| 理解工具名称、策略与搜索 | [术语表](concepts/glossary.md) | `tools/builtin`、`tools` |
+| 修改轮次、投递与历史 | [模块地图](architecture/modules.md) | `runtime/turn`、`runtime/dispatch`、`runtime/toolloop`、`messaging`、`memory` |
+| 调整模型、窗口与回退 | [依赖方向](architecture/dependencies.md) | `config`、`models`、`runtime/generation`、`compression`、`provider` |
 | 管理 MCP、技能、人格及任务 | [模块地图](architecture/modules.md) | 相应领域包及 `pages` |
 | 编写代码、注释和测试 | [编码规范](standards/README.md) | [开发指南](development/environment.md) |
 
