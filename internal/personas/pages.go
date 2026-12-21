@@ -67,12 +67,8 @@ func (a *Store) PagePersonas(r *http.Request) (any, int, error) {
 		input.Prompt = *request.Prompt
 	}
 	if r.Method == http.MethodPost {
-		created := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&input)
-		if created.Error != nil {
-			return nil, 0, created.Error
-		}
-		if created.RowsAffected == 0 {
-			return nil, 0, errcode.AlreadyExists.New("duplicate persona name")
+		if err := createPersona(db, &input); err != nil {
+			return nil, 0, err
 		}
 		return input, http.StatusCreated, nil
 	}
@@ -111,14 +107,10 @@ func (a *Store) PagePersonas(r *http.Request) (any, int, error) {
 		}
 		return input, http.StatusOK, nil
 	}
-	// 重命名人格：事务内替换主键并同步更新所有 Profile、基础配置与 Pending 引用；引用更新失败则回滚数据库。
+	// 先提交本地更名，再让 Core 更新引用。Core 失败时另开事务尝试恢复旧记录。
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&input)
-		if created.Error != nil {
-			return created.Error
-		}
-		if created.RowsAffected == 0 {
-			return errcode.AlreadyExists.New("duplicate persona name")
+		if err := createPersona(tx, &input); err != nil {
+			return err
 		}
 		return tx.Delete(&Persona{Name: lookupName}).Error
 	}); err != nil {
@@ -132,4 +124,16 @@ func (a *Store) PagePersonas(r *http.Request) (any, int, error) {
 		return nil, 0, err
 	}
 	return input, http.StatusOK, nil
+}
+
+// createPersona 新建和重命名共用唯一键冲突语义，重名时保留已有提示词。
+func createPersona(db *gorm.DB, persona *Persona) error {
+	created := db.Clauses(clause.OnConflict{DoNothing: true}).Create(persona)
+	if created.Error != nil {
+		return created.Error
+	}
+	if created.RowsAffected == 0 {
+		return errcode.AlreadyExists.New("duplicate persona name")
+	}
+	return nil
 }

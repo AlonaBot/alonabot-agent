@@ -447,6 +447,35 @@ func (h *Run) IndependentStream(ctx context.Context, input llm.Request, fallback
 	}, nil, nil, input.Messages, fallback)
 }
 
+// restoreMessagePayloads 按已校验的位置恢复图片，按调用 ID 恢复原始 Replay；钩子只改写工具名和参数。
+func restoreMessagePayloads(model *agentconfig.Model, patched, original []provider.Message) {
+	originals := make(map[string]provider.ToolCall)
+	for index, message := range original {
+		if len(message.Images) > 0 {
+			if model.AcceptsImages() {
+				patched[index].Images = message.Images
+			} else {
+				patched[index].Content = agentmemory.PrependImages(patched[index].Content, len(message.Images))
+			}
+		}
+		for _, call := range message.ToolCalls {
+			originals[call.ID] = call
+		}
+	}
+
+	for mi := range patched {
+		for ci, call := range patched[mi].ToolCalls {
+			call.Replay = nil
+			if saved, ok := originals[call.ID]; ok {
+				saved.Name = call.Name
+				saved.Arguments = call.Arguments
+				call = saved
+			}
+			patched[mi].ToolCalls[ci] = call
+		}
+	}
+}
+
 // modelStream 在重试外固定请求视图，独立任务直接准备输入，对话轮次按容量压缩历史。
 func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, persona string, base func() ([]hook.Injection, error), full func(provider.Request) []provider.Message, prepare func(*agentconfig.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, reasoning map[string]string, messages []llm.Message, fallback bool) agentconfig.ConversationStream {
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
@@ -500,30 +529,7 @@ func (h *Run) modelStream(ctx context.Context, selected *agentconfig.Model, pers
 				if compression != nil && len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
 					h.RestoreImages(model, &current.Messages[turnIndex])
 				}
-				originals := make(map[string]provider.ToolCall)
-				for index, message := range originalMessages {
-					if len(message.Images) > 0 {
-						if model.AcceptsImages() {
-							current.Messages[index].Images = message.Images
-						} else {
-							current.Messages[index].Content = agentmemory.PrependImages(current.Messages[index].Content, len(message.Images))
-						}
-					}
-					for _, call := range message.ToolCalls {
-						originals[call.ID] = call
-					}
-				}
-				for mi := range current.Messages {
-					for ci, call := range current.Messages[mi].ToolCalls {
-						call.Replay = nil
-						if original, ok := originals[call.ID]; ok {
-							original.Name = call.Name
-							original.Arguments = call.Arguments
-							call = original
-						}
-						current.Messages[mi].ToolCalls[ci] = call
-					}
-				}
+				restoreMessagePayloads(model, current.Messages, originalMessages)
 			}
 			if replaced && compression != nil {
 				candidate := *compression

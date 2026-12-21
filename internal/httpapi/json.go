@@ -7,7 +7,7 @@ import (
 	"io"
 )
 
-// DecodeJSON 严格解码一个完整 JSON 对象，保留未知字段、额外值及解码错误。
+// DecodeJSON 严格解码一个完整 JSON 对象，拒绝未知字段和额外值，保留解码错误。
 func DecodeJSON(reader io.Reader, value any) error {
 	// 1. 捕获完整对象并拒绝空值、数组及后续 JSON 值。
 	decoder := json.NewDecoder(reader)

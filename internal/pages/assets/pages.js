@@ -76,8 +76,8 @@
     return region;
   }
   async function load() {
-    const error = document.querySelector('#page-error');
-    if (error) error.hidden = true;
+    const previousError = document.querySelector('#page-error');
+    if (previousError) previousError.hidden = true;
     app.setAttribute('aria-busy', 'true');
     try {
       let next;
@@ -88,7 +88,10 @@
       state = next;
       renderList();
     } catch (failure) {
-      if (error) errorAt(error, failure); else loadFailure = failure;
+      // 翻译完成或切换标签会重建提示区，请求结束时再取当前节点。
+      const error = document.querySelector('#page-error');
+      if (error) errorAt(error, failure);
+      else loadFailure = failure;
     } finally {
       app.setAttribute('aria-busy', 'false');
     }
@@ -952,54 +955,93 @@
     row.append(controls);
     return row;
   }
+  // MCP 将配置问题置顶，技能页将问题排在可用技能之后。
+  function pageRecords() {
+    const asProblem = problem => ({ ...problem, problem: true });
+    switch (page) {
+      case 'personas': return state.personas;
+      case 'mcp': return [...(state.problems || []).map(asProblem), ...state.servers];
+      case 'skills': return [...state.skills, ...state.problems.map(asProblem)];
+      case 'tasks': return state.tasks;
+      default:
+        if (section === 'conversations') return state.conversations;
+        return state.records.filter(record => record.target === section);
+    }
+  }
+
+  function taskTable(visibleRecords) {
+    const table = node('table'), head = node('thead'), tr = node('tr');
+    const columns = ['task', 'target', 'creator', 'trigger', 'next_at'];
+    for (const key of [...columns, 'actions']) tr.append(node('th', text(key)));
+    head.append(tr);
+    table.append(head);
+    const body = node('tbody');
+    for (const task of visibleRecords) {
+      const row = node('tr');
+      const trigger = task.at || (task.interval_seconds ? `${task.interval_seconds}s` : `${task.cron || ''} ${task.timezone || ''}`);
+      const values = [task.prompt, task.target.sid, `${task.creator.instance} · ${task.creator.user}`, trigger, task.next_at ? new Date(task.next_at).toLocaleString() : '—'];
+      values.forEach((value, index) => { const cell = node('td', value); cell.dataset.label = text(columns[index]); row.append(cell); });
+      if (task.target_problem) {
+        const cell = row.cells[1];
+        if (task.legacy_target) cell.append(legacyTaskAddress(task.legacy_target));
+        cell.append(node('span', text(task.target_problem), 'muted'));
+        if (task.target_error) cell.append(node('div', task.target_error, 'muted secondary'));
+      }
+      row.firstChild.append(node('div', task.key, 'muted mono secondary'), node('div', `${text('created_at')}: ${new Date(task.created_at).toLocaleString()}`, 'muted secondary'));
+      const actions = node('td'); actions.dataset.label = text('actions');
+      const actionWrap = node('div', undefined, 'row-actions');
+      actionWrap.append(
+        button('edit', () => openTaskDialog(task)),
+        button('delete', () => confirmDelete(task.prompt, () => request('DELETE', `tasks?${new URLSearchParams({ key: task.key })}`)), 'ab-btn-danger'),
+      );
+      actions.append(actionWrap);
+      row.append(actions); body.append(row);
+    }
+    table.append(body);
+    return table;
+  }
+
   function renderList() {
     const list = document.querySelector('#list'), footer = document.querySelector('#pagination');
     if (!list) return;
     if (!state) { list.replaceChildren(skeleton(4)); return; }
     list.replaceChildren(); footer.replaceChildren();
-    let records = page === 'personas'
-      ? state.personas
-      : page === 'mcp'
-        ? [...(state.problems || []).map(problem => ({ ...problem, problem: true })), ...state.servers]
-        : page === 'skills'
-          ? [...state.skills, ...state.problems.map(problem => ({ ...problem, problem: true }))]
-          : page === 'tasks'
-            ? state.tasks
-            : section === 'conversations'
-              ? state.conversations
-              : state.records.filter(record => record.target === section);
-    records = records.filter(record => JSON.stringify(record).toLocaleLowerCase().includes(filter.toLocaleLowerCase()) && (!targetFilter || record.target?.sid === targetFilter));
+    const query = filter.toLocaleLowerCase();
+    const records = pageRecords().filter(record =>
+      JSON.stringify(record).toLocaleLowerCase().includes(query) &&
+      (!targetFilter || record.target?.sid === targetFilter)
+    );
     const pages = Math.max(1, Math.ceil(records.length / pageSize));
     currentPage = Math.min(currentPage, pages);
-    if (!records.length) list.append(node('p', text('empty'), 'empty muted'));
-    if (page === 'tasks' && records.length) {
-      const table = node('table'), head = node('thead'), tr = node('tr');
-      for (const key of ['task', 'target', 'creator', 'trigger', 'next_at', 'actions']) tr.append(node('th', text(key)));
-      head.append(tr); table.append(head); const body = node('tbody');
-      for (const task of records.slice((currentPage - 1) * pageSize, currentPage * pageSize)) {
-        const row = node('tr');
-        const trigger = task.at || (task.interval_seconds ? `${task.interval_seconds}s` : `${task.cron || ''} ${task.timezone || ''}`);
-        const columns = ['task', 'target', 'creator', 'trigger', 'next_at'];
-        const values = [task.prompt, task.target.sid, `${task.creator.instance} · ${task.creator.user}`, trigger, task.next_at ? new Date(task.next_at).toLocaleString() : '—'];
-        values.forEach((value, index) => { const cell = node('td', value); cell.dataset.label = text(columns[index]); row.append(cell); });
-        if (task.target_problem) {
-          const cell = row.cells[1];
-          if (task.legacy_target) cell.append(legacyTaskAddress(task.legacy_target));
-          cell.append(node('span', text(task.target_problem), 'muted'));
-          if (task.target_error) cell.append(node('div', task.target_error, 'muted secondary'));
-        }
-        row.firstChild.append(node('div', task.key, 'muted mono secondary'), node('div', `${text('created_at')}: ${new Date(task.created_at).toLocaleString()}`, 'muted secondary'));
-        const actions = node('td'); actions.dataset.label = text('actions');
-        const actionWrap = node('div', undefined, 'row-actions');
-        actionWrap.append(
-          button('edit', () => openTaskDialog(task)),
-          button('delete', () => confirmDelete(task.prompt, () => request('DELETE', `tasks?${new URLSearchParams({ key: task.key })}`)), 'ab-btn-danger'),
-        );
-        actions.append(actionWrap);
-        row.append(actions); body.append(row);
+    const visibleRecords = records.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+    if (!records.length) {
+      list.append(node('p', text('empty'), 'empty muted'));
+    } else if (page === 'tasks') {
+      list.append(taskTable(visibleRecords));
+    } else {
+      renderCards(list, visibleRecords);
+    }
+    if (records.length) footer.append(node('span', `${text('count')}: ${records.length}`, 'muted'));
+    if (pages > 1) {
+      const controls = node('nav', undefined, 'page-numbers'); controls.setAttribute('aria-label', text('entries'));
+      for (let number = 1; number <= pages; number++) {
+        const control = node('button', String(number)); control.type = 'button';
+        if (number === currentPage) { control.setAttribute('aria-current', 'page'); control.disabled = true; }
+        control.addEventListener('click', () => { currentPage = number; renderList(); });
+        controls.append(control);
       }
-      table.append(body); list.append(table);
-    } else for (const record of records.slice((currentPage - 1) * pageSize, currentPage * pageSize)) {
+      footer.append(controls);
+    }
+    if (page === 'tasks') {
+      const select = document.querySelector('#target-filter'), selected = select.value;
+      select.replaceChildren(node('option', text('target'))); select.firstChild.value = '';
+      for (const target of [...new Set(state.tasks.map(task => task.target.sid).filter(Boolean))]) { const option = node('option', target); option.value = target; select.append(option); }
+      select.value = selected;
+    }
+  }
+
+  function renderCards(list, visibleRecords) {
+    for (const record of visibleRecords) {
       if (page === 'personas') {
         const references = record.references.map(ref => `${ref.name} · ${ref.sessions} ${text('sessions')}`).join(', ');
         const summary = node('p', record.prompt, 'summary'); summary.title = record.prompt;
@@ -1057,24 +1099,8 @@
         list.append(card(record.scope, record.instance, [button('edit', () => editMemory(record)), button('delete', () => confirmDelete(record.scope, () => request('DELETE', 'memory', { target: record.target, scope: record.scope, instance: record.instance })), 'ab-btn-danger')], preview));
       }
     }
-    if (records.length) footer.append(node('span', `${text('count')}: ${records.length}`, 'muted'));
-    if (pages > 1) {
-      const controls = node('nav', undefined, 'page-numbers'); controls.setAttribute('aria-label', text('entries'));
-      for (let number = 1; number <= pages; number++) {
-        const control = node('button', String(number)); control.type = 'button';
-        if (number === currentPage) { control.setAttribute('aria-current', 'page'); control.disabled = true; }
-        control.addEventListener('click', () => { currentPage = number; renderList(); });
-        controls.append(control);
-      }
-      footer.append(controls);
-    }
-    if (page === 'tasks') {
-      const select = document.querySelector('#target-filter'), selected = select.value;
-      select.replaceChildren(node('option', text('target'))); select.firstChild.value = '';
-      for (const target of [...new Set(state.tasks.map(task => task.target.sid).filter(Boolean))]) { const option = node('option', target); option.value = target; select.append(option); }
-      select.value = selected;
-    }
   }
+
   function mount() {
     const previousError = document.querySelector('#page-error');
     const toolbar = node('div', undefined, 'toolbar'), search = node('input'), actions = node('div', undefined, 'toolbar-actions');
