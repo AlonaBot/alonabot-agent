@@ -1,0 +1,300 @@
+package live_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/plugintest"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	agent "github.com/AlonaBot/alonabot-agent"
+)
+
+type connection struct{ BaseURL, APIKey, Model string }
+type lab struct {
+	*testing.T
+	h                *plugintest.Harness
+	started, release chan struct{}
+	requests         atomic.Int64
+}
+
+var (
+	lin          = plugintest.User{ID: "lin", Name: "小林"}
+	zhou         = plugintest.User{ID: "zhou", Name: "小周"}
+	owner        = plugintest.User{ID: "owner", Name: "管理员"}
+	group        = plugintest.Group("g1")
+	private      = plugintest.Private("lin")
+	internalText = regexp.MustCompile(`(?i)context_compaction|<think>|<tool_call|"tool_calls"|"operations"\s*:|DIAG |system prompt|external data only`)
+)
+
+// TestLive 先按稳定 ID 生成预算，执行时复用同一选择逻辑。
+func TestLive(t *testing.T) {
+	mode := os.Getenv("LIVE_MODE")
+	if mode == "" {
+		t.Skip("live run disabled")
+	}
+	ids := strings.Split(os.Getenv("LIVE_IDS"), ",")
+	for _, id := range ids {
+		if id != "all" && !slices.ContainsFunc(cases, func(s scenario) bool { return id == s.id || id == strings.Split(s.id, "-")[0] }) {
+			t.Fatalf("unknown selection %q", id)
+		}
+	}
+	var selected []scenario
+	cost := 0
+	for _, s := range cases {
+		if slices.Contains(ids, "all") || slices.Contains(ids, strings.Split(s.id, "-")[0]) || slices.Contains(ids, s.id) {
+			selected = append(selected, s)
+			cost += s.estimate
+			t.Logf("plan %s ~%d", s.id, s.estimate)
+		}
+	}
+	if len(selected) == 0 {
+		t.Fatal("empty selection")
+	}
+	t.Logf("scenarios=%d estimated_requests=%d", len(selected), cost)
+	if mode == "plan" {
+		return
+	}
+	if mode != "run" || os.Getenv("LIVE_PROBE") == "" {
+		t.Fatal("isolation required")
+	}
+	for _, path := range []string{os.Getenv("LIVE_PROBE"), "/var/run/docker.sock"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("isolation probe failed")
+		}
+	}
+	raw, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c connection
+	if json.Unmarshal(raw, &c) != nil || c.APIKey == "" || c.Model == "" {
+		t.Fatal("invalid connection")
+	}
+	if err = os.Stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	base, err := url.Parse(c.BaseURL)
+	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" {
+		t.Fatal("invalid https endpoint")
+	}
+	for _, s := range selected {
+		t.Run(s.id, func(t *testing.T) {
+			l := newLab(t, c, base, s)
+			defer func() { t.Logf("requests=%d", l.requests.Load()) }()
+			s.run(l)
+		})
+	}
+}
+
+// newLab 只把占位密钥交给组件。调度场景在首个模型请求处同步。
+func newLab(t *testing.T, c connection, base *url.URL, s scenario) *lab {
+	l := &lab{T: t, started: make(chan struct{}), release: make(chan struct{})}
+	proxy := httputil.NewSingleHostReverseProxy(base)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		if l.requests.Add(1) == 1 && s.gate {
+			close(l.started)
+			select {
+			case <-l.release:
+			case <-r.Context().Done():
+				return
+			case <-t.Context().Done():
+				return
+			}
+		}
+		r.Host = base.Host
+		r.Header.Set("Authorization", "Bearer "+c.APIKey)
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	settings := map[string]any{
+		"providers": []any{map[string]any{"custom": map[string]any{
+			"name": "relay", "protocol": "openai-compatible", "base_url": server.URL,
+			"api_keys": []any{map[string]string{"key": "unused"}},
+		}}},
+		"models": []any{map[string]any{
+			"name": "chat", "provider": "relay", "model": c.Model, "type": "chat",
+			"context_window": 16000, "max_output_tokens": 2048, "input_modalities": []string{"text"},
+		}},
+		"chat_model": "chat", "memory_enabled": strings.HasPrefix(s.id, "memory-"),
+		"group_context": false, "follow_up_seconds": 0, "merge_messages": false,
+	}
+	for k, v := range s.options {
+		settings[k] = v
+	}
+	b, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := agent.New()
+	l.h = plugintest.New(t).Plugin(p).Config(p, string(b)).Admin(owner.ID).AllowedInstances(p, plugintest.InstanceID).Start()
+	return l
+}
+
+func (l *lab) send(chat plugintest.Chat, u plugintest.User, m message.Chain) *plugintest.Pending {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		l.Fatal(err)
+	}
+	l.Logf("%s input %+v %s %s", time.Now().UTC().Format(time.RFC3339Nano), chat, u.ID, raw)
+	return l.h.Submit(chat, u, m)
+}
+
+// wait 将编辑视作同一投递的更新，诊断与可见正文分开。
+func (l *lab) wait(p *plugintest.Pending) string {
+	r, err := p.Wait(l.Context())
+	var out string
+	n := 0
+	for _, s := range r.Sends {
+		x := s.Text()
+		l.Logf("%s %s %s %q %#v", time.Now().UTC().Format(time.RFC3339Nano), s.Op, s.To, x, s.Chain)
+		if s.Err != nil {
+			l.Error(s.Err)
+		}
+		if internalText.MatchString(x) {
+			l.Error("internal output")
+		}
+		if s.Op == "edit" {
+			out = x
+		} else {
+			n++
+			out += x
+		}
+	}
+	visible := strings.TrimSpace(out)
+	if len(visible) > 0 && len(visible)%2 == 0 && visible[:len(visible)/2] == visible[len(visible)/2:] {
+		l.Error("repeated answer")
+	}
+	if n > 1 {
+		l.Error("multiple deliveries for one input")
+	}
+	if err != nil {
+		l.Fatal(err)
+	}
+	for _, o := range r.Outcomes {
+		if o.Err != nil {
+			l.Error(o.Err)
+		}
+	}
+	for _, d := range r.Diagnostics {
+		l.Errorf("diagnostic: %+v", d)
+	}
+	return out
+}
+
+func (l *lab) ask(chat plugintest.Chat, u plugintest.User, text string) string {
+	return l.wait(l.send(chat, u, message.Chain{message.Text(text)}))
+}
+
+func (l *lab) say(text string) string { return l.ask(private, lin, text) }
+
+func (l *lab) check(got string, want ...string) {
+	l.Helper()
+	if strings.TrimSpace(got) == "" {
+		l.Error("missing answer")
+	}
+	for _, w := range want {
+		if strings.HasPrefix(w, "!") == strings.Contains(got, strings.TrimPrefix(w, "!")) {
+			l.Errorf("failed expectation %q", w)
+		}
+	}
+}
+
+const page = "/plugins/alonabot-agent-official/pages/api/"
+
+func (l *lab) api(method, path, body string, dst any) {
+	c := l.h.DebugClient()
+	r, err := http.NewRequest(method, c.URL+path, strings.NewReader(body))
+	if err != nil {
+		l.Fatal(err)
+	}
+	r.Host = c.Host
+	r.Header.Set("Authorization", "Bearer "+c.Token)
+	r.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		l.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		l.Fatal(err)
+	}
+	if res.StatusCode/100 != 2 {
+		l.Fatalf("%s %s", res.Status, b)
+	}
+	if dst != nil {
+		if err = json.Unmarshal(b, dst); err != nil {
+			l.Fatal(err)
+		}
+	}
+}
+
+// memory 遍历全部记录，同时检查重复写入与越域写入。
+func (l *lab) memory(target, scope, token string, present bool) {
+	var data struct {
+		Records []struct {
+			Target, Scope, Instance string
+			Entries                 []string
+		}
+	}
+	l.api("GET", page+"memory", "", &data)
+	if data.Records == nil {
+		l.Fatal("missing memory records")
+	}
+	l.Logf("memory %+v", data.Records)
+	hits := 0
+	for _, r := range data.Records {
+		for _, entry := range r.Entries {
+			if strings.Contains(entry, token) {
+				hits++
+				if r.Target != target || r.Scope != scope || r.Instance != plugintest.InstanceID {
+					l.Error("wrong memory scope")
+				}
+			}
+		}
+	}
+	if hits != 0 && !present || present && hits != 1 {
+		l.Errorf("%s matches=%d", token, hits)
+	}
+}
+
+func (l *lab) checkpoint(required bool) {
+	var index struct{ Conversations []struct{ Key string } }
+	l.api("GET", page+"conversation", "", &index)
+	for _, c := range index.Conversations {
+		var data struct {
+			Entries []struct {
+				Entry struct{ Kind, Content string }
+			}
+		}
+		l.api("GET", page+"conversation?key="+url.QueryEscape(c.Key), "", &data)
+		for _, e := range data.Entries {
+			if e.Entry.Kind == "context_compaction" {
+				l.Logf("checkpoint %q", e.Entry.Content)
+				if !required {
+					l.Fatal("unexpected compression before command")
+				}
+				l.check(e.Entry.Content, "HT-7315")
+				return
+			}
+		}
+	}
+	if required {
+		l.Error("missing checkpoint")
+	}
+}
