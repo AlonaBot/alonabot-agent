@@ -14,6 +14,8 @@ const (
 	MemoryInjectionKey = "memory"
 	// ProfileInjectionKey 标识本轮用户档案段落。
 	ProfileInjectionKey = "profile"
+	// SpeakerInjectionKey 标识本轮群聊的回复对象。
+	SpeakerInjectionKey = "speaker"
 	// DatetimeInjectionKey 标识按轮次生成的时间段落。
 	DatetimeInjectionKey = "datetime"
 )

@@ -75,6 +75,12 @@ func TestToolSearch(t *testing.T) {
 				for _, tool := range request.Tools {
 					definitions[tool.Function.Name] = tool.Function.Parameters
 				}
+				if step == 1 {
+					last := len(request.Messages) - 1
+					if last < 0 || request.Messages[last].Role != "user" || !strings.Contains(request.Messages[last].Content, "use the tools\n\n"+`Reply to the current speaker "小林" (speaker_id="owner")`) {
+						t.Error("missing group speaker context after input")
+					}
+				}
 				var system strings.Builder
 				for _, entry := range request.Messages {
 					if entry.Role == "system" {
@@ -114,8 +120,10 @@ func TestToolSearch(t *testing.T) {
 						}
 					}
 				}
-				if !strings.Contains(system.String(), "actual newline") {
-					t.Error("runtime newline instructions are missing")
+				for _, rule := range []string{"actual newline", "sent automatically to the current chat", "SendMessage only for rich messages", "latest speaker_id", "only to the person who made it", "applies to everyone"} {
+					if !strings.Contains(system.String(), rule) {
+						t.Errorf("runtime rule %q missing", rule)
+					}
 				}
 				call := func(index int, id, name, args string) map[string]any {
 					return map[string]any{"index": index, "id": id, "type": "function", "function": map[string]string{"name": name, "arguments": args}}
@@ -231,7 +239,7 @@ func TestToolSearch(t *testing.T) {
 			}
 			configuration, _ := json.Marshal(settings)
 			harness := plugintest.New(t).Plugin(p).Plugin(caller).Config(p, string(configuration)).Admin("owner").AllowedInstances(p).Start()
-			chat, user := plugintest.Group("search"), plugintest.User{ID: "owner"}
+			chat, user := plugintest.Group("search"), plugintest.User{ID: "owner", Name: "小林"}
 			first := harness.Text(chat, user, "/ask use the tools")
 			if !search {
 				first.RequireReply(t, "done")
@@ -281,6 +289,9 @@ func TestToolSearch(t *testing.T) {
 				t.Fatalf("directory=%+v", directory)
 			}
 			raw := get(historyPath + "?key=" + url.QueryEscape(directory.Conversations[0].Key))
+			if strings.Contains(string(raw), "Reply to the current speaker") {
+				t.Error("speaker reminder persisted in history")
+			}
 			if !strings.Contains(string(raw), `"tool_calls"`) || strings.Contains(string(raw), secret) {
 				t.Fatalf("persisted tool history=%s", raw)
 			}

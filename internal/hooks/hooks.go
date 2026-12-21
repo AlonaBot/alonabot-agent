@@ -278,11 +278,11 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 	return replaced, system, turn, err
 }
 
-// PromptSections 仅将 Agent 自有的档案与时间移到本轮输入之后，保留同名插件段落。
+// PromptSections 仅将 Agent 自有的档案、群聊发言人和时间移到本轮输入之后，保留同名插件段落。
 func PromptSections(view hook.RequestView, injections []hook.Injection) (string, string) {
 	var stable, turn []hook.Injection
 	for _, v := range injections {
-		if v.PluginID == agentconfig.AgentPluginID && (v.Key == agentconfig.ProfileInjectionKey || v.Key == agentconfig.DatetimeInjectionKey) {
+		if v.PluginID == agentconfig.AgentPluginID && (v.Key == agentconfig.ProfileInjectionKey || v.Key == agentconfig.SpeakerInjectionKey || v.Key == agentconfig.DatetimeInjectionKey) {
 			turn = append(turn, v)
 		} else {
 			stable = append(stable, v)

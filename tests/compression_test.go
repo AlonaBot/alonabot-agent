@@ -98,6 +98,9 @@ func TestContextCompression(t *testing.T) {
 			if marshalErr != nil {
 				t.Error(marshalErr)
 			}
+			if strings.Contains(string(body), "Reply to the current speaker") {
+				t.Error("group speaker reminder leaked into compression input")
+			}
 			focused = focused || strings.Contains(string(body), "retain marker-0")
 		}
 	}
