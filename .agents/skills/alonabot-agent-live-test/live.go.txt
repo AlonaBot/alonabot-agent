@@ -1,6 +1,7 @@
 package live_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -20,9 +21,20 @@ import (
 	agent "github.com/AlonaBot/alonabot-agent"
 )
 
-type connection struct{ BaseURL, APIKey, Model string }
+type connection struct {
+	BaseURL, APIKey, Model string
+	Judge                  *connection
+	Cards                  map[string]string
+}
+
+// 角色评测在临时场景表中注册选择、启动和请求记录逻辑。
+var available func(scenario) bool
+var prepare func(*testing.T, connection, *scenario)
+var capture func(*lab, []byte)
+
 type lab struct {
 	*testing.T
+	turn             atomic.Int64
 	h                *plugintest.Harness
 	started, release chan struct{}
 	requests         atomic.Int64
@@ -53,12 +65,16 @@ func TestLive(t *testing.T) {
 	cost := 0
 	for _, s := range cases {
 		if slices.Contains(ids, "all") || slices.Contains(ids, strings.Split(s.id, "-")[0]) || slices.Contains(ids, s.id) {
+			if available != nil && !available(s) {
+				t.Logf("skip %s missing local card", s.id)
+				continue
+			}
 			selected = append(selected, s)
 			cost += s.estimate
 			t.Logf("plan %s ~%d", s.id, s.estimate)
 		}
 	}
-	if len(selected) == 0 {
+	if len(selected) == 0 && available == nil {
 		t.Fatal("empty selection")
 	}
 	t.Logf("scenarios=%d estimated_requests=%d", len(selected), cost)
@@ -90,6 +106,9 @@ func TestLive(t *testing.T) {
 	}
 	for _, s := range selected {
 		t.Run(s.id, func(t *testing.T) {
+			if prepare != nil {
+				prepare(t, c, &s)
+			}
 			l := newLab(t, c, base, s)
 			defer func() { t.Logf("requests=%d", l.requests.Load()) }()
 			s.run(l)
@@ -115,6 +134,16 @@ func newLab(t *testing.T, c connection, base *url.URL, s scenario) *lab {
 			case <-t.Context().Done():
 				return
 			}
+		}
+		if capture != nil {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				http.Error(w, "read request", 400)
+				return
+			}
+			capture(l, body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
 		}
 		r.Host = base.Host
 		r.Header.Set("Authorization", "Bearer "+c.APIKey)
