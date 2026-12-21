@@ -58,7 +58,7 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 	}
 	input.Scope = strings.TrimSpace(input.Scope)
 	input.Instance = strings.TrimSpace(input.Instance)
-	if (input.Target != memoryTarget && input.Target != UserTarget) || input.Scope == "" || input.Instance == "" {
+	if (input.Target != ChatTarget && input.Target != UserTarget) || input.Scope == "" || input.Instance == "" {
 		return nil, 0, errcode.InvalidArgument.New("target, scope and instance are required")
 	}
 	scope := MemoryRecord{Target: input.Target, Scope: input.Scope, Instance: input.Instance}
@@ -73,13 +73,13 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 		if len(existing.Entries) > 0 {
 			return nil, 0, errcode.AlreadyExists.New("memory record already exists")
 		}
-		operations := make([]memoryOperation, 0, len(input.Entries))
+		operations := make([]Operation, 0, len(input.Entries))
 		for _, text := range input.Entries {
 			trimmed := strings.TrimSpace(text)
 			if trimmed == "" {
 				continue
 			}
-			operations = append(operations, memoryOperation{Target: input.Target, Op: memoryAdd, Text: trimmed})
+			operations = append(operations, Operation{Target: input.Target, Op: memoryAdd, Text: trimmed})
 		}
 		if len(operations) == 0 {
 			return nil, 0, errcode.InvalidArgument.New("at least one non-empty entry is required")
@@ -96,9 +96,9 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 	if len(input.Operations) == 0 {
 		return nil, 0, errcode.InvalidArgument.New("operations must not be empty")
 	}
-	operations := make([]memoryOperation, len(input.Operations))
+	operations := make([]Operation, len(input.Operations))
 	for i, operation := range input.Operations {
-		operations[i] = memoryOperation{Target: input.Target, Op: operation.Op, Text: operation.Text, OldText: operation.OldText}
+		operations[i] = Operation{Target: input.Target, Op: operation.Op, Text: operation.Text, OldText: operation.OldText}
 	}
 	if err := updateMemory(db, map[string]MemoryRecord{input.Target: scope}, operations); err != nil {
 		return nil, 0, err

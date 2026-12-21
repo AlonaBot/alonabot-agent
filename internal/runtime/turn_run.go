@@ -23,6 +23,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 // turnInstructionHeader 标记插件提交的一次性方向，避免被当作聊天成员发言。
@@ -207,7 +208,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		return err
 	}
 
-	round.AddTools(&catalog)
+	builtin.AddMessageTools(round, &catalog)
 
 	if request.Tools != nil {
 		if err := agenthooks.FilterRunTools(&catalog, request.Tools.Names); err != nil {
@@ -356,7 +357,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	}
 	// SendMessage 参数含整条候选内容，历史里只用上面筛过的片段，结果摘要仍保留实际投递状态。
 	for index := range round.ToolCalls {
-		if round.ToolCalls[index].Name == agentmessaging.SendMessageToolName {
+		if round.ToolCalls[index].Name == builtin.SendMessageToolName {
 			round.ToolCalls[index].ArgsSummary = ""
 		}
 	}

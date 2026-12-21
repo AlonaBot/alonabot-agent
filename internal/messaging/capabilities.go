@@ -76,8 +76,8 @@ func (r *Round) inspectFormat(format message.MessageFormat) {
 	r.inspectedFormats[formatRef(format)] = true
 }
 
-// enableFormatRestoration 只有本轮允许查阅时才能把历史格式的现行定义提供给模型。
-func (r *Round) enableFormatRestoration(policy toolapi.Policy) {
+// EnableFormatRestoration 只有本轮允许查阅时才能把历史格式的现行定义提供给模型。
+func (r *Round) EnableFormatRestoration(policy toolapi.Policy) {
 	r.reuseFormatDefinitions = policy != toolapi.PolicyDeny && policy != toolapi.PolicyConfirm
 }
 

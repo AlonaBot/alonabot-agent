@@ -3,17 +3,12 @@ package tasks
 import (
 	"context"
 	"encoding/json"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
-	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
-	"github.com/AlonaBot/alonabot-agent/internal/provider"
-	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
 const (
@@ -76,81 +71,20 @@ func readAgentTasks(ctx context.Context) ([]taskListing, error) {
 	return tasks, nil
 }
 
-// AddTaskTools 为当前会话登记 ScheduleTask、ListTasks 和 CancelTask 常驻工具。
-func AddTaskTools(ctx context.Context, actor Actor, catalog *agenttools.Catalog) {
-	catalog.AddLocal(agenttools.ScheduleTaskOperation, agenttools.Tool{Local: func(approve agenttools.Approval, args json.RawMessage) (string, error) {
-		return scheduleTask(approve, ctx, actor, args)
-	}, Definition: provider.Tool{Name: "ScheduleTask", Description: "Schedule a future agent turn for this chat. Requires an interactive Core Admin. Provide prompt and exactly one trigger: at (RFC 3339), interval_seconds (at least 60), or cron (five fields). Set timezone only with cron.", InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`)}})
-	catalog.AddLocal(agenttools.ListTasksOperation, agenttools.Tool{Local: func(approve agenttools.Approval, args json.RawMessage) (string, error) {
-		return listTasks(approve, ctx, actor.Target)
-	}, Definition: provider.Tool{Name: "ListTasks", Description: "List scheduled agent tasks for this chat, including their next run time and trigger.", InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}})
-	catalog.AddLocal(agenttools.CancelTaskOperation, agenttools.Tool{Local: func(approve agenttools.Approval, args json.RawMessage) (string, error) {
-		return cancelTask(approve, ctx, actor, args)
-	}, Definition: provider.Tool{Name: "CancelTask", Description: "Cancel a scheduled task in this chat by its id. Requires an interactive Core Admin; use ListTasks to find the id.", InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`)}})
-}
-
-// scheduleTask 验证管理员身份和单一触发规则，授权后创建后台 Agent 任务。
-func scheduleTask(approve agenttools.Approval, c context.Context, actor Actor, arguments json.RawMessage) (string, error) {
-	if !actor.Admin {
-		return "", errcode.PermissionDenied.New("task scheduling requires Core Admin")
-	}
-
-	// 1. 在调用 Core 前验证输入组合与 Agent 的间隔下限。
-	var input struct {
-		Prompt   string `json:"prompt"`
-		At       string `json:"at"`
-		Interval int64  `json:"interval_seconds"`
-		Cron     string `json:"cron"`
-		Timezone string `json:"timezone"`
-	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return "", errcode.InvalidArgument.New(err.Error())
-	}
-	if strings.TrimSpace(input.Prompt) == "" {
-		return "", errcode.InvalidArgument.New("prompt is required")
-	}
-	trigger, err := parseTrigger(input.At, input.Interval, input.Cron, input.Timezone)
-	if err != nil {
-		return "", err
-	}
-
-	// 2. 摘要优先展示触发规则，完整提示词仍作为任务参数保存。
-	var summary string
-	switch {
-	case input.At != "":
-		summary = "at: " + input.At
-	case input.Interval != 0:
-		summary = "interval_seconds: " + strconv.FormatInt(input.Interval, 10)
-	case input.Cron != "":
-		summary = "cron: " + input.Cron
-		if input.Timezone != "" {
-			summary += "\ntimezone: " + input.Timezone
-		}
-	}
-	if err := approve(agenttools.ConfirmSummary(summary+"\nprompt: "+input.Prompt), toolapi.Write, false); err != nil {
-		return "", err
-	}
-	args := ScheduledPrompt{Creator: actor.Creator, Target: actor.Target, Prompt: input.Prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+// Schedule 将可信创建者和目标能力写入任务载荷，返回 Core 分配的任务键。
+func Schedule(c context.Context, actor Actor, trigger Trigger, prompt string) (string, error) {
+	args := ScheduledPrompt{Creator: actor.Creator, Target: actor.Target, Prompt: prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	for _, capability := range actor.Capabilities {
 		if capability.Name == "message.send" && capability.Supported && capability.TextLimit != nil {
 			args.Target.TextLimit = capability.TextLimit.Max
 			args.Target.TextUnit = capability.TextLimit.Unit
 		}
 	}
-	key, err := createTask(c, trigger, args)
-	if err != nil {
-		return "", err
-	}
-	return taskJSON(struct {
-		ID string `json:"id"`
-	}{key})
+	return createTask(c, trigger, args)
 }
 
-// listTasks 授权后列出目标会话的可解码任务及下一次执行时间。
-func listTasks(approve agenttools.Approval, c context.Context, target agentmessaging.Target) (string, error) {
-	if err := approve(target.SID, toolapi.ReadOnly, false); err != nil {
-		return "", err
-	}
+// List 列出目标会话的可解码任务及下一次执行时间。
+func List(c context.Context, target agentmessaging.Target) (string, error) {
 	instances, err := readAgentTasks(c)
 	if err != nil {
 		return "", err
@@ -175,47 +109,24 @@ func listTasks(approve agenttools.Approval, c context.Context, target agentmessa
 		}
 		tasks = append(tasks, task)
 	}
-	return taskJSON(tasks)
+	encoded, err := json.Marshal(tasks)
+	return string(encoded), err
 }
 
-// cancelTask 验证管理员身份及目标归属，授权后取消指定会话任务。
-func cancelTask(approve agenttools.Approval, c context.Context, actor Actor, arguments json.RawMessage) (string, error) {
-	if !actor.Admin {
-		return "", errcode.PermissionDenied.New("task cancellation requires Core Admin")
-	}
-	var input struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return "", errcode.InvalidArgument.New(err.Error())
-	}
-	if input.ID == "" {
-		return "", errcode.InvalidArgument.New("id is required")
-	}
-	if err := approve(string(arguments), toolapi.Write, false); err != nil {
-		return "", err
-	}
+// Cancel 仅取消可解码且属于目标会话的任务，其他任务按未找到处理。
+func Cancel(c context.Context, target agentmessaging.Target, id string) error {
 	instances, err := readAgentTasks(c)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, instance := range instances {
-		if instance.Key == input.ID && instance.decodeError == nil && instance.Target.MatchesSession(actor.Target.SID) {
-			err := AgentTask.Cancel(c, input.ID)
+		if instance.Key == id && instance.decodeError == nil && instance.Target.MatchesSession(target.SID) {
+			err := AgentTask.Cancel(c, id)
 			if errcode.Of(err) == errcode.NotFound {
-				return "", errcode.NotFound.New("task not found")
+				return errcode.NotFound.New("task not found")
 			}
-			if err != nil {
-				return "", err
-			}
-			return "{}", nil
+			return err
 		}
 	}
-	return "", errcode.NotFound.New("task not found")
-}
-
-// taskJSON 编码完整任务工具结果，失败时将编码原因交给调用方。
-func taskJSON(value any) (string, error) {
-	encoded, err := json.Marshal(value)
-	return string(encoded), err
+	return errcode.NotFound.New("task not found")
 }

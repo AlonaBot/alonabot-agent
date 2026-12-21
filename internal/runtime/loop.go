@@ -17,6 +17,7 @@ import (
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 	"gorm.io/gorm"
 )
 
@@ -30,7 +31,7 @@ var (
 // runToolLoop 按实际顺序推进模型和工具，每次工具调用前完成当前正文投递并记录安全调用结果。
 func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog *agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error, run *turnRun) error {
 	if searchTools {
-		catalog.EnableSearch()
+		builtin.EnableSearch(catalog)
 	}
 	steps := 0
 	closing := false

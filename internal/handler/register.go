@@ -22,6 +22,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 	"gorm.io/gorm"
 )
 
@@ -34,7 +35,7 @@ func Register(p *sdk.Plugin) {
 	directory := &skills.Directory{}
 	personaStore := &personas.Store{}
 	connections := &mcp.Connections{}
-	operations := &tools.Reporter{MCP: connections}
+	operations := &tools.Reporter{MCP: connections, Builtins: builtin.Operations}
 	connections.Changed = operations.Changed
 	operations.Sanitize = func(text string) string {
 		text = configuration.Sanitize(text)
@@ -115,7 +116,7 @@ func Register(p *sdk.Plugin) {
 	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(configuration.TestProviderKeys))
 	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(configuration.ModelsUsage))
 	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
-	memory.RegisterMemory(p)
+	builtin.RegisterMemory(p)
 	p.RPC(agent.RunService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Run)
 	p.RPCStream(agent.RunStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.RunStream)
 	p.RPC(agent.ContextService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Context)

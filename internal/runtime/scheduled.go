@@ -27,6 +27,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 // Scheduled 解析后台任务目标并运行一轮 Agent，对拒绝与其他失败分别记录日志。
@@ -163,7 +164,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 	}
 	round.RestoreFormats(knownFormats)
-	round.AddTools(&catalog)
+	builtin.AddMessageTools(round, &catalog)
 	round.OnDelivery = h.Delivery
 
 	if request.Tools != nil {

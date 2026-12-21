@@ -28,6 +28,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 // RegisterConversation 登记按钮、ask 命令与自由对话入口，统一进入完整轮次编排。
@@ -447,7 +448,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 	}
 	round.RestoreFormats(knownFormats)
-	round.AddTools(&catalog)
+	builtin.AddMessageTools(round, &catalog)
 	round.OnDelivery = h.Delivery
 
 	if runRequest.Tools != nil {

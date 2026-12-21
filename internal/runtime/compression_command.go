@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 // compressionFailure 记录上下文压缩原因并回复用户，返回实际回复结果。
@@ -129,13 +130,13 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 		if err != nil {
 			return compressionFailure(c, err)
 		}
-		round.AddTools(&catalog)
+		builtin.AddMessageTools(round, &catalog)
 		injections = runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search"))
 		system, turn := agenthooks.PromptSections(view, injections)
 		state.TurnContext = turn
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		if c.Config().Bool("tool_search") {
-			catalog.EnableSearch()
+			builtin.EnableSearch(&catalog)
 		}
 
 		// 3. 以 force 调用 prepare 至少压缩一次，回复压缩前后的估算值；估算不变时回复无变化。

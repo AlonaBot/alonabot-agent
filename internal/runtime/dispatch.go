@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 const (
@@ -163,7 +164,7 @@ func (r *turnRun) beginModel(ctx context.Context, closing bool, request *provide
 		slog.Info("Agent is applying supplemental input to a model request", "run", r.id, "regeneration", r.regenerations, "inputs", len(inputs))
 	}
 	for _, input := range inputs {
-		r.round.AddAttachments(catalog, input.Attachments)
+		builtin.AddAttachments(r.round, catalog, input.Attachments)
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images})
 		r.consumed = append(r.consumed, input)
 	}

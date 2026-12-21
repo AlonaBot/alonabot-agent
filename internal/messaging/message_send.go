@@ -105,18 +105,12 @@ type messageDelivery struct {
 	ResendSafe        bool     `json:"resend_safe,omitempty"` // 仅明确拒绝或尚未尝试的投递可补发。
 }
 
-// sendMessage 校验并提交一条富消息，保留各物理投递状态、回执及已发送历史。
-func (r *Round) sendMessage(approve agenttools.Approval, arguments json.RawMessage) (string, error) {
+// SendMessage 校验并提交一条富消息，保留各物理投递状态、回执及已发送历史。
+func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMessage) (string, error) {
 	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
-	var input struct {
-		Parts []json.RawMessage `json:"parts"`
-	}
-	if err := agenthttpapi.DecodeMessageArguments(arguments, &input); err != nil {
-		return "", err
-	}
 	paths := []string{}
 	uploads := map[string]message.MediaSource{}
-	chain, parts, err := r.messageChain(input.Parts, uploads, &paths)
+	chain, parts, err := r.messageChain(rawParts, uploads, &paths)
 	if err != nil {
 		return "", err
 	}
@@ -150,7 +144,7 @@ func (r *Round) sendMessage(approve agenttools.Approval, arguments json.RawMessa
 		uploads[path] = source
 	}
 	if len(paths) > 0 {
-		chain, _, err = r.messageChain(input.Parts, uploads, new([]string))
+		chain, _, err = r.messageChain(rawParts, uploads, new([]string))
 		if err != nil {
 			return "", err
 		}
