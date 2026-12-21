@@ -256,7 +256,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return err
 	}
 
-	compression, err := agentcompression.NewCompressionContext(a.Compression, events.Context(c), db, session, settings.ResetGeneration, c.Config(), history, images)
+	compression, err := agentcompression.NewCompressionContext(a.Compression, events.Context(ctx), db, session, settings.ResetGeneration, c.Config(), history, images)
 	if err != nil {
 		reported = err
 		return compressionFailure(c, err)
@@ -303,6 +303,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	restore := a.imageRestorer(events.Context(c), db, captionModel, incoming, input.ImagePaths)
 	var attemptCaption *string
+	compression.Compressing = run.Compressing
 	h.Prepared = run.Prepared
 	h.RestoreImages = func(model *models.Model, current *provider.Message) {
 		run.SetVision(model.AcceptsImages())
