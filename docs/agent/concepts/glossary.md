@@ -17,7 +17,7 @@
 | Turn Skip（轮次跳过） | BeforeRun 返回 `RunPatch.Skip` 的状态；本轮不调用模型、不投递也不写历史，终态为 `silent`。 |
 | Body Stream（正文流） | 一段直接回复正文。执行任意工具前结束当前流并取得回执，后续正文开启新流。 |
 | Tool Call Record（工具调用记录） | `memory.ToolCallRecord` 保存工具名、操作键、状态、耗时及脱敏摘要，JSON 字段为 `tool_calls`。 |
-| Conversation Entry（会话条目） | `memory.Entry` 保存正文、图片引用、压缩检查点或冻结笔记，Go 字段 `Category` 沿用 `kind` JSON 键。 |
+| Conversation Entry（会话条目） | `memory.Entry` 保存正文、图片引用、压缩检查点或旧版冻结笔记（重放时跳过），Go 字段 `Category` 沿用 `kind` JSON 键。 |
 | Reset Generation（重置代次） | 会话 reset 时递增的状态；追加前核对它，避免已清空的历史重新出现。 |
 | Thinking Level（思考等级） | 模型声明的离散推理强度及默认值，来自手工配置或上游声明。选择按会话与模型保存在 `memory.Settings.ReasoningLevels`，reset 不清除。 |
 | Compression Checkpoint（压缩检查点） | 记录同一模式已覆盖的历史序号，后续请求使用其后的历史及滚动摘要。 |

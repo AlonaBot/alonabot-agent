@@ -137,9 +137,14 @@ func StoredImages(ctx context.Context, db *gorm.DB, session string, count uint64
 	return images, nil
 }
 
-// ReplayImages 构造历史模型消息并附上安全工具摘要，按能力恢复有效原图或占位。
-func ReplayImages(entry Entry, images map[uint64]Image, enabled bool) provider.Message {
-	result := provider.Message{Role: entry.Role, Content: entry.ModelText() + ToolCallSummary(entry.ToolCalls)}
+// ReplayEntry 单独重放工具记录和富消息回执，保留原始正文与图片的角色。
+func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.Message {
+	records := ToolCallSummary(entry.ToolCalls)
+	result := provider.Message{Role: entry.Role, Content: entry.ModelText()}
+	if entry.Category == RichCategory {
+		records = "\n[Message delivery] " + result.Content + records
+		result.Content = ""
+	}
 	if entry.EventHeader != "" {
 		result.Content = "[External history]\n" + entry.EventHeader + result.Content
 	}
@@ -165,7 +170,14 @@ func ReplayImages(entry Entry, images map[uint64]Image, enabled bool) provider.M
 	}
 
 	result.Content = ImageLegend(result.Content, entry.ImagePaths, attached)
-	return result
+	var messages []provider.Message
+	if result.Content != "" || len(result.Images) > 0 {
+		messages = append(messages, result)
+	}
+	if records != "" {
+		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: toolRecordHeader + records})
+	}
+	return messages
 }
 
 // AppendImages 核对重置代次后追加 Core 历史，再保存图片并登记会话。调用方须全程持有会话锁。

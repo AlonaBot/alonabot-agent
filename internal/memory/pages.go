@@ -84,7 +84,7 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 		if len(operations) == 0 {
 			return nil, 0, errcode.InvalidArgument.New("at least one non-empty entry is required")
 		}
-		if err := updateMemory(db, map[string]MemoryRecord{input.Target: scope}, operations); err != nil {
+		if err := updateMemory(db, map[string]MemoryRecord{input.Target: scope}, operations, ""); err != nil {
 			return nil, 0, err
 		}
 		record, err := readMemory(db, scope)
@@ -100,7 +100,7 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 	for i, operation := range input.Operations {
 		operations[i] = Operation{Target: input.Target, Op: operation.Op, Text: operation.Text, OldText: operation.OldText}
 	}
-	if err := updateMemory(db, map[string]MemoryRecord{input.Target: scope}, operations); err != nil {
+	if err := updateMemory(db, map[string]MemoryRecord{input.Target: scope}, operations, ""); err != nil {
 		return nil, 0, err
 	}
 	record, err := readMemory(db, scope)

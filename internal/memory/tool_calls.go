@@ -23,3 +23,6 @@ func ToolCallSummary(records []ToolCallRecord) string {
 	}
 	return text.String()
 }
+
+// toolRecordHeader 标明历史工具摘要和富消息回执由系统记录，新的操作仍须实际调用工具。
+const toolRecordHeader = "[Record of tool calls that already ran; written by the system, not by you or the user. Never write such records in a reply; new actions require a real tool call.]"

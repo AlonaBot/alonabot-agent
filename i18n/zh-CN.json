@@ -717,6 +717,10 @@
     "memory_enabled": {
       "description": "启用内置记忆"
     },
+    "memory_profile_scope": {
+      "description": "发言人档案可见范围",
+      "hint": "global 全局共享。per_chat 按聊天隔开，群聊只带入在本群写入的档案，本人私聊带入全部档案。"
+    },
     "chat_model": {
       "description": "对话模型"
     },

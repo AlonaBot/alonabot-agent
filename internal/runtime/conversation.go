@@ -180,7 +180,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return errors.Join(err, c.Reply(models.FormatServiceError(c, "agent.hook_error", err)))
 	}
 
-	// 3. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再冻结记忆。
+	// 3. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再读取记忆。
 	incoming := input.Images
 	imagesToSave := incoming
 	plainText := input.Text
@@ -236,7 +236,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return nil
 	}
 
-	// 在同一把锁内复核代次并初始化快照，避免钩子执行期间的重置被旧消息覆盖。
+	// 在同一把锁内复核代次并读取历史与记忆，避免钩子执行期间的重置被旧消息覆盖。
 	lock.Lock()
 	current, err := a.Memory.Settings(c, session, db)
 	if err != nil || current.ResetGeneration != settings.ResetGeneration {
@@ -244,7 +244,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return err
 	}
 	settings = current
-	history, profile, err := a.Memory.ConversationMemory(c, db, session, true)
+	history, memory, profile, err := a.Memory.ConversationMemory(c, db, session, true)
 	if err != nil {
 		lock.Unlock()
 		reported = err
@@ -261,11 +261,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	if err != nil {
 		reported = err
 		return compressionFailure(c, err)
-	}
-
-	memory := ""
-	if compression.Snapshot != nil {
-		memory = compression.Snapshot.Content
 	}
 
 	selected = a.Models.Model(runRequest.Input.Model)
@@ -370,18 +365,13 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	// 6. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
 	var usedCaption *string
 	run.BindRound(round)
-	full := func(request provider.Request) []provider.Message {
-		var messages []provider.Message
-		for _, entry := range compression.History {
-			messages = append(messages, agentmemory.ReplayImages(entry, images, true))
-		}
+	currentMessages := func(request provider.Request) []provider.Message {
 		// 钩子看到的是图片占位文本；消息未被钩子替换时，各模型尝试再经 prepare 附原图或转述。
 		viewTurn := agentcompression.CloneMessages(turnMessages)
 		if !h.RunRequestPatched {
 			viewTurn[0].Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), input.ImagePaths, make([]bool, len(incoming)))
 		}
-		messages = append(messages, viewTurn...)
-		return append(messages, request.Messages...)
+		return append(viewTurn, request.Messages...)
 	}
 
 	var usedModel string
@@ -391,7 +381,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		attempt := call
 		attempt.Context = run.Generation()
-		model, result, err := h.HookStream(attempt, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)(request, emit)
+		model, result, err := h.HookStream(attempt, selected, prompt, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			usedModel = model

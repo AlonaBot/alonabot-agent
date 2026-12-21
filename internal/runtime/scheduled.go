@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -214,12 +215,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, nil, "")
 		return runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search")), err
 	}, func(request provider.Request) []provider.Message {
-		var messages []provider.Message
-		for _, entry := range compression.History {
-			messages = append(messages, agentmemory.ReplayImages(entry, nil, false))
-		}
-		messages = append(messages, suffix...)
-		return append(messages, request.Messages...)
+		return append(slices.Clone(suffix), request.Messages...)
 	}, func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		return compression.Prepare(model, prefix, suffix, request, false)

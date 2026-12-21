@@ -110,11 +110,11 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 
-	// 3. 钩子放行后才持锁复核代次并冻结首次记忆快照，避免跳过的轮次改变历史。
+	// 3. 钩子放行后才持锁复核代次并读取历史与记忆，避免跳过的轮次改变历史。
 	lock := a.Memory.SessionLock(execution.HistoryKey)
 	var settings agentmemory.Settings
 	var history []agentmemory.Entry
-	var profile string
+	var memory, profile string
 	err = func() error {
 		lock.Lock()
 		defer lock.Unlock()
@@ -125,7 +125,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		if err := c.Target.CheckSettings(settings); err != nil {
 			return err
 		}
-		history, profile, err = a.Memory.ConversationMemory(c, db, execution.HistoryKey, c.Target.ReadProfile)
+		history, memory, profile, err = a.Memory.ConversationMemory(c, db, execution.HistoryKey, c.Target.ReadProfile)
 		return err
 	}()
 	if err != nil {
@@ -146,11 +146,6 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	skillText := ""
 	if len(skills) > 0 {
 		skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
-	}
-
-	memory := ""
-	if compression.Snapshot != nil {
-		memory = compression.Snapshot.Content
 	}
 
 	// 本轮没有入站事件，正文使用轮次来源标记。
@@ -219,18 +214,13 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		execution.Run.SetVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)
 	}
-	full := func(request provider.Request) []provider.Message {
-		var messages []provider.Message
-		for _, entry := range compression.History {
-			messages = append(messages, agentmemory.ReplayImages(entry, images, true))
-		}
+	currentMessages := func(request provider.Request) []provider.Message {
 		// 钩子看到图片占位文本；消息未被钩子替换时，各模型尝试再按实际能力附原图或转述。
 		viewTurn := agentcompression.CloneMessages(turnMessages)
 		if !h.RunRequestPatched && userIndex >= 0 {
 			viewTurn[userIndex].Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), execution.Input.ImagePaths, make([]bool, len(incoming)))
 		}
-		messages = append(messages, viewTurn...)
-		return append(messages, request.Messages...)
+		return append(viewTurn, request.Messages...)
 	}
 	prepare := func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		suffix := agentcompression.CloneMessages(turnMessages)
@@ -255,7 +245,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		}
 		attempt := c
 		attempt.Context = execution.Run.Generation()
-		model, result, err := h.HookStream(attempt, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)(request, emit)
+		model, result, err := h.HookStream(attempt, selected, prompt, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			if attemptCaption != nil {

@@ -16,6 +16,7 @@
 | `llm_service_allowed_plugins` | list | ["*"] | — | 允许生成文本的插件 |
 | `embedding_model` | string | — | — | 嵌入模型 |
 | `memory_enabled` | bool | true | ✓ | 启用内置记忆 |
+| `memory_profile_scope` | string | `global` | — | 管理员设置发言人档案范围。`global` 全局共享，`per_chat` 按聊天隔开。本人私聊始终带入全部档案。 |
 | `chat_model` | string | — | ✓ | 对话模型 |
 | `models` | list | — | — | 模型 |
 | `tool_search` | bool | true | ✓ | 工具搜索 |

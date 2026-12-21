@@ -10,7 +10,7 @@ const (
 	AgentPluginID = "alonabot-agent-official"
 	// SkillsInjectionKey 标识可用技能目录段落。
 	SkillsInjectionKey = "skills"
-	// MemoryInjectionKey 标识会话首次冻结的笔记段落。
+	// MemoryInjectionKey 标识本轮读取的笔记段落。
 	MemoryInjectionKey = "memory"
 	// ProfileInjectionKey 标识本轮用户档案段落。
 	ProfileInjectionKey = "profile"

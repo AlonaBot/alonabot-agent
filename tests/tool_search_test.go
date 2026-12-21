@@ -193,8 +193,19 @@ func TestToolSearch(t *testing.T) {
 							t.Error("definitions did not remain loaded")
 						}
 						delta["content"] = "running"
-						calls = []any{call(0, "remember", "Memory", `{"operations":[{"op":"add","target":"user","text":"remembered through Core"}]}`), call(1, "echo", "CallDeferred", `{"name":"mcp__echo__echo","arguments":"{\"external_schema_marker\":\"`+secret+`\"}"}`), call(2, "failure", external, `{}`)}
+						calls = []any{call(0, "remember", "Memory", `{"operations":[{"op":"add","target":"user","text":"remembered through Core"},{"op":"add","target":"memory","text":"weekly meeting"}]}`), call(1, "echo", "CallDeferred", `{"name":"mcp__echo__echo","arguments":"{\"external_schema_marker\":\"`+secret+`\"}"}`), call(2, "failure", external, `{}`)}
+					case 8:
+						if strings.Contains(restored.String(), "[Saved notes of this chat") || strings.Contains(restored.String(), "[Saved profile of the current speaker") {
+							t.Error("memory changed during the tool loop")
+						}
 					case 9:
+						textView := restored.String()
+						inputAt := strings.Index(textView, "next turn")
+						notesAt := strings.Index(textView, "[Saved notes of this chat")
+						profileAt := strings.Index(textView, "[Saved profile of the current speaker")
+						if inputAt < 0 || notesAt <= inputAt || profileAt <= notesAt || !strings.Contains(textView[notesAt:profileAt], "weekly meeting") || !strings.Contains(textView[profileAt:], "remembered through Core") {
+							t.Errorf("turn memory = %s", textView)
+						}
 						for _, name := range []string{echo, weather, external} {
 							if !strings.Contains(restored.String(), name+": ") {
 								t.Errorf("retained tool %s was not restored", name)

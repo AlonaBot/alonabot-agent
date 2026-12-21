@@ -864,6 +864,16 @@
     "default": true,
     "profile": true
   },
+  "memory_profile_scope": {
+    "type": "string",
+    "description": "Speaker profile visibility",
+    "hint": "global shares profiles across chats. With per_chat, groups see only entries created there. The speaker’s own private chat includes all entries.",
+    "options": [
+      "global",
+      "per_chat"
+    ],
+    "default": "global"
+  },
   "chat_model": {
     "type": "string",
     "description": "Chat model",

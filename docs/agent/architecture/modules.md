@@ -38,7 +38,7 @@
 
 服务延续的 `Event()` 为空。格式查询与显式发送使用延续方法携带父调用，禁止本地路径，追补附件按授权来源加入本轮目录。Core 保留插件链、Scopes、SendForbidden、Profile、Actor、默认目标和会话类型；确认沿用原 Actor 和默认目标。跨会话发送遵守会话准入，但实例许可和工具访问按当前 Agent 组件检查，未另查提交插件的许可。重入时跳过钩子。`BeforeRun` 的 `Skip` 使本轮静默结束且不写历史。`BeforeRequest` 替换消息后，插件轮次与交互对话共用 `imageRestorer`，按实际模型恢复图片或缓存的转述。
 
-提交绑定 `Settings.ResetGeneration`。`/new` 取消旧代次任务与队列，旧代次的 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。出队时先核对代次，`BeforeRun` 放行后才持锁复核并读取历史、冻结首次记忆快照。请求模型、执行每个工具及发送前均复核代次；`turn.Call.SendTo` 持会话锁完成核对与投递，压缩检查点发布和 `AppendImages` 写入时也复核原代次，失效时轮次报告 `FailedPrecondition`。
+提交绑定 `Settings.ResetGeneration`。`/new` 取消旧代次任务与队列，旧代次的 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。出队时先核对代次，`BeforeRun` 放行后才持锁复核并读取历史、聊天笔记和可见的发言人档案。请求模型、执行每个工具及发送前均复核代次；`turn.Call.SendTo` 持会话锁完成核对与投递，压缩检查点发布和 `AppendImages` 写入时也复核原代次，失效时轮次报告 `FailedPrecondition`。
 
 `toolloop.Loop.Run` 持有整轮消息、工具计数和已加载目录。每次请求前按顺序追加转向；最后一段投递后，`turn.Run.BeginModel` 在锁内取走迟到输入或关闭接收。正文和富消息经 `Round.OnDelivery` 直接记录投递尝试并发布 `sent`。轮次历史只记平台接受的内容，无 ID 也保留；部分成功按物理回执筛选完整片段。
 
@@ -48,6 +48,6 @@
 
 Core 通过私有 `agent.tasks.list` 读取跨会话快照，按历史键从 1 编排队位置，摘要只含阶段。`agent.tasks.cancel` 复用 `/stop` 的取消流程。交互轮次退出或插件领取结果后，登记表仅额外保留结束 ID 一个结果保留期，供管理端区分 `already_finished` 与 `not_found`。
 
-普通交互对话的正文发送器由轮次拥有。缓冲 channel 向 SDK Stream 交付增量；关闭当前段并等待回执后再执行工具。执行入口按顺序收集 `ToolCallRecord`，附到本轮最后一个 assistant 条目；普通对话的纯工具轮次也产生条目；插件轮次也保留纯工具操作，省去 `SendMessage` 的候选参数。后续请求追加紧凑安全文本摘要，协议私有重放载荷留在当前轮次。
+普通交互对话的正文发送器由轮次拥有。缓冲 channel 向 SDK Stream 交付增量；关闭当前段并等待回执后再执行工具。执行入口按顺序收集 `ToolCallRecord`，附到本轮最后一个 assistant 条目；普通对话的纯工具轮次也产生条目；插件轮次也保留纯工具操作，省去 `SendMessage` 的候选参数。后续请求将工具安全摘要和 `SendMessage` 的格式摘要、投递回执放入独立的 `user` 角色系统记录，助手正文只保留实际回复，协议私有重放载荷留在当前轮次。
 
-人格、技能、冻结记忆和插件注入进入系统提示；本轮档案和时间跟在输入之后。`ToolSearch` 通过结果提供参数定义，`CallDeferred` 按实际目标调用，钩子仍可逐项筛选。排版规则和轻量 `<available-deferred-tools>` 目录独立注入：前者按目标 Markdown 支持情况指导实际换行，后者只列名称和首行摘要。
+人格、技能和插件注入进入系统提示。聊天笔记、发言人档案和时间跟在本轮输入之后，笔记变化保留系统提示的缓存前缀。`ToolSearch` 通过结果提供参数定义，`CallDeferred` 按实际目标调用，钩子仍可逐项筛选。排版规则和轻量 `<available-deferred-tools>` 目录独立注入：前者按目标 Markdown 支持情况指导实际换行，后者只列名称和首行摘要。

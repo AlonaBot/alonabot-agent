@@ -43,7 +43,7 @@ type Context struct {
 	Compressing            func(*models.Model, provider.Request, int) // 进入压缩时发布本次请求的原始估算。
 	SkipAutomatic          bool                                       // 本轮自动摘要失败后，仅超预算时再次压缩。
 	Hooks                  CompactHooks
-	TurnContext            string                                                                                             // 本轮的用户档案、群聊发言人和时间，不写入历史或工具摘要。
+	TurnContext            string                                                                                             // 本轮固定的笔记、用户档案、群聊发言人和时间，不写入历史或工具摘要。
 	RetainTools            func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
 	DeferredNames          []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
 	Focus                  string
@@ -55,8 +55,7 @@ type Context struct {
 	generation             uint64 // 读取历史时的 reset 代次；发布检查点前与当前代次比对
 	Policy                 agentconfig.CompressionPolicy
 	configuredSummaryModel *models.Model
-	History                []agentmemory.Entry          // 按序号排列的普通历史，不含记忆快照和压缩检查点；压缩不修改它
-	Snapshot               *agentmemory.Entry           // 历史首条冻结的记忆快照；由调用方作为 memory 段放入 system 区，不随历史发送。nil 表示没有快照。
+	History                []agentmemory.Entry          // 按序号排列的普通历史，不含旧版冻结笔记和压缩检查点；压缩不修改它
 	images                 map[uint64]agentmemory.Image // 按图片编号索引的已保存图片；缺失的图片以占位文本重放，nil 表示全部缺失
 	covered                uint64                       // 已被检查点覆盖的最后一条历史序号（含）；0 表示没有覆盖
 	Summary                string                       // 覆盖范围内历史的滚动摘要；truncate 模式或尚未摘要时为空
@@ -67,7 +66,7 @@ type Context struct {
 	LastRequest            provider.Request             // 最近一次 Prepare 成功组装的请求，供响应成功后校准估算。
 }
 
-// NewCompressionContext 按有效压缩策略区分历史、冻结记忆与检查点，拒绝序号无效的检查点。
+// NewCompressionContext 按有效压缩策略区分历史与检查点，跳过旧版冻结笔记，拒绝序号无效的检查点。
 func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Config, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
 	// 1. 固定本轮策略和摘要模型，未指定时跟随每次实际尝试的模型。
 	policy, err := a.Configuration.Compression(values)
@@ -83,9 +82,7 @@ func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, ses
 	for _, entry := range entries {
 		switch entry.Category {
 		case agentmemory.MemorySnapshot:
-			if values.Bool("memory_enabled") {
-				state.Snapshot = new(entry)
-			}
+			continue
 		case compressionEntry:
 			if entry.Compression == nil || entry.Compression.ThroughSequence >= entry.Seq {
 				return nil, fmt.Errorf("%w: invalid compression checkpoint at sequence %d", ErrCompression, entry.Seq)
@@ -232,7 +229,7 @@ func (s *Context) Build(model *models.Model, prefix, suffix []provider.Message, 
 		request.Tools, s.DeferredNames, restored = s.RetainTools(history, request.Tools, s.Working)
 	}
 	for _, entry := range history {
-		messages = append(messages, agentmemory.ReplayImages(entry, s.images, model.AcceptsImages()))
+		messages = append(messages, agentmemory.ReplayEntry(entry, s.images, model.AcceptsImages())...)
 	}
 	messages = s.appendInput(messages, suffix)
 	if restored != "" {
@@ -246,13 +243,22 @@ func (s *Context) Build(model *models.Model, prefix, suffix []provider.Message, 
 	return request
 }
 
+// FullHistory 返回压缩前的完整历史消息，供钩子视图使用；一条带工具记录的历史可能对应两条消息。
+func (s *Context) FullHistory() []provider.Message {
+	var messages []provider.Message
+	for _, entry := range s.History {
+		messages = append(messages, agentmemory.ReplayEntry(entry, s.images, true)...)
+	}
+	return messages
+}
+
 // HistoryMessages 按下一轮请求的顺序返回摘要之后的历史消息，图片以占位文本重放；
 // contextWindow 为 0 时按历史条数上限截取，与 Prepare 的模型视图选择一致。
 func (s *Context) HistoryMessages(contextWindow int) []provider.Message {
 	entries := s.visibleHistory(contextWindow == 0)
 	messages := make([]provider.Message, 0, len(entries))
 	for _, entry := range entries {
-		messages = append(messages, agentmemory.ReplayImages(entry, nil, false))
+		messages = append(messages, agentmemory.ReplayEntry(entry, nil, false)...)
 	}
 	return messages
 }
@@ -400,7 +406,9 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 				break // /compact 且估算本未超出 target 时，不移除最后一个完整轮次。
 			}
 			for _, entry := range history[end:next] {
-				removed += estimateMessage(agentmemory.ReplayImages(entry, s.images, model.AcceptsImages()))
+				for _, message := range agentmemory.ReplayEntry(entry, s.images, model.AcceptsImages()) {
+					removed += estimateMessage(message)
+				}
 			}
 			end = next
 		}
@@ -413,7 +421,9 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 			input.Mode = hook.CompactSummary
 		}
 		for _, entry := range history[:end] {
-			input.Records = append(input.Records, hook.CompactRecord{Speaker: entry.Speaker, Role: hook.Role(entry.Role), Text: agentmemory.ReplayImages(entry, nil, false).Content})
+			for _, message := range agentmemory.ReplayEntry(entry, nil, false) {
+				input.Records = append(input.Records, hook.CompactRecord{Speaker: entry.Speaker, Role: hook.Role(message.Role), Text: message.Content})
+			}
 		}
 		if err := s.Hooks.BeforeCompact(s.ctx, &input); err != nil {
 			return false, err
@@ -421,11 +431,12 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 		if s.Policy.Mode == agentconfig.CompressionSummary {
 			messages := make([]provider.Message, 0, end)
 			for _, entry := range history[:end] {
-				message := agentmemory.ReplayImages(entry, s.images, s.summaryModel(model).AcceptsImages())
-				if entry.Speaker != "" {
-					message.Content = "[Speaker: " + entry.Speaker + "]\n" + message.Content
+				for _, message := range agentmemory.ReplayEntry(entry, s.images, s.summaryModel(model).AcceptsImages()) {
+					if entry.Speaker != "" {
+						message.Content = "[Speaker: " + entry.Speaker + "]\n" + message.Content
+					}
+					messages = append(messages, message)
 				}
-				messages = append(messages, message)
 			}
 			summaryContext := *s
 			if input.Focus != "" {
