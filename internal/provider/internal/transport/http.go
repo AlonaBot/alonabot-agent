@@ -55,7 +55,8 @@ func (c *Connection) RequestOnce(ctx context.Context, method string, endpoint *u
 	return response, nil
 }
 
-// DecodeJSON 验证单次模型响应的 JSON 布局，并识别上游声明的错误。
+// DecodeJSON 将响应体中的单个 JSON 值解码到 result 指向的变量中。
+// 如果响应包含多余内容，或顶层 error 字段非 null，则在写入 result 前返回错误。
 func (c *Connection) DecodeJSON(body io.Reader, result any) error {
 	var payload json.RawMessage
 	decoder := json.NewDecoder(body)
