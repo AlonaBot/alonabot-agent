@@ -19,6 +19,7 @@ import (
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
@@ -80,7 +81,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	c := execution.call
 
 	// 1. 校验对话模型与出队时的会话代次。
-	selected := a.Configuration.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return fmt.Errorf("agent turn has no configured chat model")
 	}
@@ -120,7 +121,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		return nil
 	}
 
-	selected = a.Configuration.Model(request.Input.Model)
+	selected = a.Models.Model(request.Input.Model)
 	prompt = request.Input.System
 	var turnMessages []provider.Message
 	for _, m := range request.Input.Messages {
@@ -227,11 +228,11 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 	}
 
 	// 5. 每次模型尝试按实际模型能力附原图、转述或占位，钩子视图只携带媒体描述。
-	captionModel := a.Configuration.Model(c.Config().String("image_caption_model"))
+	captionModel := a.Models.Model(c.Config().String("image_caption_model"))
 	restore := a.imageRestorer(h.Records.Context(c), db, captionModel, incoming, execution.turnInput.ImagePaths)
 	var attemptCaption *string
 	h.Prepared = execution.run.prepared
-	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
+	h.RestoreImages = func(model *models.Model, current *provider.Message) {
 		execution.run.setVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)
 	}
@@ -248,7 +249,7 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		messages = append(messages, viewTurn...)
 		return append(messages, request.Messages...)
 	}
-	prepare := func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
+	prepare := func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		suffix := agentcompression.CloneMessages(turnMessages)
 		if userIndex >= 0 && (!h.RunRequestPatched || len(incoming) > 0) {
 			current := provider.Message{Role: provider.RoleUser, Content: plainText}
@@ -274,13 +275,13 @@ func (a *Engine) turnRound(execution *turnExecution, h *agenthooks.Run, outcome 
 		attempt.Context = execution.run.generation
 		model, result, err := h.HookStream(attempt, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
-			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
+			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			if attemptCaption != nil {
 				usedCaption = attemptCaption
 			}
 		}
 		// 实际尝试过的最终模型一并保留，流式失败或回退失败时也非空；从未请求模型时保持为空。
-		if err == nil || agentconfig.AttemptedModel(err) {
+		if err == nil || models.AttemptedModel(err) {
 			outcome.result.Model = model
 		}
 		execution.progress(outcome.snapshot(h))

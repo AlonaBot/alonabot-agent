@@ -1,4 +1,4 @@
-package config
+package models
 
 import (
 	"bytes"
@@ -9,20 +9,15 @@ import (
 	"log/slog"
 	"slices"
 
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
 
-const (
-	formatKeep = "keep"
-	formatJPEG = "jpeg"
-	formatPNG  = "png"
-)
-
 // fitImages 在副本上按模型调整图片：无视觉能力时去掉工具查看的图片，否则缩放超限图片；失败时保留原图。
 func (m *Model) fitImages(messages []provider.Message) []provider.Message {
-	if m.imageMaxEdge == 0 && m.AcceptsImages() {
+	if m.ImageMaxEdge == 0 && m.AcceptsImages() {
 		return messages
 	}
 	out := slices.Clone(messages)
@@ -31,7 +26,7 @@ func (m *Model) fitImages(messages []provider.Message) []provider.Message {
 			out[i].Images = nil
 			continue
 		}
-		if m.imageMaxEdge == 0 {
+		if m.ImageMaxEdge == 0 {
 			continue
 		}
 		out[i].Images = slices.Clone(msg.Images)
@@ -55,7 +50,7 @@ func (m *Model) resizeImage(src provider.Image) (provider.Image, error) {
 		return src, err
 	}
 	edge := max(size.Width, size.Height)
-	if edge <= m.imageMaxEdge {
+	if edge <= m.ImageMaxEdge {
 		return src, nil
 	}
 
@@ -64,22 +59,22 @@ func (m *Model) resizeImage(src provider.Image) (provider.Image, error) {
 	if err != nil {
 		return src, err
 	}
-	scale := func(n int) int { return max(1, (n*m.imageMaxEdge+edge/2)/edge) }
+	scale := func(n int) int { return max(1, (n*m.ImageMaxEdge+edge/2)/edge) }
 	dst := image.NewRGBA(image.Rect(0, 0, scale(size.Width), scale(size.Height)))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), frame, image.Rect(0, 0, size.Width, size.Height), draw.Src, nil)
 
 	// 3. keep 对缺少目标编码器的格式按透明度选择静态格式。
-	if m.imageFormat != formatKeep {
-		format = m.imageFormat
-	} else if format != formatJPEG && format != formatPNG {
-		format = formatPNG
+	if m.ImageFormat != config.ImageKeep {
+		format = m.ImageFormat
+	} else if format != config.ImageJPEG && format != config.ImagePNG {
+		format = config.ImagePNG
 		if dst.Opaque() {
-			format = formatJPEG
+			format = config.ImageJPEG
 		}
 	}
 	var buf bytes.Buffer
-	if format == formatJPEG {
-		err = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: m.imageQuality})
+	if format == config.ImageJPEG {
+		err = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: m.ImageQuality})
 	} else {
 		err = png.Encode(&buf, dst)
 	}

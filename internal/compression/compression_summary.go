@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -37,7 +37,7 @@ func summarySource(entry provider.Message, vision bool) (string, []provider.Imag
 }
 
 // summarize 按模型容量分批生成滚动摘要，每批保留来源、完整输出和实际用量。
-func (s *Context) summarize(model *agentconfig.Model, previous string, sources []provider.Message, outputBudget int) (string, error) {
+func (s *Context) summarize(model *models.Model, previous string, sources []provider.Message, outputBudget int) (string, error) {
 	if model.ContextWindow == 0 {
 		return "", fmt.Errorf("configure context_window for compression model %s", model.Name)
 	}
@@ -105,7 +105,7 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 			started := time.Now()
 			slog.Info(fmt.Sprintf("Agent is requesting compression model %s", model.Name), "model", model.Name)
 			var output strings.Builder
-			stream := s.agent.Configuration.RetryStream(s.ctx, model, false, nil, nil, nil)
+			stream := s.agent.Models.RetryStream(s.ctx, model, false, nil, nil, nil)
 			_, result, err := stream(request, func(event provider.Event) error {
 				if event.ToolCall != nil {
 					return fmt.Errorf("compression model %s returned a tool call", model.Name)
@@ -117,8 +117,8 @@ func (s *Context) summarize(model *agentconfig.Model, previous string, sources [
 				return "", fmt.Errorf("summarize context with model %s: %w", model.Name, err)
 			}
 
-			if err := agentconfig.RecordUsage(s.ctx, s.db, model.Name, time.Now(), result.Usage); err != nil {
-				return "", fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, err)
+			if err := models.RecordUsage(s.ctx, s.db, model.Name, time.Now(), result.Usage); err != nil {
+				return "", fmt.Errorf("%w: %w", models.ErrModelUsage, err)
 			}
 			s.agent.Calibrate(model, request, result.Usage)
 

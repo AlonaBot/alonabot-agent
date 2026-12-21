@@ -178,7 +178,7 @@ func (s *TurnService) cancelRun(ctx context.Context, r *turnRun) bool {
 	}
 	s.mutex.Unlock()
 	if pending {
-		events := records.New(ctx, r.id, r.id, s.Engine.Configuration.Sanitize)
+		events := records.New(ctx, r.id, r.id, s.Engine.Models.Sanitize)
 		s.finish(events.Context(ctx), r, turnOutcome{err: context.Canceled})
 	}
 	return true

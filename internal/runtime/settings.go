@@ -81,7 +81,7 @@ func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, args struct {
 	}
 
 	// 1. 按 Profile 的对话模型回答；本轮模型可被钩子替换，实际请求使用被替换模型自己的等级与默认值。
-	selected := a.Configuration.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return c.Reply(c.T("agent.no_model"))
 	}
@@ -176,15 +176,9 @@ func (a *Engine) selectModel(c *sdk.CommandContext, args selectionArgs) error {
 	name := commandText(args.Name)
 	c.StopPropagation()
 	if name == "" {
-		var names []string
-		for _, model := range a.Configuration.Catalog {
-			if model.ModelType == agentconfig.ModelChat {
-				names = append(names, model.Name)
-			}
-		}
-		return c.Reply(c.T("agent.models", "names", strings.Join(names, ", ")))
+		return c.Reply(c.T("agent.models", "names", strings.Join(a.Models.ChatNames(), ", ")))
 	}
-	if selected := a.Configuration.Model(name); selected == nil || selected.ModelType != agentconfig.ModelChat {
+	if selected := a.Models.Model(name); selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return c.Reply(c.T("agent.unknown_model", "name", name))
 	}
 	return agentpersonas.SetProfile(c, "chat_model", name)

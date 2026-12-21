@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
@@ -39,37 +40,44 @@ type CompactHooks interface {
 
 // Context 保存一轮的原始历史与可压缩视图；成功 Prepare 后整体替换，失败保留上一份视图。
 type Context struct {
-	Hooks          CompactHooks
-	TurnContext    string                                                                                             // 本轮固定的用户档案和时间，不写入历史或工具摘要。
-	RetainTools    func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
-	DeferredNames  []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
-	Focus          string
-	pending        []hook.CompactOutcome
-	agent          *Coordinator
-	ctx            context.Context
-	db             *gorm.DB
-	session        string
-	generation     uint64 // 读取历史时的 reset 代次；发布检查点前与当前代次比对
-	Policy         agentconfig.CompressionPolicy
-	History        []agentmemory.Entry          // 按序号排列的普通历史，不含记忆快照和压缩检查点；压缩不修改它
-	Snapshot       *agentmemory.Entry           // 历史首条冻结的记忆快照；由调用方作为 memory 段放入 system 区，不随历史发送。nil 表示没有快照。
-	images         map[uint64]agentmemory.Image // 按图片编号索引的已保存图片；缺失的图片以占位文本重放，nil 表示全部缺失
-	covered        uint64                       // 已被检查点覆盖的最后一条历史序号（含）；0 表示没有覆盖
-	Summary        string                       // 覆盖范围内历史的滚动摘要；truncate 模式或尚未摘要时为空
-	Working        []provider.Message           // 本轮原样发送的转向、回复与工具活动
-	WorkingCount   int                          // 调用方 request.Messages 中已并入 working 的条数；prepare 只追加其后的新消息
-	WorkingSummary string                       // 已移出 working 的工具活动摘要；truncate 模式下为空
-	warnedCapacity map[string]bool              // 已警告缺少 context_window 的模型名，每轮每个模型只警告一次
-	LastRequest    provider.Request             // 最近一次 prepare 实际发送的请求；成功响应后据此校准估算
+	Hooks                  CompactHooks
+	TurnContext            string                                                                                             // 本轮固定的用户档案和时间，不写入历史或工具摘要。
+	RetainTools            func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
+	DeferredNames          []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
+	Focus                  string
+	pending                []hook.CompactOutcome
+	agent                  *Coordinator
+	ctx                    context.Context
+	db                     *gorm.DB
+	session                string
+	generation             uint64 // 读取历史时的 reset 代次；发布检查点前与当前代次比对
+	Policy                 agentconfig.CompressionPolicy
+	configuredSummaryModel *models.Model
+	History                []agentmemory.Entry          // 按序号排列的普通历史，不含记忆快照和压缩检查点；压缩不修改它
+	Snapshot               *agentmemory.Entry           // 历史首条冻结的记忆快照；由调用方作为 memory 段放入 system 区，不随历史发送。nil 表示没有快照。
+	images                 map[uint64]agentmemory.Image // 按图片编号索引的已保存图片；缺失的图片以占位文本重放，nil 表示全部缺失
+	covered                uint64                       // 已被检查点覆盖的最后一条历史序号（含）；0 表示没有覆盖
+	Summary                string                       // 覆盖范围内历史的滚动摘要；truncate 模式或尚未摘要时为空
+	Working                []provider.Message           // 本轮原样发送的转向、回复与工具活动
+	WorkingCount           int                          // 调用方 request.Messages 中已并入 working 的条数；prepare 只追加其后的新消息
+	WorkingSummary         string                       // 已移出 working 的工具活动摘要；truncate 模式下为空
+	warnedCapacity         map[string]bool              // 已警告缺少 context_window 的模型名，每轮每个模型只警告一次
+	LastRequest            provider.Request             // 最近一次 prepare 实际发送的请求；成功响应后据此校准估算
 }
 
 // NewCompressionContext 按有效压缩策略区分历史、冻结记忆与检查点，拒绝序号无效的检查点。
 func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Config, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
+	// 1. 固定本轮策略和摘要模型，未指定时跟随每次实际尝试的模型。
 	policy, err := a.Configuration.Compression(values)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCompression, err)
 	}
 	state := &Context{agent: a, ctx: ctx, db: db, session: session, generation: generation, Policy: policy, images: images, warnedCapacity: make(map[string]bool)}
+	if policy.ModelName != "" {
+		state.configuredSummaryModel = a.Models.Model(policy.ModelName)
+	}
+
+	// 2. 仅恢复与当前压缩模式匹配的检查点。
 	for _, entry := range entries {
 		switch entry.Category {
 		case agentmemory.MemorySnapshot:
@@ -121,7 +129,7 @@ func estimateMessage(entry provider.Message) int {
 }
 
 // Estimate 应用当前模型的 EMA 系数估算输入 token，未校准模型使用系数 1。
-func (a *Coordinator) Estimate(model *agentconfig.Model, request provider.Request) int {
+func (a *Coordinator) Estimate(model *models.Model, request provider.Request) int {
 	multiplier := 1.0
 	if stored, ok := a.tokenEstimates.Load(model.Name); ok {
 		multiplier = stored.(float64)
@@ -130,7 +138,7 @@ func (a *Coordinator) Estimate(model *agentconfig.Model, request provider.Reques
 }
 
 // Calibrate 将一次实际输入用量并入有界 EMA，后续正常样本可降低异常高估。
-func (a *Coordinator) Calibrate(model *agentconfig.Model, request provider.Request, usage *provider.Usage) {
+func (a *Coordinator) Calibrate(model *models.Model, request provider.Request, usage *provider.Usage) {
 	if usage == nil || usage.InputTokens == nil || *usage.InputTokens <= 0 {
 		return
 	}
@@ -197,7 +205,7 @@ func (s *Context) visibleHistory(legacy bool) []agentmemory.Entry {
 }
 
 // RetainedHistory 返回当前模型能重放的历史轮次，跳过压缩和容量限制移除的条目。
-func (s *Context) RetainedHistory(model *agentconfig.Model) []agentmemory.Entry {
+func (s *Context) RetainedHistory(model *models.Model) []agentmemory.Entry {
 	return s.visibleHistory(model.ContextWindow == 0)
 }
 
@@ -211,7 +219,7 @@ func (s *Context) appendInput(messages, suffix []provider.Message) []provider.Me
 }
 
 // Build 按固定前缀、摘要、历史、本轮输入和工具活动顺序组装 Provider 消息。
-func (s *Context) Build(model *agentconfig.Model, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
+func (s *Context) Build(model *models.Model, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
 	messages := slices.Clone(prefix)
 	if !legacy && s.Summary != "" {
 		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier conversation summary]\n" + s.Summary})
@@ -248,7 +256,7 @@ func (s *Context) HistoryMessages(contextWindow int) []provider.Message {
 }
 
 // Prepare 在副本上裁剪或摘要上下文，成功后整体发布模型视图及必要检查点。
-func (s *Context) Prepare(model *agentconfig.Model, prefix, suffix []provider.Message, request provider.Request, force bool) (provider.Request, error) {
+func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message, request provider.Request, force bool) (provider.Request, error) {
 	// 1. 在候选副本上并入本轮新的工具循环消息，失败时 s 不变。模型未配置 context_window 时按条数截取历史（force 报错）；
 	// 估算未达阈值且非 force 时直接返回，都不压缩。
 	candidate := *s
@@ -349,15 +357,15 @@ func historyTurnEnd(history []agentmemory.Entry, start int) int {
 }
 
 // summaryModel 优先使用配置的摘要模型，未指定时沿用当前实际模型。
-func (s *Context) summaryModel(model *agentconfig.Model) *agentconfig.Model {
-	if s.Policy.Model != nil {
-		return s.Policy.Model
+func (s *Context) summaryModel(model *models.Model) *models.Model {
+	if s.configuredSummaryModel != nil {
+		return s.configuredSummaryModel
 	}
 	return model
 }
 
 // reduce 逐步压缩最早历史轮次、工具活动及过长结果，保留当前输入与工具定义。
-func (s *Context) reduce(model *agentconfig.Model, target, needed int, force bool) (bool, error) {
+func (s *Context) reduce(model *models.Model, target, needed int, force bool) (bool, error) {
 	// 1. 从最早的完整轮次起移除历史；summary 模式先把移除部分并入历史摘要。
 	history := s.visibleHistory(false)
 	if len(history) > 0 {
@@ -507,6 +515,7 @@ func (s *Context) publish() (bool, error) {
 // Coordinator 拥有每个模型的 EMA 校准状态，借用配置和会话存储完成预算管理。
 type Coordinator struct {
 	Configuration  *agentconfig.Configuration
+	Models         *models.Registry
 	Memory         *agentmemory.Store
 	tokenEstimates sync.Map
 }

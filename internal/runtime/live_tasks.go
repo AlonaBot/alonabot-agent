@@ -12,7 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -26,7 +26,7 @@ type taskState struct {
 }
 
 // initializeTask 在登记前从已解析的会话和 Profile 固定初始目标。
-func (r *turnRun) initializeTask(profile string, model *config.Model) {
+func (r *turnRun) initializeTask(profile string, model *models.Model) {
 	_, _, chat, _, _ := message.ParseSID(r.target.sid)
 	plugin := r.caller
 	if plugin == "" {
@@ -51,7 +51,7 @@ func (r *turnRun) setPhase(phase string) {
 }
 
 // prepared 按每次尝试的最终请求估算输入，回退时整体替换快照。
-func (r *turnRun) prepared(model *config.Model, request provider.Request) {
+func (r *turnRun) prepared(model *models.Model, request provider.Request) {
 	estimate := r.service.Engine.Compression.Estimate(model, request)
 	r.service.mutex.Lock()
 	defer r.service.mutex.Unlock()

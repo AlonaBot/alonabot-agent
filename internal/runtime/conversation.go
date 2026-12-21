@@ -24,6 +24,7 @@ import (
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
@@ -47,7 +48,7 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_bare_mention") || c.Config().Bool("merge_messages")) {
 			return nil
 		}
-		selected := a.Configuration.Model(c.Config().String("chat_model"))
+		selected := a.Models.Model(c.Config().String("chat_model"))
 		if selected == nil || selected.ModelType != agentconfig.ModelChat {
 			missingChatModel.Do(func() {
 				slog.Warn("Agent skipped a triggered conversation because no default chat model is available; set a default chat model on the WebUI Models page")
@@ -78,7 +79,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	arrived := time.Now()
 
 	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
-	selected := a.Configuration.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		if !explicit {
 			slog.Debug("Skipping free chat because no chat model is configured")
@@ -140,7 +141,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	service.mutex.Unlock()
 	input, err := agentmessaging.ReadConversationInput(c, chain, explicit, path)
 	if err != nil {
-		return c.Reply(agentconfig.FormatErrorSummary(c, "agent.input_error", err))
+		return c.Reply(models.FormatErrorSummary(c, "agent.input_error", err))
 	}
 	ctx, cancel := context.WithCancel(c)
 	defer cancel()
@@ -237,7 +238,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 			return ctx.Err()
 		}
 	}
-	events := records.New(c, id, id, a.Configuration.Sanitize)
+	events := records.New(c, id, id, a.Models.Sanitize)
 	events.Event("queue", "queued")
 	var reported error
 	var candidate string
@@ -273,7 +274,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		defer func() { h.AfterRun(c, errors.Join(reported, turnError)); candidate, silent = h.Result.Text, h.Skip }()
 	}
 	if err != nil {
-		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
+		return errors.Join(err, c.Reply(models.FormatServiceError(c, "agent.hook_error", err)))
 	}
 
 	// 3. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再冻结记忆。
@@ -324,7 +325,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
+		return errors.Join(err, c.Reply(models.FormatServiceError(c, "agent.hook_error", err)))
 	}
 
 	// BeforeRun 要求静默结束时本轮不调用模型、不写历史，也不再投递任何正文。
@@ -368,7 +369,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		return agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
 	}
 
-	selected = a.Configuration.Model(runRequest.Input.Model)
+	selected = a.Models.Model(runRequest.Input.Model)
 	prompt = runRequest.Input.System
 	var turnMessages []provider.Message
 	for _, m := range runRequest.Input.Messages {
@@ -396,16 +397,16 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	}
 	var prefix []provider.Message
 	captionName := c.Config().String("image_caption_model")
-	captionModel := a.Configuration.Model(captionName)
+	captionModel := a.Models.Model(captionName)
 
 	restore := a.imageRestorer(events.Context(c), db, captionModel, incoming, input.ImagePaths)
 	var attemptCaption *string
 	h.Prepared = run.prepared
-	h.RestoreImages = func(model *agentconfig.Model, current *provider.Message) {
+	h.RestoreImages = func(model *models.Model, current *provider.Message) {
 		run.setVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)
 	}
-	prepare := func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
+	prepare := func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
 		current := provider.Message{Role: provider.RoleUser, Content: plainText}
 		h.RestoreImages(model, &current)
@@ -430,7 +431,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		slog.Error("tool directory failed", "error", err)
 		reported = err
-		return c.Reply(agentconfig.FormatServiceError(c, "agent.tools_error", err))
+		return c.Reply(models.FormatServiceError(c, "agent.tools_error", err))
 	}
 
 	round, err := agentmessaging.NewMessageRound(call, agentmessaging.Target{SID: c.Session()}, c, input.Attachments)
@@ -453,7 +454,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	if runRequest.Tools != nil {
 		if err := agenthooks.FilterRunTools(&catalog, runRequest.Tools.Names); err != nil {
-			return errors.Join(err, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", err)))
+			return errors.Join(err, c.Reply(models.FormatServiceError(c, "agent.hook_error", err)))
 		}
 	}
 
@@ -490,7 +491,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		attempt.Context = run.generation
 		model, result, err := h.HookStream(attempt, selected, prompt, base, full, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
-			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
+			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			usedModel = model
 		}
 		if err == nil && attemptCaption != nil {
@@ -552,19 +553,19 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 		var hookFailure *agenthooks.Failure
 		if errors.As(providerError, &hookFailure) {
-			return errors.Join(providerError, c.Reply(agentconfig.FormatServiceError(c, "agent.hook_error", providerError)))
+			return errors.Join(providerError, c.Reply(models.FormatServiceError(c, "agent.hook_error", providerError)))
 		}
 		if errors.Is(providerError, agentcompression.ErrCompression) {
 			reported = providerError
 			return compressionFailure(c, providerError)
 		}
-		if errors.Is(providerError, agentconfig.ErrModelUsage) {
+		if errors.Is(providerError, models.ErrModelUsage) {
 			return providerError
 		}
 
 		slog.Error("provider conversation failed", "error", providerError)
 		reported = providerError
-		return c.Reply(agentconfig.FormatProviderError(c, providerError))
+		return c.Reply(models.FormatProviderError(c, providerError))
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-package config
+package models
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
@@ -59,7 +60,7 @@ func modalities(raw []string) []string {
 			v = "file"
 		}
 		switch v {
-		case ModalityImage, "file", "audio", "video":
+		case config.ModalityImage, "file", "audio", "video":
 			if !slices.Contains(out, v) {
 				out = append(out, v)
 			}
@@ -104,7 +105,7 @@ func scanCatalog(r io.Reader, visit func(catalogVendor) bool) error {
 }
 
 // fetchCatalog 用根代理拉取公共目录；304 时保留对应模型的已存匹配。
-func (a *Configuration) fetchCatalog(ctx context.Context, tag string, visit func(catalogVendor) bool) (string, bool, error) {
+func (a *Registry) fetchCatalog(ctx context.Context, tag string, visit func(catalogVendor) bool) (string, bool, error) {
 	client := newProviderClient(provider.Connection{ProxyURL: a.proxyURL})
 	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, catalogURL, nil)
@@ -138,7 +139,7 @@ func (v catalogVendor) entry(id string) catalogEntry {
 }
 
 // SearchCatalog 按完整路径、显示名或标准名查找可供管理员选择的条目。
-func (a *Configuration) SearchCatalog(w http.ResponseWriter, r *http.Request) {
+func (a *Registry) SearchCatalog(w http.ResponseWriter, r *http.Request) {
 	q := normalize(r.URL.Query().Get("q"))
 	entries := []catalogEntry{}
 	_, _, err := a.fetchCatalog(r.Context(), "", func(v catalogVendor) bool {
@@ -179,7 +180,7 @@ type matcher struct {
 func newMatcher(m Model) *matcher {
 	base, _ := url.Parse(m.Provider.keys[0].connection.BaseURL)
 	id := normalize(m.Model)
-	return &matcher{base: base, manual: normalize(m.catalogEntry), id: id, suffix: id[strings.LastIndex(id, "/")+1:], pathLength: -1, exact: map[string]catalogEntry{}, short: map[string]catalogEntry{}}
+	return &matcher{base: base, manual: normalize(m.CatalogEntry), id: id, suffix: id[strings.LastIndex(id, "/")+1:], pathLength: -1, exact: map[string]catalogEntry{}, short: map[string]catalogEntry{}}
 }
 
 // collect 先按路径段选择最长的 API 前缀，同时只保留命中原名或末段的条目。

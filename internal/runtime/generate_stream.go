@@ -12,7 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
-	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
@@ -20,7 +20,7 @@ import (
 // GenerateStream 应用请求级钩子并交付有序文本增量，发送失败时取消上游并保留部分结果。
 func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(llm.Delta) error) (response llm.Response, generationError error) {
 	// 1. 与 generate 共用 prepareGenerate，完成准入、模型选择和请求组装。
-	run := records.New(c, "", "", a.Configuration.Sanitize)
+	run := records.New(c, "", "", a.Models.Sanitize)
 	run.Event("run", "running")
 	defer func() { run.Finish(response.Text, false, generationError) }()
 	selected, request, err := a.prepareGenerate(c, input)
@@ -60,7 +60,7 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	})
 
 	// 4. 以已交付文本构造响应，合并 Provider 与交付错误；有用量时填入并写入用量表，再记录完成或失败日志。
-	selected = a.Configuration.Model(actual)
+	selected = a.Models.Model(actual)
 	response = h.GenerateResponse(actual, delivered.String(), result.StopReason)
 	if err != nil && deliveryError == nil {
 		err = fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
@@ -70,9 +70,9 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	if result.Usage != nil {
 		db, openError := gormdb.Open(c)
 		if openError != nil {
-			err = errors.Join(err, fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, openError))
-		} else if usageError := agentconfig.RecordUsage(c, db, selected.Name, time.Now(), result.Usage); usageError != nil {
-			err = errors.Join(err, fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, usageError))
+			err = errors.Join(err, fmt.Errorf("%w: %w", models.ErrModelUsage, openError))
+		} else if usageError := models.RecordUsage(c, db, selected.Name, time.Now(), result.Usage); usageError != nil {
+			err = errors.Join(err, fmt.Errorf("%w: %w", models.ErrModelUsage, usageError))
 		}
 	}
 
@@ -82,7 +82,7 @@ func (a *Engine) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(
 	}
 
 	if err != nil {
-		slog.Warn(fmt.Sprintf("Agent model %s failed: %s", selected.Name, agentconfig.ProviderErrorCategory(err)), fields...)
+		slog.Warn(fmt.Sprintf("Agent model %s failed: %s", selected.Name, models.ProviderErrorCategory(err)), fields...)
 	} else {
 		slog.Info(fmt.Sprintf("Agent model %s completed", selected.Name), fields...)
 	}

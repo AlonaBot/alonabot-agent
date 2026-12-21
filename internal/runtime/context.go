@@ -74,7 +74,7 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 			return agentapi.Context{}, err
 		}
 		contextWindow := 0
-		if selected := a.Configuration.Model(c.Config().String("chat_model")); selected != nil && selected.ModelType == agentconfig.ModelChat {
+		if selected := a.Models.Model(c.Config().String("chat_model")); selected != nil && selected.ModelType == agentconfig.ModelChat {
 			contextWindow = selected.ContextWindow
 			result.ReasoningEffort = selected.ReasoningLevel(settings.ReasoningLevels[selected.Name])
 		}

@@ -1,4 +1,4 @@
-package config
+package models
 
 import (
 	"context"
@@ -6,15 +6,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-// UsageEnabled 按当前 Profile 决定是否开放本人用量查询。
-func UsageEnabled(values config.Config) bool { return values.Bool("usage_enabled") }
 
 // ModelUsage 按模型和本地日期累计输入输出 token。
 type ModelUsage struct {

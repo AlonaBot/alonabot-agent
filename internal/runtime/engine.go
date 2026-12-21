@@ -8,6 +8,7 @@ import (
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/personas"
 	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tasks"
@@ -18,6 +19,7 @@ import (
 // Engine 组合对话所需领域对象，编排交互、任务和模型服务，锁和连接由各领域持有。
 type Engine struct {
 	Configuration *agentconfig.Configuration
+	Models        *models.Registry
 	Memory        *memory.Store
 	Skills        *skills.Directory
 	Personas      *personas.Store

@@ -71,7 +71,7 @@ func (a *Engine) status(c *sdk.CommandContext) error {
 	if task.Model == "" {
 		model = c.T("agent.status.pending")
 		contextLabel = "agent.status.history"
-		if target := a.Configuration.Model(task.TargetModel); target != nil {
+		if target := a.Models.Model(task.TargetModel); target != nil {
 			db, err := gormdb.Open(c)
 			if err != nil {
 				return err

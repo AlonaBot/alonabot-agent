@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/mcp"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/pages"
 	"github.com/AlonaBot/alonabot-agent/internal/personas"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime"
@@ -31,6 +32,7 @@ func Register(p *sdk.Plugin) {
 	// 1. 建立领域状态和单向依赖；MCP 目录变化由工具目录拥有者上报。
 	p.OnConfigLoad(config.MigrateModels)
 	configuration := &config.Configuration{}
+	registry := &models.Registry{}
 	store := &memory.Store{}
 	directory := &skills.Directory{}
 	personaStore := &personas.Store{}
@@ -38,21 +40,21 @@ func Register(p *sdk.Plugin) {
 	operations := &tools.Reporter{MCP: connections, Builtins: builtin.Operations}
 	connections.Changed = operations.Changed
 	operations.Sanitize = func(text string) string {
-		text = configuration.Sanitize(text)
+		text = registry.Sanitize(text)
 		for _, peer := range connections.Snapshot() {
 			text = peer.Config.Sanitize(text)
 		}
 		return text
 	}
-	coordinator := &compression.Coordinator{Configuration: configuration, Memory: store}
-	dispatcher := &hooks.Dispatcher{Configuration: configuration}
-	engine := &runtime.Engine{Configuration: configuration, Memory: store, Skills: directory, Personas: personaStore, Hooks: dispatcher, Compression: coordinator, Operations: operations}
+	coordinator := &compression.Coordinator{Configuration: configuration, Models: registry, Memory: store}
+	dispatcher := &hooks.Dispatcher{Configuration: configuration, Models: registry}
+	engine := &runtime.Engine{Configuration: configuration, Models: registry, Memory: store, Skills: directory, Personas: personaStore, Hooks: dispatcher, Compression: coordinator, Operations: operations}
 	router := &pages.Router{Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
 
 	// 2. 保留已发布迁移编号与数据库表名。
 	gormdb.Migrations(p, []gormdb.Migration{
 		{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &config.ModelUsage{}, &personas.Persona{}, &memory.Record{})
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &models.ModelUsage{}, &personas.Persona{}, &memory.Record{})
 		}},
 		{ID: 2, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&memory.MemoryRecord{})
@@ -61,7 +63,7 @@ func Register(p *sdk.Plugin) {
 			return tx.WithContext(ctx).AutoMigrate(&mcp.ManagedMCPServer{})
 		}},
 		{ID: 4, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&config.ModelCapability{})
+			return tx.WithContext(ctx).AutoMigrate(&models.ModelCapability{})
 		}},
 		{ID: 5, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
@@ -83,10 +85,11 @@ func Register(p *sdk.Plugin) {
 		if err != nil {
 			return err
 		}
-		if err := parsed.LoadCapabilities(ctx); err != nil {
-			return fmt.Errorf("load model capabilities: %w", err)
+		loaded, err := models.New(ctx, parsed)
+		if err != nil {
+			return err
 		}
-		*configuration = parsed
+		*configuration, *registry = parsed, loaded
 		coordinator.Reset()
 		personaStore.SetBasePersona(p.Config().String("default_persona"))
 		if name := personaStore.GetBasePersona(); name != "" {
@@ -108,13 +111,13 @@ func Register(p *sdk.Plugin) {
 	engine.RegisterCommands(p)
 	engine.RegisterConversation(p)
 	engine.RegisterTurns(p)
-	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(configuration.DiscoverModels))
-	p.HTTP(http.MethodGet, "/models/capabilities").Handle(http.HandlerFunc(configuration.Capabilities))
-	p.HTTP(http.MethodPost, "/models/capabilities/sync").Handle(http.HandlerFunc(configuration.SyncCapabilities))
-	p.HTTP(http.MethodGet, "/models/catalog/search").Handle(http.HandlerFunc(configuration.SearchCatalog))
-	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(configuration.TestModel))
-	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(configuration.TestProviderKeys))
-	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(configuration.ModelsUsage))
+	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(registry.DiscoverModels))
+	p.HTTP(http.MethodGet, "/models/capabilities").Handle(http.HandlerFunc(registry.Capabilities))
+	p.HTTP(http.MethodPost, "/models/capabilities/sync").Handle(http.HandlerFunc(registry.SyncCapabilities))
+	p.HTTP(http.MethodGet, "/models/catalog/search").Handle(http.HandlerFunc(registry.SearchCatalog))
+	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(registry.TestModel))
+	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(registry.TestProviderKeys))
+	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(registry.ModelsUsage))
 	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
 	builtin.RegisterMemory(p)
 	p.RPC(agent.RunService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Run)
@@ -123,7 +126,7 @@ func Register(p *sdk.Plugin) {
 	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Generate)
 	p.RPCStream(llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.GenerateStream)
 	p.RPC(llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Embed)
-	p.ConfigOptions(config.ModelsServiceName, configuration.Models)
+	p.ConfigOptions(models.ModelsServiceName, registry.Models)
 	p.ConfigOptions("personas", personaStore.PersonaOptions)
 	router.RegisterPages(p)
 }

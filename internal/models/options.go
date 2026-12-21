@@ -1,4 +1,4 @@
-package config
+package models
 
 import (
 	"context"
@@ -12,10 +12,10 @@ import (
 const ModelsServiceName = "llm.models"
 
 // Models 按名称、类别及已选值分页返回模型选项。
-func (a *Configuration) Models(_ context.Context, q options.Query) (options.Page, error) {
+func (a *Registry) Models(_ context.Context, q options.Query) (options.Page, error) {
 	page := options.Page{Options: []options.Option{}}
 	search := strings.ToLower(q.Search)
-	for _, selected := range a.Catalog {
+	for _, selected := range a.catalog {
 		if len(q.Values) > 0 {
 			if !slices.Contains(q.Values, selected.Name) {
 				continue

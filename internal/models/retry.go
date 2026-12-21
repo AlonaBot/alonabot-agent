@@ -1,4 +1,4 @@
-package config
+package models
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
@@ -60,7 +61,7 @@ func AttemptedModel(err error) bool {
 }
 
 // RetryStream 固定去重的回退链，按配置尝试当前模型；reasoning 保存会话对各模型的思考等级选择。
-func (s *Configuration) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, reasoning map[string]string, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
+func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, reasoning map[string]string, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
 	// 1. 固定去重后的回退链，保持配置中的候选顺序。
 	models := []*Model{selected}
 	seen := map[string]bool{selected.Name: true}
@@ -235,7 +236,7 @@ func (m *Model) missingModality(messages []llm.Message, prepared []provider.Mess
 	for _, message := range prepared {
 		// 工具查看的图片可以省略，由 fitImages 按模型处理。
 		if len(message.ToolResults) == 0 && len(message.Images) > 0 && !m.AcceptsImages() {
-			return ModalityImage
+			return config.ModalityImage
 		}
 	}
 	return ""

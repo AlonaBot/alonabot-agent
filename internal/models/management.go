@@ -1,4 +1,4 @@
-package config
+package models
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
@@ -51,23 +52,24 @@ type modelTestResponse struct {
 }
 
 // DiscoverModels 按配置名或显式连接发现上游模型，返回可选模型类别。
-func (a *Configuration) DiscoverModels(w http.ResponseWriter, r *http.Request) {
+func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 	var request modelDiscoveryRequest
 	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
 		return
 	}
 	var strategy provider.Provider
+	var selected *Provider
 	if request.Provider != "" {
 		if request.Protocol != "" || request.BaseURL != "" || request.APIKey != "" {
 			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Specify a provider name or a connection, not both.")
 			return
 		}
-		selected := a.provider(request.Provider)
+		selected = a.provider(request.Provider)
 		if selected == nil {
 			agenthttpapi.WriteModelError(w, http.StatusNotFound, "Unknown configured provider.")
 			return
 		}
-		strategy = selected.Strategy
+		strategy = selected.strategy
 	} else {
 		connection := provider.Connection{BaseURL: request.BaseURL, APIKey: request.APIKey, ProxyURL: a.proxyURL}
 		var err error
@@ -93,8 +95,8 @@ func (a *Configuration) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 		id := entry.ID
 		response.Models = append(response.Models, discoveredModel{ID: id, Type: inferModelType(id)})
 	}
-	if request.Provider != "" {
-		response.Capabilities = new(a.refresh(r.Context(), a.provider(request.Provider), ids))
+	if selected != nil {
+		response.Capabilities = new(a.refresh(r.Context(), selected, ids))
 	}
 	agenthttpapi.WriteModelJSON(w, http.StatusOK, response)
 }
@@ -104,20 +106,20 @@ func inferModelType(id string) string {
 	id = strings.ToLower(id)
 	switch {
 	case strings.Contains(id, embeddingModelKeyword):
-		return ModelEmbedding
-	case strings.Contains(id, modelRerank):
-		return modelRerank
+		return config.ModelEmbedding
+	case strings.Contains(id, config.ModelRerank):
+		return config.ModelRerank
 	case strings.Contains(id, whisperModelKeyword), strings.Contains(id, transcriptionModelKeyword):
-		return modelSpeechToText
+		return config.ModelSpeechToText
 	case strings.Contains(id, synthesisModelKeyword):
-		return modelTextToSpeech
+		return config.ModelTextToSpeech
 	default:
-		return ModelChat
+		return config.ModelChat
 	}
 }
 
 // TestModel 对配置模型发起一次协议探测并返回耗时与安全结果。
-func (a *Configuration) TestModel(w http.ResponseWriter, r *http.Request) {
+func (a *Registry) TestModel(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Model string `json:"model"`
 	}
@@ -143,7 +145,7 @@ func (a *Configuration) TestModel(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestProviderKeys 按配置顺序独立探测指定密钥或全部密钥，序号从 1 开始。
-func (a *Configuration) TestProviderKeys(w http.ResponseWriter, r *http.Request) {
+func (a *Registry) TestProviderKeys(w http.ResponseWriter, r *http.Request) {
 	// 1. 只允许探测指定供应商下的对话模型。
 	var request struct {
 		Provider string `json:"provider"`
@@ -163,9 +165,9 @@ func (a *Configuration) TestProviderKeys(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var selected *Model
-	for i := range a.Catalog {
-		m := &a.Catalog[i]
-		if m.Provider == p && m.ModelType == ModelChat && (request.Model == "" || m.Name == request.Model) {
+	for i := range a.catalog {
+		m := &a.catalog[i]
+		if m.Provider == p && m.ModelType == config.ModelChat && (request.Model == "" || m.Name == request.Model) {
 			selected = a.Model(m.Name)
 			break
 		}
@@ -213,42 +215,42 @@ func probeChat(ctx context.Context, selected *Model, strategy provider.Provider)
 // probeModel 按模型类别发起一次最小请求，保留上游失败原因。
 func probeModel(ctx context.Context, selected *Model) error {
 	switch selected.ModelType {
-	case ModelChat:
-		return probeChat(ctx, selected, selected.Provider.Strategy)
-	case modelSpeechToText:
-		strategy, ok := selected.Provider.Strategy.(provider.Transcriber)
+	case config.ModelChat:
+		return probeChat(ctx, selected, selected.Provider.strategy)
+	case config.ModelSpeechToText:
+		strategy, ok := selected.Provider.strategy.(provider.Transcriber)
 		if !ok {
 			return errUnsupportedModelCapability
 		}
 
 		_, err := strategy.Transcribe(ctx, selected.Model, modelTestWAV)
 		return err
-	case modelTextToSpeech:
-		strategy, ok := selected.Provider.Strategy.(provider.Synthesizer)
+	case config.ModelTextToSpeech:
+		strategy, ok := selected.Provider.strategy.(provider.Synthesizer)
 		if !ok {
 			return errUnsupportedModelCapability
 		}
 
 		_, _, err := strategy.Synthesize(ctx, selected.Model, "Hello there.")
 		return err
-	case ModelEmbedding:
-		strategy, ok := selected.Provider.Strategy.(provider.Embedder)
+	case config.ModelEmbedding:
+		strategy, ok := selected.Provider.strategy.(provider.Embedder)
 		if !ok {
 			return errUnsupportedModelCapability
 		}
 
 		_, _, err := strategy.Embed(ctx, selected.Model, []string{"hello"})
 		return err
-	case modelRerank:
-		strategy, ok := selected.Provider.Strategy.(provider.Reranker)
+	case config.ModelRerank:
+		strategy, ok := selected.Provider.strategy.(provider.Reranker)
 		if !ok {
 			return errUnsupportedModelCapability
 		}
 
 		_, err := strategy.Rerank(ctx, selected.Model, "weather", []string{"It is sunny today.", "The book is on the table."})
 		return err
-	case modelDecision:
-		strategy, ok := selected.Provider.Strategy.(provider.Decider)
+	case config.ModelDecision:
+		strategy, ok := selected.Provider.strategy.(provider.Decider)
 		if !ok {
 			return errUnsupportedModelCapability
 		}
@@ -261,7 +263,7 @@ func probeModel(ctx context.Context, selected *Model) error {
 }
 
 // ModelsUsage 读取当前日期的各模型用量并返回管理页响应。
-func (a *Configuration) ModelsUsage(w http.ResponseWriter, r *http.Request) {
+func (a *Registry) ModelsUsage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	db, err := gormdb.Open(ctx)
 	if err == nil {

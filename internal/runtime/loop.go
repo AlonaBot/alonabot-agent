@@ -11,10 +11,10 @@ import (
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
-	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
@@ -29,7 +29,7 @@ var (
 )
 
 // runToolLoop 按实际顺序推进模型和工具，每次工具调用前完成当前正文投递并记录安全调用结果。
-func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog *agenttools.Catalog, searchTools bool, stream agentconfig.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error, run *turnRun) error {
+func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, catalog *agenttools.Catalog, searchTools bool, stream models.ConversationStream, emit func(agentmessaging.Delta) error, h *agenthooks.Run, records *[]agentmemory.ToolCallRecord, publish func(agentapi.RunEvent) error, run *turnRun) error {
 	if searchTools {
 		builtin.EnableSearch(catalog)
 	}
@@ -74,8 +74,8 @@ func runToolLoop(ctx context.Context, db *gorm.DB, request provider.Request, cat
 			return nil
 		})
 		if err == nil {
-			if usageError := agentconfig.RecordUsage(ctx, db, model, time.Now(), result.Usage); usageError != nil {
-				return fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, usageError)
+			if usageError := models.RecordUsage(ctx, db, model, time.Now(), result.Usage); usageError != nil {
+				return fmt.Errorf("%w: %w", models.ErrModelUsage, usageError)
 			}
 		}
 		if ctx.Err() != nil {

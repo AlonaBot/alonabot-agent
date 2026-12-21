@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
@@ -32,7 +33,7 @@ func allowPlugins(caller string, allowed []string, denied string) error {
 // Generate 应用请求级钩子并生成一次文本，失败时保留实际模型和部分正文。
 func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Response, generationError error) {
 	// 1. 校验独立生成的准入、模型与消息。
-	run := records.New(c, "", "", a.Configuration.Sanitize)
+	run := records.New(c, "", "", a.Models.Sanitize)
 	run.Event("run", "running")
 	defer func() { run.Finish(response.Text, false, generationError) }()
 	selected, request, err := a.prepareGenerate(c, input)
@@ -64,10 +65,10 @@ func (a *Engine) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Re
 	if result.Usage != nil {
 		db, err := gormdb.Open(c)
 		if err != nil {
-			return response, fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, err)
+			return response, fmt.Errorf("%w: %w", models.ErrModelUsage, err)
 		}
-		if err := agentconfig.RecordUsage(c, db, actual, time.Now(), result.Usage); err != nil {
-			return response, fmt.Errorf("%w: %w", agentconfig.ErrModelUsage, err)
+		if err := models.RecordUsage(c, db, actual, time.Now(), result.Usage); err != nil {
+			return response, fmt.Errorf("%w: %w", models.ErrModelUsage, err)
 		}
 	}
 
@@ -80,7 +81,7 @@ func (a *Engine) allowModelService(c *sdk.RPCContext) error {
 }
 
 // prepareGenerate 校验独立生成请求并选择聊天模型，构造应用请求钩子所需的 Provider 输入。
-func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentconfig.Model, provider.Request, error) {
+func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*models.Model, provider.Request, error) {
 	// 1. 按 Core 认证的直接调用方做准入，校验消息、角色与输出上限，并解析模型。
 	if err := a.allowModelService(c); err != nil {
 		return nil, provider.Request{}, err
@@ -96,7 +97,7 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 			return nil, provider.Request{}, errcode.FailedPrecondition.New("no chat model is configured")
 		}
 	}
-	selected := a.Configuration.Model(name)
+	selected := a.Models.Model(name)
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return nil, provider.Request{}, errcode.InvalidArgument.New("unknown chat model")
 	}
@@ -114,20 +115,20 @@ func (a *Engine) prepareGenerate(c *sdk.RPCContext, input llm.Request) (*agentco
 }
 
 // generateStream 为两种生成入口按实际候选准备媒体，系统消息占据首位。
-func (a *Engine) generateStream(ctx context.Context, c *sdk.RPCContext, selected *agentconfig.Model, input llm.Request) agentconfig.ConversationStream {
-	return a.Configuration.RetryStream(ctx, selected, input.Model == "" || input.Fallback, input.Messages, nil, func(model *agentconfig.Model, current provider.Request) (provider.Request, error) {
+func (a *Engine) generateStream(ctx context.Context, c *sdk.RPCContext, selected *models.Model, input llm.Request) models.ConversationStream {
+	return a.Models.RetryStream(ctx, selected, input.Model == "" || input.Fallback, input.Messages, nil, func(model *models.Model, current provider.Request) (provider.Request, error) {
 		current.Messages = slices.Clone(current.Messages)
 		return current, a.attachMedia(ctx, c, model, current.Messages[1:], input.Messages)
 	})
 }
 
 // attachMedia 按最终模型与消息角色读取图片或生成转述，目标切片从第一条非系统消息开始。
-func (a *Engine) attachMedia(ctx context.Context, c *sdk.RPCContext, selected *agentconfig.Model, targets []provider.Message, messages []llm.Message) error {
+func (a *Engine) attachMedia(ctx context.Context, c *sdk.RPCContext, selected *models.Model, targets []provider.Message, messages []llm.Message) error {
 	for i, m := range messages {
 		var captions strings.Builder
 		for _, part := range m.Media {
 			modality := part.Modality()
-			caption := a.Configuration.Model(c.Config().String("image_caption_model"))
+			caption := a.Models.Model(c.Config().String("image_caption_model"))
 			direct := selected.AcceptsImages() && m.Role == llm.RoleUser
 			if modality != agentconfig.ModalityImage || !direct && (caption == nil || !caption.AcceptsImages()) {
 				return errcode.FailedPrecondition.New(fmt.Sprintf("model %s does not support %s input for %s", selected.Name, modality, m.Role))

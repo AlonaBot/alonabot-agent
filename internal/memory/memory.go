@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	agentprovider "github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
@@ -311,5 +312,5 @@ func MemoryError(c *sdk.ContinuationContext, err error) error {
 		return c.Err()
 	}
 	slog.Error("memory read failed", "error", err)
-	return c.Reply(agentconfig.FormatServiceError(c, "agent.memory_error", err))
+	return c.Reply(models.FormatServiceError(c, "agent.memory_error", err))
 }

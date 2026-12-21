@@ -383,7 +383,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 	if err != nil {
 		return agentapi.TurnReference{}, err
 	}
-	model := s.Engine.Configuration.Model(c.Config().String("chat_model"))
+	model := s.Engine.Models.Model(c.Config().String("chat_model"))
 	run := &turnRun{
 		dispatch: dispatch{service: s, owner: c.User(), admitted: time.Now(), phase: queued, vision: model != nil && model.AcceptsImages()},
 		id:       id, target: target, caller: c.Caller(), status: agentapi.TurnQueued, done: make(chan struct{}),
@@ -420,7 +420,7 @@ func (s *TurnService) submit(c *sdk.RPCContext, target turnTarget, input agentme
 	s.runs[id] = run
 	run.expiry = time.AfterFunc(s.Engine.Configuration.TurnResultRetention, func() { s.abandon(run) })
 	s.mutex.Unlock()
-	records.New(c, id, id, s.Engine.Configuration.Sanitize).Event("queue", "queued")
+	records.New(c, id, id, s.Engine.Models.Sanitize).Event("queue", "queued")
 	return agentapi.TurnReference{RunID: id}, nil
 }
 
@@ -437,7 +437,7 @@ func (s *TurnService) abandon(run *turnRun) {
 
 // execute 在延续期限内等待前驱和会话槽；异常退出也发布部分结果，并向 SDK 返回原始 panic 原因。
 func (s *TurnService) execute(run *turnRun, execution *turnExecution) (failure error) {
-	events := records.New(execution.call, run.id, run.id, s.Engine.Configuration.Sanitize)
+	events := records.New(execution.call, run.id, run.id, s.Engine.Models.Sanitize)
 	execution.call.Context = events.Context(execution.call.Context)
 	ctx := execution.call.Context
 	var outcome turnOutcome

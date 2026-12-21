@@ -1,4 +1,4 @@
-package config
+package models
 
 import (
 	"context"
@@ -86,7 +86,7 @@ type capabilityView struct {
 
 // view 统一运行时与管理接口的逐字段优先级；models.dev 不声明思考等级，该字段只合并手工与上游。
 func (row ModelCapability) view(m Model) capabilityView {
-	a, b, c := m.manual, row.Upstream, row.Catalog
+	a, b, c := m.Manual, row.Upstream, row.Catalog
 	positive := func(n int) bool { return n > 0 }
 	declared := func(v *bool) bool { return v != nil }
 	levels := func(v provider.Capabilities) reasoningLevels {
@@ -112,9 +112,9 @@ func (row ModelCapability) view(m Model) capabilityView {
 }
 
 // publish 在事务成功后原子切换模型副本，复用原有密钥轮询和冷却状态。
-func (a *Configuration) publish(rows map[string]ModelCapability) {
+func (a *Registry) publish(rows map[string]ModelCapability) {
 	models := map[string]*Model{}
-	for _, m := range a.Catalog {
+	for _, m := range a.catalog {
 		v := rows[m.Name].view(m)
 		m.ContextWindow = v.ContextWindow.Value
 		m.MaxOutputTokens = v.MaxOutputTokens.Value
@@ -126,8 +126,8 @@ func (a *Configuration) publish(rows map[string]ModelCapability) {
 	a.capabilities.current.Store(&capabilitySnapshot{rows, models})
 }
 
-// LoadCapabilities 在启动时恢复匹配当前连接、远端模型与手工目录选择的同步记录。
-func (a *Configuration) LoadCapabilities(ctx context.Context) error {
+// loadCapabilities 只恢复连接和远端模型仍匹配的记录，改选目录时保留上游能力。
+func (a *Registry) loadCapabilities(ctx context.Context) error {
 	db, err := gormdb.Open(ctx)
 	if err != nil {
 		return err
@@ -136,13 +136,17 @@ func (a *Configuration) LoadCapabilities(ctx context.Context) error {
 	if err := db.WithContext(ctx).Find(&saved).Error; err != nil {
 		return err
 	}
+	configured := make(map[string]*Model, len(a.catalog))
+	for i := range a.catalog {
+		configured[a.catalog[i].Name] = &a.catalog[i]
+	}
 	rows := map[string]ModelCapability{}
 	for _, row := range saved {
-		m := a.Model(row.Name)
+		m := configured[row.Name]
 		if m == nil || m.Provider.Name != row.Provider || m.Model != row.Remote || m.Provider.keys[0].connection.BaseURL != row.BaseURL {
 			continue
 		}
-		if row.ManualEntry != m.catalogEntry {
+		if row.ManualEntry != m.CatalogEntry {
 			row.ETag = ""
 			row.Catalog = provider.Capabilities{}
 			row.Match = catalogMatch{}
@@ -160,9 +164,9 @@ type syncResponse struct {
 }
 
 // views 按配置顺序输出同一快照中的有效值和匹配依据。
-func (a *Configuration) views(rows map[string]ModelCapability, only *Provider) []capabilityView {
+func (a *Registry) views(rows map[string]ModelCapability, only *Provider) []capabilityView {
 	views := []capabilityView{}
-	for _, m := range a.Catalog {
+	for _, m := range a.catalog {
 		if only == nil || m.Provider == only {
 			v := rows[m.Name].view(m)
 			if v.Candidates == nil {
@@ -175,18 +179,18 @@ func (a *Configuration) views(rows map[string]ModelCapability, only *Provider) [
 }
 
 // Capabilities 返回最后一次成功发布的有效模型能力。
-func (a *Configuration) Capabilities(w http.ResponseWriter, _ *http.Request) {
+func (a *Registry) Capabilities(w http.ResponseWriter, _ *http.Request) {
 	agenthttpapi.WriteModelJSON(w, http.StatusOK, syncResponse{Models: a.views(a.capabilities.current.Load().rows, nil)})
 }
 
 // SyncCapabilities 对全部配置模型执行一次按需同步。
-func (a *Configuration) SyncCapabilities(w http.ResponseWriter, r *http.Request) {
+func (a *Registry) SyncCapabilities(w http.ResponseWriter, r *http.Request) {
 	result := a.refresh(r.Context(), nil, nil)
 	agenthttpapi.WriteModelJSON(w, http.StatusOK, result)
 }
 
 // refresh 串行更新同步记录；发现调用复用已有列表，其他读取仍使用已发布快照。
-func (a *Configuration) refresh(ctx context.Context, only *Provider, listed []provider.ListedModel) syncResponse {
+func (a *Registry) refresh(ctx context.Context, only *Provider, listed []provider.ListedModel) syncResponse {
 	a.capabilities.writer.Lock()
 	defer a.capabilities.writer.Unlock()
 
@@ -195,7 +199,7 @@ func (a *Configuration) refresh(ctx context.Context, only *Provider, listed []pr
 	rows := maps.Clone(old)
 	targets := map[string]*matcher{}
 	tag := ""
-	for _, m := range a.Catalog {
+	for _, m := range a.catalog {
 		if only != nil && m.Provider != only {
 			continue
 		}
@@ -223,7 +227,7 @@ func (a *Configuration) refresh(ctx context.Context, only *Provider, listed []pr
 	// 2. 每个供应商读取一次列表，失败时仅保留该来源的旧值。
 	upstream := map[*Provider]map[string]provider.Capabilities{}
 	changes := []ModelCapability{}
-	for _, m := range a.Catalog {
+	for _, m := range a.catalog {
 		x := targets[m.Name]
 		if x == nil {
 			continue
@@ -233,7 +237,7 @@ func (a *Configuration) refresh(ctx context.Context, only *Provider, listed []pr
 			items := listed
 			var listErr error
 			if only == nil {
-				items, _, listErr = p.Strategy.ListModels(ctx)
+				items, _, listErr = p.strategy.ListModels(ctx)
 			}
 			upstream[p] = nil
 			if listErr != nil {
@@ -255,10 +259,10 @@ func (a *Configuration) refresh(ctx context.Context, only *Provider, listed []pr
 		row.Name = m.Name
 		row.Remote = m.Model
 		row.BaseURL = p.keys[0].connection.BaseURL
-		row.ManualEntry = m.catalogEntry
+		row.ManualEntry = m.CatalogEntry
 		if upstream[p] != nil {
 			value, found := upstream[p][x.id]
-			if detail, ok := p.Strategy.(interface {
+			if detail, ok := p.strategy.(interface {
 				ShowModel(context.Context, string) (int, error)
 			}); ok && found && value.ContextWindow == 0 {
 				n, showErr := detail.ShowModel(ctx, m.Model)

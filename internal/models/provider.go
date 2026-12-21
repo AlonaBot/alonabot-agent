@@ -1,10 +1,11 @@
-package config
+package models
 
 import (
 	"errors"
 	"fmt"
 	"net/http"
 
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/anthropic"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/gemini"
@@ -39,15 +40,15 @@ func newProviderStrategy(protocol provider.Protocol, connection provider.Connect
 func supportsModelType(strategy provider.Provider, modelType string) bool {
 	var ok bool
 	switch modelType {
-	case modelSpeechToText:
+	case config.ModelSpeechToText:
 		_, ok = strategy.(provider.Transcriber)
-	case modelTextToSpeech:
+	case config.ModelTextToSpeech:
 		_, ok = strategy.(provider.Synthesizer)
-	case ModelEmbedding:
+	case config.ModelEmbedding:
 		_, ok = strategy.(provider.Embedder)
-	case modelRerank:
+	case config.ModelRerank:
 		_, ok = strategy.(provider.Reranker)
-	case modelDecision:
+	case config.ModelDecision:
 		_, ok = strategy.(provider.Decider)
 	}
 
