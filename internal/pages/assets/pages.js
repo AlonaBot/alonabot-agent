@@ -19,7 +19,7 @@
     'fill_manual', 'import_now', 'config_source', 'new_skill', 'upload_skill', 'description',
     'skill_body', 'skill_name_hint', 'skill_body_placeholder', 'archive_file',
     'archive_drop_hint', 'overwrite_existing', 'uploading', 'upload_btn', 'external_source',
-    'actions', 'clear', 'confirm_clear_conversation', 'persona_delete_warning', 'mcp_hint',
+    'actions', 'clear', 'confirm_clear_conversation', 'mcp_hint',
     'managed_source', 'skill_source', 'new_memory', 'new_user_profile', 'scope_memory_hint',
     'scope_user_hint', 'instance_hint', 'new_task', 'edit_task', 'chat_sid', 'chat_sid_hint',
     'task_telegram_type_unconfirmed', 'task_target_invalid', 'chat_id', 'thread_id',
@@ -630,9 +630,6 @@
     const promptLine = node('p');
     promptLine.append(label(options.promptKey || 'confirm_delete'), ` ${title}`);
     content.append(promptLine);
-    if (options.warning) {
-      content.append(node('div', options.warning, 'warning-box'));
-    }
     const submitKey = options.submitKey || 'delete';
     openDialog(label(submitKey), content, action, submitKey, 'ab-btn-danger');
   }
@@ -1045,12 +1042,9 @@
       if (page === 'personas') {
         const references = record.references.map(ref => `${ref.name} · ${ref.sessions} ${text('sessions')}`).join(', ');
         const summary = node('p', record.prompt, 'summary'); summary.title = record.prompt;
-        const deleteWarning = record.references.length
-          ? `${text('persona_delete_warning')}\n${record.references.map(ref => `• ${ref.name} (${ref.sessions} ${text('sessions')})`).join('\n')}`
-          : '';
         list.append(card(record.name, references, [
           button('edit', () => editPersona(record)),
-          button('delete', () => confirmDelete(record.name, () => request('DELETE', `personas?${new URLSearchParams({ name: record.name })}`), { warning: deleteWarning }), 'ab-btn-danger'),
+          button('delete', () => confirmDelete(record.name, () => request('DELETE', `personas?${new URLSearchParams({ name: record.name })}`)), 'ab-btn-danger'),
         ], summary));
       } else if (page === 'mcp') {
         if (record.problem) {

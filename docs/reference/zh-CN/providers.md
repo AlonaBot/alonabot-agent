@@ -16,6 +16,6 @@
 - `tool_call` 和 `structured_output` 仅供展示，默认 `auto` 使用同步值，也可手工选择 `supported`（支持）或 `unsupported`（不支持）。
 - `reasoning_levels` 和 `reasoning_default` 声明离散的思考等级及其默认值；默认值必须与等级一起填写，且属于该集合。`GET /models/capabilities` 显示有效的 `reasoning` 值与来源：手工值优先于上游声明，models.dev 不提供思考等级。等级原样传给 OpenAI 的 `reasoning_effort` 和 Anthropic 的 `output_config.effort`。Gemini 写入 `thinkingLevel`，因此只接受 `minimal`、`low`、`medium`、`high`、`xhigh`；Gemini 2.5 系列使用 `thinkingBudget`，暂不支持思考等级。无法传递等级的协议（如 `ollama-chat`）会忽略该设置，由 `/think` 说明原因。
 
-`models[].input_modalities` 默认 `[]`，表示自动。仅文本请填写 `["text"]`，`text` 必须单独使用。其他输入可组合填写 `image`、`file`、`video`、`audio`，文本始终可用。旧 `image_input: true` 迁移为 `["image"]`。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
+`models[].input_modalities` 默认 `[]`，表示自动。仅文本请填写 `["text"]`，与其他类型同选时忽略 `text`。其他输入可组合填写 `image`、`file`、`video`、`audio`，文本始终可用。旧 `image_input: true` 迁移为 `["image"]`。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
 
 将 `image_max_edge` 设为像素上限后，Agent 只缩小超限的请求副本，历史原图保持不变。默认 0 关闭缩放。回退和图片描述使用各自模型的设置。`image_format` 可选 `jpeg`、`png` 或默认的 `keep`；`keep` 保留 JPEG、PNG，WebP 和 GIF 首帧有透明时转 PNG，否则转 JPEG。`image_quality` 仅用于 JPEG，范围 1–100，默认 85。

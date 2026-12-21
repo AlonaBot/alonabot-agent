@@ -109,19 +109,15 @@ func (a *Store) SetBasePersona(name string) {
 }
 
 // replacePersonaReferences 按当前管理授权更新所有人格引用，并同步已发布的基础人格快照。
-func (a *Store) replacePersonaReferences(r *http.Request, oldName, newName string) (*pb.ProfileReplaceFieldResponse, error) {
-	// 1. 编码旧值与新值，新名称为空时请求清除覆盖。
+func (a *Store) replacePersonaReferences(r *http.Request, oldName, newName string) error {
+	// 1. 编码旧值与新值。
 	oldJSON, err := json.Marshal(oldName)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	newJSON := ""
-	if newName != "" {
-		encoded, err := json.Marshal(newName)
-		if err != nil {
-			return nil, err
-		}
-		newJSON = string(encoded)
+	newJSON, err := json.Marshal(newName)
+	if err != nil {
+		return err
 	}
 
 	// 2. 传入绑定当前请求的管理凭证，基础配置发布后同步本地快照。
@@ -129,16 +125,16 @@ func (a *Store) replacePersonaReferences(r *http.Request, oldName, newName strin
 		Path:         "default_persona",
 		AdminGrant:   web.AdminGrant(r),
 		OldValueJson: string(oldJSON),
-		NewValueJson: newJSON,
+		NewValueJson: string(newJSON),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("update persona references: %w", err)
+		return fmt.Errorf("update persona references: %w", err)
 	}
 	if response.UpdatedBase {
 		// 基础配置已发布；先更新本会话快照，请求结束后的重载再从配置恢复。
 		a.SetBasePersona(newName)
 	}
-	return response, nil
+	return nil
 }
 
 // personaReferences 汇总各 Profile 的有效人格引用并稳定排序，解码失败保留原错。

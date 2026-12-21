@@ -7,7 +7,6 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
@@ -18,13 +17,13 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 )
 
-// registerQueries 目录查询隐藏不可用命令，直接派发向 Core 返回具体拒绝原因。
+// registerQueries 仅在目录查询时按本人任务过滤状态命令。
 func (a *Engine) registerQueries(p *sdk.Plugin) {
 	p.Command(turn.StatusCommand).Permission(permission.User).Description("Show your current task and context usage").Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
-		state, _, _, err := a.Turns.OwnTask(c)
-		if err == nil && state.Task.RunID == "" && c.Caller() == "" {
-			return false, errcode.PermissionDenied.New(c.T("agent.status.none"))
+		if c.Caller() == "" {
+			return true, nil
 		}
+		state, _, _, err := a.Turns.OwnTask(c)
 		return state.Task.RunID != "", err
 	}).Handle(a.status)
 	p.Command("usage").Permission(permission.User).Description("Show your model usage").Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) { return config.UsageEnabled(c.Config()), nil }).Handle(usage)
@@ -80,13 +79,39 @@ func (a *Engine) status(c *sdk.CommandContext) error {
 
 	// 3. 缺少窗口上限时只显示已知的估算量。
 	limit := c.T("agent.status.unknown")
+	percentage := ""
 	if state.Window > 0 {
-		limit = strconv.Itoa(state.Window)
+		limit = compactTokens(c.T, state.Window)
+		percentage = c.T("agent.status.percent", "value", strconv.FormatFloat(float64(state.Estimated)*100/float64(state.Window), 'f', 0, 64))
 	}
-	contextText := c.T(contextLabel, "used", strconv.Itoa(state.Estimated), "limit", limit)
+	contextText := c.T(contextLabel, "used", compactTokens(c.T, state.Estimated), "limit", limit, "percentage", percentage)
 	return c.Reply(c.T("agent.status.current",
 		"run", task.RunID, "phase", c.T("agent.phase."+task.Stage), "model", model,
 		"count", strconv.Itoa(n), "level", thinkingLevelLabel(c, state.Level), "context", contextText))
+}
+
+// compactTokens 按当前翻译选择计数单位，百分比另用原始估算量计算。
+func compactTokens(t func(string, ...any) string, value int) string {
+	const thousand, tenThousand, million, hundredMillion = 1_000, 10_000, 1_000_000, 100_000_000
+	small, large := thousand, million
+	if t("agent.status.scale") == "myriad" {
+		small, large = tenThousand, hundredMillion
+	}
+	unit := "agent.status.small"
+	if value >= large {
+		small, unit = large, "agent.status.large"
+	} else if value < small {
+		return strconv.Itoa(value)
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(float64(value)/float64(small), 'f', 1, 64), ".0") + t(unit)
+}
+
+func groupedCount(value int64) string {
+	text := strconv.FormatInt(value, 10)
+	for i := len(text) - 3; i > 0; i -= 3 {
+		text = text[:i] + "," + text[i:]
+	}
+	return text
 }
 
 // usageArguments 由 SDK 绑定可选时间范围。
@@ -152,14 +177,14 @@ func usage(c *sdk.CommandContext, args usageArguments) error {
 
 // usageTotals 逐项区分缺报、部分覆盖和实报零值，子项保留在所属总量内。
 func usageTotals(c *sdk.CommandContext, requests int64, t execution.TokenTotals) string {
-	count := strconv.FormatInt(requests, 10)
+	count := groupedCount(requests)
 	amount := func(value, reported int64) string {
 		if reported == 0 {
 			return c.T("agent.usage.missing")
 		}
-		text := strconv.FormatInt(value, 10)
+		text := groupedCount(value)
 		if reported < requests {
-			return c.T("agent.usage.partial", "value", text, "reported", strconv.FormatInt(reported, 10), "count", count)
+			return c.T("agent.usage.partial", "value", text, "reported", groupedCount(reported), "count", count)
 		}
 		return text
 	}

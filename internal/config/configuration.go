@@ -70,6 +70,10 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 		return nil, err
 	}
 	changed := root["max_attempts"] != nil
+	if string(root["image_caption_prompt"]) == `""` {
+		delete(root, "image_caption_prompt")
+		changed = true
+	}
 	if root["providers"] != nil {
 		var entries []map[string]map[string]json.RawMessage
 		if err := json.Unmarshal(root["providers"], &entries); err != nil {
@@ -338,18 +342,17 @@ func (selected *ModelSettings) readChat(item config.Config, protocol provider.Pr
 		}
 	}
 
-	// 3. 显式 text 禁用其他来源的多模态能力，未配置则允许同步补齐。
-	if modalities := item.Strings("input_modalities"); len(modalities) > 0 {
-		manual.InputModalities = modalities
+	// 3. 文本始终可用；仅选 text 时保留非 nil 空切片，阻止能力同步补入其他类型。
+	modalities := item.Strings("input_modalities")
+	if len(modalities) > 0 {
+		manual.InputModalities = make([]string, 0, len(modalities))
 	}
-	for _, modality := range manual.InputModalities {
+	for _, modality := range modalities {
 		switch modality {
 		case "text":
-			if len(manual.InputModalities) != 1 {
-				return fmt.Errorf("%s.input_modalities: text must be the only modality", path)
-			}
-			manual.InputModalities = []string{}
+			continue
 		case ModalityImage, "file", "video", "audio":
+			manual.InputModalities = append(manual.InputModalities, modality)
 		default:
 			return fmt.Errorf("%s.input_modalities: unknown modality %q", path, modality)
 		}

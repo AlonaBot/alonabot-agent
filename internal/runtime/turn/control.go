@@ -104,7 +104,10 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 	} {
 		action := spec.name
 		route := p.Command(action).Permission(permission.User).Description(spec.description).Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
-			_, _, ok, err := s.control(c, action)
+			r, n, ok, err := s.control(c, action)
+			if r == nil && (action == "stop" || action == policyQueue || action == "busy" && n == 0) {
+				return c.Caller() == "", err
+			}
 			return ok, err
 		})
 		switch action {
@@ -118,7 +121,7 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 					return err
 				}
 				if !ok {
-					return c.Reply(c.T("agent.missed"))
+					return c.Reply(c.T("agent.status.none"))
 				}
 				s.cancelRun(c, r)
 				select {
@@ -139,6 +142,9 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 					return err
 				}
 				if !ok {
+					if action == policyQueue {
+						return c.Reply(c.T("agent.status.none"))
+					}
 					return c.Reply(c.T("agent.missed"))
 				}
 				if action == policyQueue && len(chain) == 0 {
@@ -227,6 +233,9 @@ func (s *Service) busy(c *sdk.CommandContext, args struct {
 	if err != nil {
 		return err
 	}
+	if r == nil && n == 0 {
+		return c.Reply(c.T("agent.status.none"))
+	}
 	if !ok {
 		return c.Reply(c.T("agent.missed"))
 	}
@@ -251,10 +260,7 @@ func (s *Service) busy(c *sdk.CommandContext, args struct {
 	if err != nil {
 		return err
 	}
-	phase := "idle"
-	if n > 0 {
-		phase = queued
-	}
+	phase := queued
 	if r != nil {
 		s.mutex.Lock()
 		phase = r.phase
