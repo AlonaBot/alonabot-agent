@@ -1062,9 +1062,17 @@
           const rowActions = [
             button('tools', () => showTools(record)),
             button('reconnect', async event => {
-              const control = event.currentTarget, error = document.querySelector('#page-error'); control.disabled = true;
-              try { const next = await request('POST', 'mcp/reconnect', { name: record.name }); state.servers[state.servers.indexOf(record)] = next; renderList(); }
-              catch (failure) { errorAt(error, failure); } finally { control.disabled = false; }
+              const control = event.currentTarget;
+              control.disabled = true;
+              try {
+                const next = await request('POST', 'mcp/reconnect', { name: record.name });
+                state.servers[state.servers.indexOf(record)] = next;
+                renderList();
+              } catch (failure) {
+                errorAt(document.querySelector('#page-error'), failure);
+              } finally {
+                control.disabled = false;
+              }
             }),
             button('edit', () => openMCPDialog(record, 'manual')),
             button('delete', () => confirmDelete(record.name, () => request('DELETE', `mcp?${new URLSearchParams({ name: record.name })}`)), 'ab-btn-danger'),
@@ -1126,8 +1134,17 @@
     if (page === 'mcp') {
       actions.append(
         button('reload', async event => {
-          const control = event.currentTarget, errEl = document.querySelector('#page-error'); control.disabled = true;
-          try { state = await request('POST', 'mcp/reload', {}); renderList(); } catch (failure) { if (failure?.cleanupError) await load(); errorAt(errEl, failure); } finally { control.disabled = false; }
+          const control = event.currentTarget;
+          control.disabled = true;
+          try {
+            state = await request('POST', 'mcp/reload', {});
+            renderList();
+          } catch (failure) {
+            if (failure?.cleanupError) await load();
+            errorAt(document.querySelector('#page-error'), failure);
+          } finally {
+            control.disabled = false;
+          }
         }),
         button('import_clipboard', () => openMCPDialog(null, 'import')),
         button('add_mcp', () => openMCPDialog(null, 'manual'), 'ab-btn-primary'),
