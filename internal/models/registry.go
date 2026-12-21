@@ -106,7 +106,7 @@ func New(ctx context.Context, settings config.Configuration) (Registry, error) {
 	return registry, nil
 }
 
-// Model 返回当前快照中的模型，未配置该名称时返回 nil。
+// Model 返回当前快照中的共享模型指针，调用方只读使用。未配置该名称时返回 nil。
 func (s *Registry) Model(name string) *Model { return s.capabilities.current.Load().models[name] }
 
 // provider 按名称查找已建立连接的供应商，未知名称返回 nil。

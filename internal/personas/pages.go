@@ -12,7 +12,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// PagePersonas 管理人格记录及 Profile 引用，重命名和删除前同步有效配置引用。
+// PagePersonas 管理人格及其配置引用。删除前先清除 Core 引用。
+// 更名先提交本地记录，再更新 Core 引用。更新失败时尝试恢复旧记录。
 func (a *Store) PagePersonas(r *http.Request) (any, int, error) {
 	db, err := gormdb.Open(r.Context())
 	if err != nil {

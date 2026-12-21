@@ -53,7 +53,7 @@ func Effect(annotations *mcp.ToolAnnotations) toolapi.Effect {
 	return toolapi.Destructive
 }
 
-// Server 保存一个 MCP 服务器的传输和凭据，所有外部展示先调用 Sanitize。
+// Server 保存传输配置和凭据。管理页原样展示命令、参数和 URL，环境变量与请求头只列名称，最近错误及工具名称和描述经 Sanitize 处理。
 type Server struct {
 	Name, Transport, Command, URL string
 	Args                          []string
@@ -133,7 +133,7 @@ func newMCPPeer(server Server) *Peer {
 	return &Peer{Config: server, gate: make(chan struct{}, 1)}
 }
 
-// Tools 等待可取消的连接门禁，连接服务器并捕获本轮工具目录。
+// Tools 可取消地等待连接门禁，返回由 Peer 持有的会话和只读工具目录。重连、替换或停止时可能关闭借出的会话。
 func (p *Peer) Tools(ctx context.Context) (*mcp.ClientSession, []*mcp.Tool, error) {
 	select { // 等待另一轮的首次连接时仍服从本轮取消。
 	case p.gate <- struct{}{}:
@@ -144,7 +144,7 @@ func (p *Peer) Tools(ctx context.Context) (*mcp.ClientSession, []*mcp.Tool, erro
 	return p.readTools(ctx)
 }
 
-// readTools 在连接门禁内建立会话并分页读取工具，成功后整体发布最近目录。
+// readTools 在连接门禁内按需建立会话，分页读取并校验工具。成功后返回的切片与 LastTools 共享。
 func (p *Peer) readTools(ctx context.Context) (*mcp.ClientSession, []*mcp.Tool, error) {
 	if p.stopped {
 		return nil, nil, fmt.Errorf("MCP peer is stopped")

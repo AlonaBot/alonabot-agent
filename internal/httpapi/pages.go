@@ -13,7 +13,7 @@ type pageFailure struct {
 	Code        string `json:"code,omitempty"`
 }
 
-// PageError 将领域错误码映射为 HTTP 状态及安全的页面提示，并记录原错。
+// PageError 记录原错并将领域错误码映射为 HTTP 状态和页面提示。InvalidArgument 和 AlreadyExists 直接展示错误文本，调用方须提供可公开的说明。
 func PageError(w http.ResponseWriter, r *http.Request, err error) {
 	code := errcode.Of(err)
 	status, description := http.StatusInternalServerError, "Could not complete the operation."

@@ -47,7 +47,7 @@ func FormatProviderError(c *sdk.ContinuationContext, err error) string {
 	return userMessage + "\n\n" + strings.Join(lines, "\n")
 }
 
-// userProviderMessage 选择普通用户可见的分类提示，已经输出正文时返回中断说明。
+// userProviderMessage 按错误分类选择用户提示，已开始回调正文或工具调用时提示中断。
 func userProviderMessage(c *sdk.ContinuationContext, category provider.ErrorCategory, interrupted bool) string {
 	if interrupted {
 		return c.T("agent.error.interrupted")
@@ -79,7 +79,7 @@ func formatCause(c *sdk.ContinuationContext, report provider.ErrorReport) string
 	return label
 }
 
-// formatAttempts 按实际回退顺序列出模型、尝试次数及最终失败类别或状态码。
+// formatAttempts 按尝试顺序逐条列出模型、尝试序号和当次 HTTP 状态码，缺少状态码时显示失败类别。
 func formatAttempts(c *sdk.ContinuationContext, attempts []modelAttempt) string {
 	parts := make([]string, 0, len(attempts))
 	for _, entry := range attempts {

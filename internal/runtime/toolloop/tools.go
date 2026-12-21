@@ -34,7 +34,8 @@ func (l *Loop) executeTools(ctx context.Context, calls []provider.ToolCall) ([]p
 	return results, nil
 }
 
-// invoke 处理一次调用的准入、执行与完成通知。追补跳过的调用不占用执行次数。
+// invoke 处理一次调用的准入、执行与完成通知。认领前因追补跳过的调用不计数。
+// 已认领的工具即使在等待确认时被追补作废，仍占用次数。
 func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, error) {
 	// 1. 检查执行上限，让待处理的追补仍能跳过本次操作。
 	tool, exists := l.Catalog.ToolForCall(&call, l.Hooks.RequestTools)

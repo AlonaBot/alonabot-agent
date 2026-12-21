@@ -134,7 +134,7 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 			switch string(old) {
 			case "true":
 				m["input_modalities"] = json.RawMessage(`["image"]`)
-			case "false": // 旧版关闭图片输入对应空列表。
+			case "false": // 仅移除旧键，未声明的输入模态仍可由上游或模型目录补齐。
 			default:
 				return nil, fmt.Errorf("$.models[%d].image_input: expected boolean", i)
 			}
@@ -169,7 +169,7 @@ type Configuration struct {
 	ImageCaptionPrompt       string
 }
 
-// ReadConfiguration 校验 Provider、模型和全局配置，错误附带对应配置路径。
+// ReadConfiguration 校验供应商、模型和全局配置，按字段标注错误路径，MCP 配置错误原样返回。
 func ReadConfiguration(values config.Config) (Configuration, error) {
 	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，非 Ollama 协议必须有 API Key。
 	result := Configuration{HistoryEntries: int(values.Int("history_entries"))}

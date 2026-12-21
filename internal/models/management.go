@@ -51,7 +51,7 @@ type modelTestResponse struct {
 	Description string `json:"description,omitempty"`
 }
 
-// DiscoverModels 按配置名或显式连接发现上游模型，返回可选模型类别。
+// DiscoverModels 按配置名或显式连接返回上游模型及建议类别。按配置名发现时还会同步模型能力，保存失败时返回旧快照和错误说明。
 func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 	var request modelDiscoveryRequest
 	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
@@ -177,7 +177,7 @@ func (a *Registry) TestProviderKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 每个密钥只发一次请求，响应仅包含分类和状态码。
+	// 2. 每个选中的密钥探测一次，返回模型名及各密钥的序号、成功状态和耗时。失败说明只含分类和可选的 HTTP 状态码。
 	type keyResult struct {
 		KeyIndex int `json:"key_index"`
 		modelTestResponse

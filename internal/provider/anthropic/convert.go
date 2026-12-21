@@ -10,7 +10,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
 )
 
-// anthropicParams 构造 Anthropic 消息与工具参数，保留当前轮次的协议重放信息。
+// anthropicParams 合并系统指令，按消息顺序构造 Anthropic 消息和工具参数。工具调用取编号、参数和名称。
 func anthropicParams(model string, request provider.Request) anthropic.MessageNewParams {
 	params := anthropic.MessageNewParams{CacheControl: anthropic.NewCacheControlEphemeralParam(), Model: anthropic.Model(model), MaxTokens: int64(request.MaxTokens)}
 	var systems []string

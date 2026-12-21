@@ -168,7 +168,8 @@ func ReplayImages(entry Entry, images map[uint64]Image, enabled bool) provider.M
 	return result
 }
 
-// AppendImages 核对会话代次后追加正文与工具历史，再事务保存图片；本地写入失败保留 Core 已发事实。
+// AppendImages 核对重置代次后追加 Core 历史，再保存图片并登记会话。调用方须全程持有会话锁。
+// 布尔值表示 Core 历史是否已追加。追加成功后若本地事务或目录登记失败，同时返回 true 和错误。
 func (a *Store) AppendImages(c context.Context, db *gorm.DB, session string, generation uint64, user Entry, assistants []Entry, images []provider.Image) (bool, error) {
 	// 回复已发给用户，请求取消后历史仍须写入：去掉取消信号，保留 c 携带的插件 Session 身份供会话追加使用。
 	ctx := context.WithoutCancel(c)

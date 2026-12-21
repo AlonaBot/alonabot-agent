@@ -17,10 +17,10 @@ import (
 
 const providerRetryInterval = time.Second
 
-// ConversationStream 逐事件交付本次请求，返回实际模型、部分用量及完整失败原因。
+// ConversationStream 通过回调交付正文和工具调用，返回最后尝试的模型名、结果及错误。失败时可能保留部分用量，未尝试时返回所选模型名。
 type ConversationStream func(provider.Request, func(provider.Event) error) (string, provider.Result, error)
 
-// modelAttempt 记录一次实际调用的密钥序号和失败报告。
+// modelAttempt 记录一次失败尝试的模型、密钥序号、尝试序号和失败报告。
 type modelAttempt struct {
 	model    string
 	key      int
@@ -54,7 +54,7 @@ func (e *attemptFailure) Error() string {
 // Unwrap 返回原始失败原因以保留错误码和取消语义。
 func (e *attemptFailure) Unwrap() error { return e.cause }
 
-// AttemptedModel 判断错误链是否记录了至少一次实际模型请求；没有请求时 model 字段不可信。
+// AttemptedModel 判断错误链是否含模型尝试失败记录。请求校验失败也可留下记录，取消时可能直接返回原错。
 func AttemptedModel(err error) bool {
 	var failure *attemptFailure
 	return errors.As(err, &failure)
@@ -224,7 +224,7 @@ func (m *Model) availableKey(start int) int {
 	return -1
 }
 
-// missingModality 在读取媒体前检查插件授权和已装入对话的图片。
+// missingModality 依次检查输入媒体和已装入对话的非工具结果图片，返回模型缺少的首个输入模态。
 func (m *Model) missingModality(messages []llm.Message, prepared []provider.Message) string {
 	for _, message := range messages {
 		for _, part := range message.Media {

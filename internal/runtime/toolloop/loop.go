@@ -16,11 +16,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// StepLimit 限定每轮实际执行的工具次数，未知工具不计入。
+// StepLimit 限定每轮认领的已知工具调用次数，未知工具不计入。
 const StepLimit = 20
 const skippedOperation = "用户补充了要求，该操作未执行"
 
-// ErrToolLimit 标识本轮实际执行工具次数已经达到上限。
+// ErrToolLimit 表示工具次数用尽后又收到调用请求。
 var ErrToolLimit = errors.New("tool call limit reached")
 
 // Loop 绑定一轮执行共用的模型、工具和投递回调。调用方负责在退出后保存记录。
@@ -37,7 +37,8 @@ type Loop struct {
 	steps       int
 }
 
-// Run 从初始请求推进到模型收尾或执行失败。达到工具上限时返回 [ErrToolLimit]。
+// Run 推进模型与工具调用，直到模型收尾或执行失败。次数用尽后模型仍可生成正文。
+// 若模型再次请求工具且没有待处理的追补，返回 [ErrToolLimit]。
 func (l Loop) Run(ctx context.Context, request provider.Request) error {
 	if l.SearchTools {
 		builtin.EnableSearch(l.Catalog)

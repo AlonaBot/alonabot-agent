@@ -218,7 +218,10 @@ func visibleSearchTools(messages []provider.Message) map[string]bool {
 	return visible
 }
 
-// RequestTools 按候选历史和钩子选择恢复可调用身份。历史只存身份，参数取自本轮可信目录。
+// RequestTools 按候选历史、本轮加载和使用记录及钩子选择筛选工具。
+// 前两项返回值是提交给模型的常驻定义和允许调用的延迟工具名称。
+// 第三项是当前消息中缺失的延迟工具说明与参数定义。
+// 历史只提供工具身份，参数定义取自本轮可信目录。
 func (c *Catalog) RequestTools(history map[string]bool, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
 	var fixed []provider.Tool
 	var allowed []string

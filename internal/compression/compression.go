@@ -38,7 +38,7 @@ type CompactHooks interface {
 	AfterCompact(context.Context, hook.CompactOutcome)
 }
 
-// Context 保存一轮的原始历史与可压缩视图；成功 Prepare 后整体替换，失败保留上一份视图。
+// Context 保存一轮的原始历史与可压缩视图。Prepare 成功时替换视图，失败时沿用上一份视图。
 type Context struct {
 	Hooks                  CompactHooks
 	TurnContext            string                                                                                             // 本轮固定的用户档案和时间，不写入历史或工具摘要。
@@ -62,7 +62,7 @@ type Context struct {
 	WorkingCount           int                          // 调用方 request.Messages 中已并入 working 的条数；prepare 只追加其后的新消息
 	WorkingSummary         string                       // 已移出 working 的工具活动摘要；truncate 模式下为空
 	warnedCapacity         map[string]bool              // 已警告缺少 context_window 的模型名，每轮每个模型只警告一次
-	LastRequest            provider.Request             // 最近一次 prepare 实际发送的请求；成功响应后据此校准估算
+	LastRequest            provider.Request             // 最近一次 Prepare 成功组装的请求，供响应成功后校准估算。
 }
 
 // NewCompressionContext 按有效压缩策略区分历史、冻结记忆与检查点，拒绝序号无效的检查点。
@@ -177,7 +177,7 @@ func CloneMessages(messages []provider.Message) []provider.Message {
 	return cloned
 }
 
-// visibleHistory 选择检查点之后的完整历史轮次，缺少容量时沿用条数上限。
+// visibleHistory 在常规模式下跳过检查点覆盖的历史，按条数裁剪时从用户消息开始。legacy 模式直接截取末尾若干条。
 func (s *Context) visibleHistory(legacy bool) []agentmemory.Entry {
 	history := s.History
 	if !legacy {
@@ -204,7 +204,7 @@ func (s *Context) visibleHistory(legacy bool) []agentmemory.Entry {
 	return history
 }
 
-// RetainedHistory 返回当前模型能重放的历史轮次，跳过压缩和容量限制移除的条目。
+// RetainedHistory 返回当前模型可重放的历史条目，未配置上下文窗口时仅按条数截取。
 func (s *Context) RetainedHistory(model *models.Model) []agentmemory.Entry {
 	return s.visibleHistory(model.ContextWindow == 0)
 }
@@ -218,7 +218,7 @@ func (s *Context) appendInput(messages, suffix []provider.Message) []provider.Me
 	return messages
 }
 
-// Build 按固定前缀、摘要、历史、本轮输入和工具活动顺序组装 Provider 消息。
+// Build 依次组装固定前缀、摘要、历史、本轮输入和工具活动。配置了 RetainTools 时，根据保留的历史和工具活动重选工具并更新 DeferredNames。
 func (s *Context) Build(model *models.Model, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
 	messages := slices.Clone(prefix)
 	if !legacy && s.Summary != "" {
@@ -255,10 +255,10 @@ func (s *Context) HistoryMessages(contextWindow int) []provider.Message {
 	return messages
 }
 
-// Prepare 在副本上裁剪或摘要上下文，成功后整体发布模型视图及必要检查点。
+// Prepare 在副本上裁剪或摘要上下文。失败时已记录的摘要用量、校准结果及已追加的检查点仍然生效。
 func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message, request provider.Request, force bool) (provider.Request, error) {
-	// 1. 在候选副本上并入本轮新的工具循环消息，失败时 s 不变。模型未配置 context_window 时按条数截取历史（force 报错）；
-	// 估算未达阈值且非 force 时直接返回，都不压缩。
+	// 1. 在候选副本上并入本轮新增的工具循环消息。未配置 context_window 时按条数截取历史，强制压缩则报错。
+	// 未强制压缩且估算未达阈值时直接返回组装好的请求。
 	candidate := *s
 	candidate.Working = append(CloneMessages(s.Working), CloneMessages(request.Messages[s.WorkingCount:])...)
 	candidate.WorkingCount = len(request.Messages)
@@ -287,7 +287,7 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 		return current, nil
 	}
 
-	// 2. system 区、工具定义和本轮输入原样保留，只压缩历史和已完成的工具活动；固定部分已占满输入预算时报错。
+	// 2. 暂时排除历史、摘要和工具活动，估算系统指令、工具和本轮输入的固定开销。固定开销占满输入预算时报错。
 	fixedView := candidate
 	fixedView.History, fixedView.Working = nil, nil
 	fixedView.Summary, fixedView.WorkingSummary = "", ""
@@ -297,7 +297,7 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 		return provider.Request{}, fmt.Errorf("%w: model %s input budget %d is exhausted by system instructions, tools and current input (estimated %d tokens)", ErrCompression, model.Name, budget, fixedTokens)
 	}
 
-	// 3. 目标为预算的一半，固定部分已超过一半时取固定部分与预算的中点；循环调用 reduce 直到估算不超过目标。
+	// 3. 以预算的一半为目标，固定开销达到一半时改取它与预算的中点。无可压缩内容时允许高于目标，但仍超预算则报错。
 	target := percentOf(budget, agentconfig.CompressionTargetPercent)
 	if fixedTokens >= target {
 		target = fixedTokens + (budget-fixedTokens)/2
@@ -324,7 +324,7 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 		compressed = true
 	}
 
-	// 4. 覆盖范围或摘要有变化时追加检查点条目（不改动已有条目的位置），再替换 s 并记录压缩结果。
+	// 4. 覆盖范围或摘要变化时尝试追加检查点，追加和图片清理成功后通知 AfterCompact。跳过追加时仍替换视图并按压缩情况记录日志。
 	if candidate.covered != s.covered || candidate.Summary != s.Summary {
 		published, err := candidate.publish()
 		if err != nil {
@@ -421,7 +421,7 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 		return true, nil
 	}
 
-	// 2. 看到下一组调用后才移出最早一组。转向和正文留在原位，钩子拆开的多条工具结果随调用一起处理。
+	// 2. 出现下一组调用后，移出最早的调用消息（含正文）及紧随的连续工具结果，保留独立的转向和正文消息。
 	start := -1
 	for i, message := range s.Working {
 		if len(message.ToolCalls) == 0 {
@@ -475,7 +475,7 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 	return false, nil
 }
 
-// publish 持会话锁核对 reset 代次后追加检查点，已有更新检查点时保留较新的覆盖范围。
+// publish 持会话锁核对重置代次，返回是否已追加检查点。已有同模式检查点覆盖更远时跳过追加，追加后图片清理失败则返回 true 和错误。
 func (s *Context) publish() (bool, error) {
 	lock := s.agent.Memory.SessionLock(s.session)
 	lock.Lock()

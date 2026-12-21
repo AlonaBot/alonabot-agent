@@ -36,7 +36,7 @@ func connectionURL(raw string) (*url.URL, error) {
 	return baseURL, nil
 }
 
-// RequestOnce 执行一次带认证的 HTTP 请求，禁止重定向。
+// RequestOnce 执行一次带认证的 HTTP 请求，禁止重定向。收到响应后由调用方检查状态码并关闭响应体。
 func (c *Connection) RequestOnce(ctx context.Context, method string, endpoint *url.URL, contentType string, body io.Reader) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), body)
 	if err != nil {

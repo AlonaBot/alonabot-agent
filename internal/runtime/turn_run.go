@@ -57,7 +57,8 @@ func (a *Engine) executeTurn(execution *turn.Execution, outcome *turn.Outcome) {
 	outcome.Skipped = h.Skip
 }
 
-// turnRound 执行一轮对话：读取会话前文与记忆，应用 BeforeRun，再按工具边界分段投递并写入历史。
+// turnRound 准备人格和输入，执行 BeforeRun。钩子放行后复核会话代次并读取历史与记忆，
+// 再运行工具循环、分段投递并写入历史。
 func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome *turn.Outcome) error {
 	c := execution.Call
 
@@ -336,7 +337,8 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		runError = errors.Join(runError, flush())
 	}
 
-	// 7. 只有平台确认接受的内容才进入历史，工具摘要附在最后一条已接受的回复上。
+	// 7. 保存平台确认的正文及投递失败或未知状态。工具摘要附在最后一个 assistant 条目上。
+	// 纯工具轮次另建 assistant 条目保存摘要。
 	if len(round.History) == 0 && len(round.ToolCalls) == 0 {
 		return runError
 	}

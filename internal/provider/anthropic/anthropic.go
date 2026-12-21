@@ -57,7 +57,7 @@ func NewAnthropicProvider(connection provider.Connection, httpClient *http.Clien
 	return &AnthropicProvider{connection: httpConnection, service: service}, nil
 }
 
-// Stream 按 Anthropic 事件顺序交付文本与完整工具调用，核对终止原因并汇总用量。
+// Stream 按顺序交付正文和完整工具调用，汇总用量。流式响应须收到 message_stop 且工具块全部结束，非流式响应须提供结束原因。
 func (c *AnthropicProvider) Stream(ctx context.Context, request provider.Request, emit func(provider.Event) error) (provider.Result, error) {
 	// 1. 校验请求并建立 SDK 流，先处理请求阶段的 HTTP 失败。
 	if err := provider.ValidateRequest(request); err != nil {

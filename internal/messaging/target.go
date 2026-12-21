@@ -15,7 +15,8 @@ type Target struct {
 	LegacyThread   string `json:"thread,omitempty"`
 }
 
-// ReadSID 优先读取完整 SID，旧任务地址沿用兼容解码规则。
+// ReadSID 优先校验完整 SID，缺失时解析旧任务地址。
+// 第二个返回值为 true 时，投递前须查询旧 Telegram 地址对应的群组或频道类型。
 func (t Target) ReadSID() (string, bool, error) {
 	if t.SID != "" {
 		_, _, _, _, err := message.ParseSID(t.SID)

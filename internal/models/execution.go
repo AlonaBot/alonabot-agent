@@ -35,9 +35,9 @@ func snapshot(req provider.Request) string {
 	return string(raw)
 }
 
-// streamAttempt 对一次实际发送的请求记录首增量、部分响应和独立计数。
+// streamAttempt 转发正文和工具调用，记录首个事件的延迟、部分响应和本次用量，并更新请求累计用量。
 func (m *Model) streamAttempt(ctx context.Context, run *records.Run, target *Model, index int, reason string, current provider.Request, emit func(provider.Event) error, total *records.Totals) (provider.Result, error) {
-	// 1. 传输层确认实际发出后才计入尝试。
+	// 1. 只统计进入 HTTP 客户端的尝试，未收到响应时状态码为零。
 	var wire records.HTTP
 	var text strings.Builder
 	start := time.Now()

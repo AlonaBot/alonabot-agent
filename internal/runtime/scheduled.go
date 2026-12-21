@@ -53,7 +53,8 @@ func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) 
 	return err
 }
 
-// runScheduled 运行后台轮次的钩子、压缩和工具，每个工具边界先发送当前正文并保存完整调用记录。
+// runScheduled 运行后台轮次的钩子、压缩和工具。每次调用工具前发送累计正文，
+// 循环退出后统一保存投递记录和工具调用摘要。
 func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttasks.ScheduledPrompt) (turnError error) {
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
 	events := records.New(c, "", "", a.Models.Sanitize)
@@ -175,8 +176,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 	}
 
-	// 5. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
-	// 按目标会话的文本限额分块发送并记录回执；其他错误时不发送未发出的正文。
+	// 5. 每次调用工具前按目标文本限额分块发送累计正文并记录回执。
+	// 循环正常结束或返回 ErrToolLimit 时发送剩余正文，其他错误退出时丢弃未发正文。
 	var assistant strings.Builder
 	flush := func() error {
 		if assistant.Len() == 0 {

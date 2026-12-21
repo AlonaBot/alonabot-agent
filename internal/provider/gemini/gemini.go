@@ -171,7 +171,7 @@ func (s *geminiStream) consume(chunk geminiChunk) error {
 	return nil
 }
 
-// part 跳过内部推理内容，再按文本和工具调用的顺序交付片段。
+// part 将思考片段的文本累积到 Result.Reasoning，其他片段依次回调正文和工具调用。
 func (s *geminiStream) part(part geminiPart) error {
 	if part.Thought {
 		s.result.Reasoning += part.Text

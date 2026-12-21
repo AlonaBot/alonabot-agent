@@ -15,7 +15,7 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// fitImages 在副本上按模型调整图片：无视觉能力时去掉工具查看的图片，否则缩放超限图片；失败时保留原图。
+// fitImages 按需复制切片，移除无视觉能力模型的工具结果附图，或缩放超限图片。缩放失败时保留原图，无需调整时可返回原切片。
 func (m *Model) fitImages(messages []provider.Message) []provider.Message {
 	if m.ImageMaxEdge == 0 && m.AcceptsImages() {
 		return messages

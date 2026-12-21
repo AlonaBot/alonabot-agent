@@ -74,7 +74,7 @@ type Request struct {
 	Messages       []Message
 	Tools          []Tool
 	MaxTokens      int    // 必须大于 0；由调用方显式给出，不猜缺省值
-	ReasoningLevel string // 推理强度，空值表示沿用供应商默认；只影响推理强度，不返回思考过程
+	ReasoningLevel string // 请求的推理强度，空值沿用供应商默认。上游公开的思考文本或摘要另存于 Result.Reasoning。
 }
 
 // ToolCall 保存一次模型工具调用的编号、名称、完整参数和当前协议重放载荷。
@@ -132,7 +132,7 @@ func (u *Usage) AppendUsage(fields []any) []any {
 type Result struct {
 	Reasoning  string     // 上游公开返回的思考正文。
 	StopReason StopReason // Provider 未给出时为空
-	Total      *Usage     // 同一逻辑请求中所有实际尝试的完整计数。
+	Total      *Usage     // 重试层逐项汇总同一请求中进入 HTTP 客户端的尝试，任一次缺报的计数项为 nil。
 	Usage      *Usage     // Provider 未返回用量时为 nil
 }
 
