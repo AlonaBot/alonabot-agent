@@ -13,42 +13,8 @@ import (
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
 )
 
-// Agent 自身执行的操作名，上报、策略查询和确认使用同一个值。
-const (
-	shellOperation = "agent/shell"
-	// RenderImageOperation 控制向受限渲染服务提交文档。
-	RenderImageOperation = "agent/render_image"
-	// ViewImageOperation 控制模型主动查看本轮图片。
-	ViewImageOperation = "agent/view_image"
-	// SendMessageOperation 保留富消息发送的 Core 策略键。
-	SendMessageOperation = "agent/send_message"
-	// MessageFormatOperation 保留消息格式查询的 Core 策略键。
-	MessageFormatOperation = "agent/get_message_format"
-	// LoadSkillOperation 保留技能加载的 Core 策略键。
-	LoadSkillOperation = "agent/load_skill"
-	// ScheduleTaskOperation 保留创建任务的 Core 策略键。
-	ScheduleTaskOperation = "agent/schedule_task"
-	// ListTasksOperation 保留查询任务的 Core 策略键。
-	ListTasksOperation = "agent/list_tasks"
-	// CancelTaskOperation 保留取消任务的 Core 策略键。
-	CancelTaskOperation = "agent/cancel_task"
-)
-
 // mcpDiscoverTimeout 限制上报前等待 MCP 服务器响应的时间：发现期间持有连接锁，无响应的服务器会使管理页无法删除它。
 const mcpDiscoverTimeout = 15 * time.Second
-
-// builtinOperations 列出不依赖外部连接的操作。
-var builtinOperations = []toolapi.OperationSpec{
-	{Name: RenderImageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: ViewImageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: shellOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
-	{Name: SendMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: MessageFormatOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: LoadSkillOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: ScheduleTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: ListTasksOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: CancelTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-}
 
 // mcpOperation 生成保持兼容的 mcp/<server>/<tool> 操作策略键。
 func mcpOperation(server, tool string) string { return "mcp/" + server + "/" + tool }
@@ -87,7 +53,7 @@ func (a *Reporter) SyncOperations(ctx context.Context) {
 	a.operationsMu.Lock()
 	defer a.operationsMu.Unlock()
 
-	operations := slices.Clone(builtinOperations)
+	operations := slices.Clone(a.Builtins)
 	for _, peer := range a.MCP.Snapshot() {
 		tools := peer.LastTools.Load()
 		if tools == nil {
@@ -116,6 +82,7 @@ func (a *Reporter) SyncOperations(ctx context.Context) {
 
 // Reporter 串行发布 Core 操作目录，最近成功目录由 operationsMu 保护。
 type Reporter struct {
+	Builtins         []toolapi.OperationSpec // 组件装配时确定的本地操作。
 	MCP              *agentmcp.Connections
 	Sanitize         func(string) string
 	operationsMu     sync.Mutex

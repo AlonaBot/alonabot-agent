@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"unicode"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -25,12 +25,11 @@ const (
 	// SearchToolsName 固定模型可见的 ToolSearch 名称。
 	SearchToolsName = "ToolSearch"
 	// CallDeferredName 为要求预先声明函数名的模型提供固定入口。
-	CallDeferredName   = "CallDeferred"
-	toolSearchPageSize = 5
+	CallDeferredName = "CallDeferred"
 )
 
 // EnableSearch 保留所有常驻工具，在存在延迟工具时加入本轮 ToolSearch。
-func (c *Catalog) EnableSearch() {
+func (c *Catalog) EnableSearch(search, invoke Tool) {
 	var definitions []provider.Tool
 	c.loaded = make(map[string]bool)
 	c.requested = make(map[string]bool)
@@ -50,23 +49,13 @@ func (c *Catalog) EnableSearch() {
 	if !deferred {
 		return
 	}
-	search := Tool{original: SearchToolsName, Visibility: VisibilityAlways, Local: c.search, Definition: provider.Tool{
-		Name:        SearchToolsName,
-		Description: "Load deferred tools for this turn. Use select:Name1,Name2 for exact names or original_name, keywords (English or Chinese) to search, and +term to require a match. Use * or an empty query to browse. Follow next_cursor with the same query; max_results controls page size. Use CallDeferred with the returned name and arguments matching input_schema. Loaded tools stay available in this conversation while retained in history and still permitted.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"cursor":{"type":"string"},"max_results":{"type":"integer","minimum":1}},"required":["query"],"additionalProperties":false}`),
-	}}
-	search.sanitize = c.sanitize
-	c.ByName[SearchToolsName] = search
-	c.loaded[SearchToolsName] = true
-	c.Definitions = append(c.Definitions, search.Definition)
-	invoke := Tool{original: CallDeferredName, Visibility: VisibilityAlways, Definition: provider.Tool{
-		Name:        CallDeferredName,
-		Description: `Call a loaded deferred tool by name. Pass arguments as a JSON object encoded as a string.`,
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"string"}},"required":["name","arguments"],"additionalProperties":false}`),
-	}}
-	c.ByName[CallDeferredName] = invoke
-	c.loaded[CallDeferredName] = true
-	c.Definitions = append(c.Definitions, invoke.Definition)
+	invoke.original = invoke.Definition.Name
+	for _, tool := range []Tool{search, invoke} {
+		tool.sanitize = c.sanitize
+		c.ByName[tool.Definition.Name] = tool
+		c.loaded[tool.Definition.Name] = true
+		c.Definitions = append(c.Definitions, tool.Definition)
+	}
 }
 
 // DeferredDirectory 列出本轮可发现的工具摘要，完整参数仅在加载后提供。
@@ -97,27 +86,8 @@ type toolMatch struct {
 	score int
 }
 
-// search 校验模型查询，按精确选择或相关性排序加载当前页的完整定义。
-func (c *Catalog) search(_ Approval, arguments json.RawMessage) (string, error) {
-	var input struct {
-		Query      *string `json:"query"`
-		Cursor     string  `json:"cursor"`
-		MaxResults *int    `json:"max_results"`
-	}
-	if err := httpapi.DecodeMessageArguments(arguments, &input); err != nil {
-		return "", err
-	}
-	if input.Query == nil {
-		return "", errcode.InvalidArgument.New("query is required")
-	}
-	limit := toolSearchPageSize
-	if input.MaxResults != nil {
-		limit = *input.MaxResults
-		if limit < 1 {
-			return "", errcode.InvalidArgument.New("max_results must be positive")
-		}
-	}
-	query := strings.TrimSpace(*input.Query)
+// Search 按精确选择或相关性排序，加载当前页的完整定义。
+func (c *Catalog) Search(query, cursor string, limit int) (string, error) {
 	var matches []toolMatch
 
 	// 1. 精确选择先验证全部名称，避免错误查询留下部分加载的工具。
@@ -178,9 +148,9 @@ func (c *Catalog) search(_ Approval, arguments json.RawMessage) (string, error) 
 
 	// 2. 校验分页偏移，重复加载保留本轮已有定义。
 	offset := 0
-	if input.Cursor != "" {
+	if cursor != "" {
 		var err error
-		offset, err = strconv.Atoi(input.Cursor)
+		offset, err = strconv.Atoi(cursor)
 		if err != nil || offset < 0 || offset > len(matches) {
 			return "", errcode.InvalidArgument.New("invalid tool search cursor")
 		}
@@ -248,7 +218,10 @@ func visibleSearchTools(messages []provider.Message) map[string]bool {
 	return visible
 }
 
-// RequestTools 按候选历史和钩子选择恢复可调用身份。历史只存身份，参数取自本轮可信目录。
+// RequestTools 按候选历史、本轮加载和使用记录及钩子选择筛选工具。
+// 前两项返回值是提交给模型的常驻定义和允许调用的延迟工具名称。
+// 第三项是当前消息中缺失的延迟工具说明与参数定义。
+// 历史只提供工具身份，参数定义取自本轮可信目录。
 func (c *Catalog) RequestTools(history map[string]bool, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
 	var fixed []provider.Tool
 	var allowed []string
@@ -289,26 +262,18 @@ func (c *Catalog) ToolForCall(call *provider.ToolCall, allowed *[]string) (Tool,
 	if allowed != nil && !slices.Contains(*allowed, call.Name) {
 		return c.Unknown(call.Name), false
 	}
-	forward := c.loaded != nil && call.Name == CallDeferredName
-	if forward {
-		var target struct {
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-		}
-		err := httpapi.DecodeMessageArguments(call.Arguments, &target)
-		if err == nil && (target.Name == "" || !json.Valid([]byte(target.Arguments)) || !strings.HasPrefix(strings.TrimSpace(target.Arguments), "{")) {
-			err = errcode.InvalidArgument.New("name and JSON object arguments are required")
-		}
+	forward := c.ByName[call.Name].Forward
+	if forward != nil {
+		name, arguments, err := forward(call.Arguments)
 		if err != nil {
-			invalid := c.ByName[CallDeferredName]
-			invalid.sanitize = c.sanitize
-			invalid.Local = func(Approval, json.RawMessage) (string, error) { return "", err }
+			invalid := c.ByName[call.Name]
+			invalid.Local = func(context.Context, Approval, json.RawMessage) (string, error) { return "", err }
 			return invalid, true
 		}
-		call.Name, call.Arguments = target.Name, json.RawMessage(target.Arguments)
+		call.Name, call.Arguments = name, arguments
 	}
 	tool, ok := c.ByName[call.Name]
-	if !ok || (c.loaded != nil && !c.loaded[call.Name]) || (forward && (tool.Visibility != VisibilityDeferred || !slices.Contains(*allowed, call.Name))) {
+	if !ok || (c.loaded != nil && !c.loaded[call.Name]) || (forward != nil && (tool.Visibility != VisibilityDeferred || !slices.Contains(*allowed, call.Name))) {
 		return c.Unknown(call.Name), false
 	}
 	return tool, true

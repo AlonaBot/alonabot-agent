@@ -15,40 +15,19 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 )
-
-const statusCommand = "status"
 
 // registerQueries 目录查询隐藏不可用命令，直接派发向 Core 返回具体拒绝原因。
 func (a *Engine) registerQueries(p *sdk.Plugin) {
-	p.Command(statusCommand).Permission(permission.User).Description("Show your current task and context usage").Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
-		state, _, _, err := a.Turns.ownTask(c)
-		if err == nil && state.task.RunID == "" && c.Caller() == "" {
+	p.Command(turn.StatusCommand).Permission(permission.User).Description("Show your current task and context usage").Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
+		state, _, _, err := a.Turns.OwnTask(c)
+		if err == nil && state.Task.RunID == "" && c.Caller() == "" {
 			return false, errcode.PermissionDenied.New(c.T("agent.status.none"))
 		}
-		return state.task.RunID != "", err
+		return state.Task.RunID != "", err
 	}).Handle(a.status)
 	p.Command("usage").Permission(permission.User).Description("Show your model usage").Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) { return config.UsageEnabled(c.Config()), nil }).Handle(usage)
-}
-
-// ownTask 在同一锁内选取本人执行者或最早的排队者，并只计其余本人队列。
-func (s *TurnService) ownTask(c controlActor) (taskState, string, int, error) {
-	key, err := memory.ConversationKey(c)
-	if err != nil {
-		return taskState{}, "", 0, err
-	}
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	r, n := s.current(c, key, statusCommand)
-	if r == nil {
-		return taskState{}, "", 0, nil
-	}
-	if r.phase == queued {
-		n--
-	}
-	snapshot := r.taskState
-	snapshot.task.Stage = r.phase
-	return snapshot, key, n, nil
 }
 
 // status 复核本人任务；尚未准备请求时按目标模型估算可重放历史。
@@ -56,22 +35,22 @@ func (a *Engine) status(c *sdk.CommandContext) error {
 	c.StopPropagation()
 
 	// 1. 只复制当前用户在本会话的任务。
-	state, key, n, err := a.Turns.ownTask(c)
+	state, key, n, err := a.Turns.OwnTask(c)
 	if err != nil {
 		return err
 	}
-	task := state.task
+	task := state.Task
 	if task.RunID == "" {
 		return c.Reply(c.T("agent.status.none"))
 	}
 
 	// 2. 优先使用实际尝试的请求快照，排队期间单独读取历史。
-	model := state.actualProvider + "/" + task.Model
+	model := state.ActualProvider + "/" + task.Model
 	contextLabel := "agent.status.input"
 	if task.Model == "" {
 		model = c.T("agent.status.pending")
 		contextLabel = "agent.status.history"
-		if target := a.Configuration.Model(task.TargetModel); target != nil {
+		if target := a.Models.Model(task.TargetModel); target != nil {
 			db, err := gormdb.Open(c)
 			if err != nil {
 				return err
@@ -88,26 +67,26 @@ func (a *Engine) status(c *sdk.CommandContext) error {
 			if err != nil {
 				return err
 			}
-			state.window = target.ContextWindow
-			state.level = target.ReasoningLevel(settings.ReasoningLevels[target.Name])
-			state.estimated = a.Compression.Estimate(target, history.Build(target, nil, nil, provider.Request{}, target.ContextWindow == 0))
+			state.Window = target.ContextWindow
+			state.Level = target.ReasoningLevel(settings.ReasoningLevels[target.Name])
+			state.Estimated = a.Compression.Estimate(target, history.Build(target, nil, nil, provider.Request{}, target.ContextWindow == 0))
 		} else {
-			state.level = c.T("agent.status.pending")
+			state.Level = c.T("agent.status.pending")
 			contextLabel = "agent.status.unavailable"
 		}
-	} else if task.Model != task.TargetModel || state.actualProvider != task.TargetProvider {
+	} else if task.Model != task.TargetModel || state.ActualProvider != task.TargetProvider {
 		model = c.T("agent.status.changed", "actual", model, "target", task.TargetProvider+"/"+task.TargetModel)
 	}
 
 	// 3. 缺少窗口上限时只显示已知的估算量。
 	limit := c.T("agent.status.unknown")
-	if state.window > 0 {
-		limit = strconv.Itoa(state.window)
+	if state.Window > 0 {
+		limit = strconv.Itoa(state.Window)
 	}
-	contextText := c.T(contextLabel, "used", strconv.Itoa(state.estimated), "limit", limit)
+	contextText := c.T(contextLabel, "used", strconv.Itoa(state.Estimated), "limit", limit)
 	return c.Reply(c.T("agent.status.current",
 		"run", task.RunID, "phase", c.T("agent.phase."+task.Stage), "model", model,
-		"count", strconv.Itoa(n), "level", thinkingLevelLabel(c, state.level), "context", contextText))
+		"count", strconv.Itoa(n), "level", thinkingLevelLabel(c, state.Level), "context", contextText))
 }
 
 // usageArguments 由 SDK 绑定可选时间范围。

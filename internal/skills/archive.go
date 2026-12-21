@@ -159,7 +159,8 @@ func readTarGzEntries(raw []byte) (entries []archiveEntry, readError error) {
 	return entries, nil
 }
 
-// replaceSkillDirectory 先备份已有目录再发布暂存目录，失败时恢复原目录并保留清理错误。
+// replaceSkillDirectory 覆盖安装时先移走旧目录，再将暂存目录移到原路径。
+// 发布失败时尝试恢复备份，恢复也失败时合并两项错误。清理备份失败时保留新目录并返回错误。
 func replaceSkillDirectory(stageDir, targetDir, managedDir, skillName string, overwrite bool, rename func(oldpath, newpath string) error) error {
 	_, statErr := os.Stat(targetDir)
 	exists := statErr == nil
@@ -192,7 +193,8 @@ func replaceSkillDirectory(stageDir, targetDir, managedDir, skillName string, ov
 	return nil
 }
 
-// installSkillArchive 校验并解压技能压缩包到暂存目录，全部内容通过后原子发布目录。
+// installSkillArchive 校验技能压缩包，将文件写入暂存目录后发布到托管目录。
+// 若新目录已生效但备份清理失败，同时返回已安装的技能和错误。
 func installSkillArchive(managedDir, filename string, raw []byte, overwrite bool) (installed Skill, installError error) {
 	if managedDir == "" {
 		return Skill{}, errcode.InvalidArgument.New("managed skills directory is unavailable")
@@ -260,7 +262,7 @@ func installSkillArchive(managedDir, filename string, raw []byte, overwrite bool
 		return Skill{}, errcode.InvalidArgument.New("invalid SKILL.md: " + err.Error())
 	}
 
-	// 3. 先落盘到同目录临时目录；覆盖已有目录时先移至备份目录，新目录就位后再清理备份，失败时恢复原目录。
+	// 3. 在托管目录下暂存全部文件，写入完成后再发布。
 	if err := os.MkdirAll(managedDir, 0o755); err != nil {
 		return Skill{}, err
 	}

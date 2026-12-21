@@ -26,6 +26,6 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 - `docs/agent/`：维护入口、术语、模块依赖与编码规范
 - `plugin.yaml`: 组件身份与打包声明
 - `internal/provider/`：Provider 接口、协议策略与共享 HTTP 传输
-- `mcptest/`：MCP 模拟端
+- [tests/](../../../tests/)：同模块集成测试、内嵌插件清单的 `modelservicecaller/` 和独立 stdio 命令 `mcptest/`，见[验证改动](verification.md)
 
 [Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/development/environment.md) · [组件开发文档](https://alonabot.github.io/docs/tutorial/project)

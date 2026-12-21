@@ -9,4 +9,4 @@ p.AgentHook(hook.BeforeRequest, "semantic_memory").Handle(beforeRequest)
 p.AgentObserver(hook.AfterRun, "capture").Handle(afterRun)
 ~~~
 
-Follow [TestAgentHooks](../../../agent_hooks_test.go) to inject a named section and verify delivery. Preserve media positions per [hook semantics](../../reference/en/hooks.md).
+Follow [TestAgentHooks](../../../tests/agent_hooks_test.go) to inject a named section and verify delivery. Preserve media positions per [hook semantics](../../reference/en/hooks.md).

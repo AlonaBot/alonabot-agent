@@ -23,10 +23,13 @@ import (
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 // Scheduled 解析后台任务目标并运行一轮 Agent，对拒绝与其他失败分别记录日志。
@@ -50,10 +53,11 @@ func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) 
 	return err
 }
 
-// runScheduled 运行后台轮次的钩子、压缩和工具，每个工具边界先发送当前正文并保存完整调用记录。
+// runScheduled 运行后台轮次的钩子、压缩和工具。每次调用工具前发送累计正文，
+// 循环退出后统一保存投递记录和工具调用摘要。
 func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttasks.ScheduledPrompt) (turnError error) {
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
-	events := records.New(c, "", "", a.Configuration.Sanitize)
+	events := records.New(c, "", "", a.Models.Sanitize)
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
 	if h != nil {
 		h.SkipSupported = true
@@ -65,7 +69,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 
 	// 2. 按历史键与插件轮次共用串行队列。
 	events.Event("queue", "queued")
-	release, err := a.sessions.acquire(c, session)
+	release, err := a.sessions.Acquire(c, session)
 	if err != nil {
 		return err
 	}
@@ -78,7 +82,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 
-	selected := a.Configuration.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return fmt.Errorf("scheduled task has no configured chat model")
 	}
@@ -117,7 +121,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return err
 	}
 
-	selected = a.Configuration.Model(request.Input.Model)
+	selected = a.Models.Model(request.Input.Model)
 	prompt = request.Input.System
 
 	// BeforeRun 要求静默结束时后台轮次同样不调用模型、不投递也不写历史。
@@ -163,7 +167,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 	}
 	round.RestoreFormats(knownFormats)
-	round.AddTools(&catalog)
+	builtin.AddMessageTools(round, &catalog)
 	round.OnDelivery = h.Delivery
 
 	if request.Tools != nil {
@@ -172,8 +176,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 	}
 
-	// 5. 运行工具循环。正文先累积在 assistant 中，在发送富消息前、以及循环正常结束或达到工具上限时，
-	// 按目标会话的文本限额分块发送并记录回执；其他错误时不发送未发出的正文。
+	// 5. 每次调用工具前按目标文本限额分块发送累计正文并记录回执。
+	// 循环正常结束或返回 ErrToolLimit 时发送剩余正文，其他错误退出时丢弃未发正文。
 	var assistant strings.Builder
 	flush := func() error {
 		if assistant.Len() == 0 {
@@ -216,7 +220,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 		messages = append(messages, suffix...)
 		return append(messages, request.Messages...)
-	}, func(model *agentconfig.Model, request provider.Request, system string) (provider.Request, error) {
+	}, func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		return compression.Prepare(model, prefix, suffix, request, false)
 	}, compression, settings.ReasoningLevels)
@@ -225,20 +229,25 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
-			a.Compression.Calibrate(a.Configuration.Model(model), compression.LastRequest, result.Usage)
+			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			usedModel = model
 		}
 		return model, result, err
 	}
 
-	runError := runToolLoop(c, db, provider.Request{}, &catalog, c.Config().Bool("tool_search"), stream, func(delta agentmessaging.Delta) error {
+	emitDelta := func(delta agentmessaging.Delta) error {
 		if delta.Flush {
 			return flush()
 		}
 		assistant.WriteString(delta.Text)
 		return nil
-	}, h, &round.ToolCalls, nil, nil)
-	if runError == nil || errors.Is(runError, ErrToolLimit) {
+	}
+	loop := toolloop.Loop{
+		DB: db, Stream: stream, Catalog: &catalog, Hooks: h,
+		Emit: emitDelta, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"),
+	}
+	runError := loop.Run(c, provider.Request{})
+	if runError == nil || errors.Is(runError, toolloop.ErrToolLimit) {
 		runError = errors.Join(runError, flush())
 	}
 

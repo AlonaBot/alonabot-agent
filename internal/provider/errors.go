@@ -32,7 +32,7 @@ const (
 	ErrorBadRequest ErrorCategory = "bad_request"
 	// ErrorTimeout 标记请求执行超时。
 	ErrorTimeout ErrorCategory = "timeout"
-	// ErrorNetwork 标记响应前连接失败。
+	// ErrorNetwork 标记连接失败、网络读写错误或读取时遇到的 EOF。
 	ErrorNetwork ErrorCategory = "network"
 	// ErrorUpstream 标记 Provider 返回服务端失败。
 	ErrorUpstream ErrorCategory = "upstream"
@@ -55,7 +55,7 @@ type ErrorReport struct {
 	Category   ErrorCategory
 	StatusCode int // 上游 HTTP 状态码；没有 HTTP 响应（如连接失败）时为 0。
 	Summary    string
-	RetryAt    time.Time // 仅限流且上游给出恢复时间时有效。
+	RetryAt    time.Time // HTTP 429 响应给出的恢复时间，适用于限流和额度耗尽两种分类。
 }
 
 // ClassifyError 优先按 HTTP 状态和请求阶段分类 Provider 错误，再生成脱敏诊断。

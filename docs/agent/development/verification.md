@@ -4,6 +4,10 @@
 
 仓库根的 [`.pre-commit-config.yaml`](../../../.pre-commit-config.yaml) 在提交时对暂存的 Go 文件运行 `gofmt -w` 与 Core 的[注释检查](https://github.com/AlonaBot/AlonaBot/blob/main/scripts/commentcheck/main.go)（`-fix` 自动补正 step 注释的空行，并报告编号与文档注释写法的问题），再运行 `golangci-lint run`。安装 [pre-commit](https://pre-commit.com/) 与 golangci-lint 后在仓库根执行一次 `pre-commit install`；钩子修改了文件时提交会中止，检查改动后重新暂存并提交。CI 运行同样的检查。
 
+在仓库根运行 `go test ./tests`。`TestAgentHooks` 受 `unix` 构建标签约束。迁移时用 `go test -list '^Test' ./tests` 对照同平台的原用例清单。包内测试随所属包运行。
+
+集成套件不会启动 MCP 模拟端。用 `go run ./tests/mcptest` 启动独立进程，通过 stdio 发送 `initialize`，确认响应中的服务名为 `agent-test`。发送 `notifications/initialized` 后调用 `tools/list`，收到 `echo/tool` 再关闭标准输入。
+
 将 `/path/to/AlonaBot` 替换为本机 Core checkout 路径；直接传 `main.go` 可在组件模块中运行 Core 的检查器。
 
 按影响选择检查。Go、依赖和 CI 门禁变更触发以下 Go 检查；组件资源和检查工作流变更也触发 `alonabot check .`。

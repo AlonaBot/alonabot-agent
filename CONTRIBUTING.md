@@ -95,7 +95,7 @@ For documentation and GitHub metadata, check the changed links, YAML and scripts
 - `docs/agent/`: maintenance entry, glossary, module dependencies and coding standards
 - `plugin.yaml`: component identity and packaging
 - `internal/provider/`: provider interfaces, protocol strategies, and shared HTTP transport
-- `mcptest/`: MCP simulator
+- [tests/](tests/): run `go test ./tests` from the module root. `tests/modelservicecaller/` embeds its plugin manifest. Start the standalone MCP simulator with `go run ./tests/mcptest` and keep stdin open through initialization and tool discovery.
 
 [Core development](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/development/environment.md) · [Component developer docs](https://alonabot.github.io/en/docs/tutorial/project)
 

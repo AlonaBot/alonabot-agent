@@ -473,7 +473,7 @@ func (s *responseStream) complete(result responses.Response) (provider.Result, e
 	return s.finish()
 }
 
-// reasoningItem 去掉推理项的响应编号，并保存重放载荷直到下一次工具调用。
+// reasoningItem 将推理摘要累积到 Result.Reasoning，移除推理项的响应编号后保存重放载荷，供下一次工具调用使用。
 func (s *responseStream) reasoningItem(item responses.ResponseOutputItemUnion) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(item.RawJSON()), &fields); err != nil {

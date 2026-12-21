@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -10,8 +9,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
-	"os/exec"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +17,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
-	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
@@ -31,11 +27,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// 工具可读名称省略的组件标记及 Shell 的平台选择值。
+// 工具可读名称省略的组件标记。
 const (
 	toolPluginPrefix   = "alonabot-plugin-"
 	toolOfficialSuffix = "-official"
-	windowsGOOS        = "windows"
 )
 
 const (
@@ -68,10 +63,10 @@ type Tool struct {
 	session    *mcp.ClientSession // 本轮目录捕获的来源，不随下一轮重建映射。
 	mcpName    string
 	effect     toolapi.Effect
-	source     *adapterSource // 隔离的目标能力经 Core 动作 RPC 调用。
-	shell      bool
-	Local      func(Approval, json.RawMessage) (string, error) // 返回完整结果与执行错误，由 invoke 统一记录与编码。
-	blocked    bool                                            // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
+	source     *adapterSource                                                   // 隔离的目标能力经 Core 动作 RPC 调用。
+	Forward    func(json.RawMessage) (string, json.RawMessage, error)           // 展开执行副本，保留模型原始调用。
+	Local      func(context.Context, Approval, json.RawMessage) (string, error) // 返回完整结果与执行错误，由 Invoke 统一记录与编码。
+	blocked    bool                                                             // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
 }
 
 // Catalog 保存本轮工具目录、有效策略及已加载定义，搜索加载持续到轮次结束。
@@ -103,26 +98,46 @@ func (c *Catalog) Policy(operation string) toolapi.Policy {
 	return c.policies[operation]
 }
 
-// AddLocal 加入 Agent 自身执行的工具；当前策略禁止 operation 时不展示给模型。
-func (c *Catalog) AddLocal(operation string, tool Tool) {
+// NewLocal 绑定本地操作的模型定义与执行入口，策略由目录登记时确定。
+func NewLocal(operation string, definition provider.Tool, run func(context.Context, Approval, json.RawMessage) (string, error)) Tool {
+	return Tool{original: operation, Definition: definition, Local: run, Visibility: VisibilityAlways}
+}
+
+// AddLocal 加入 Agent 自身执行的工具；策略禁止时不展示给模型。
+func (c *Catalog) AddLocal(tool Tool) {
+	operation := tool.original
 	if c.policies[operation] == toolapi.PolicyDeny {
 		return
 	}
 	tool.confirm = c.policies[operation] == toolapi.PolicyConfirm
-	tool.original = operation
-	tool.Visibility = VisibilityAlways
 	tool.sanitize = c.sanitize
 	c.ByName[tool.Definition.Name] = tool
 	c.Definitions = append(c.Definitions, tool.Definition)
 }
 
-// ListTools 汇总当前身份可用的 Core、MCP 与 Shell 工具，明确标记常驻及延迟可见性。
-func (a *Reporter) ListTools(c interface {
+// ReplaceDefinition 仅更新当前可见工具的定义，保留其执行入口和策略。
+func (c *Catalog) ReplaceDefinition(definition provider.Tool) {
+	for i, current := range c.Definitions {
+		if current.Name == definition.Name {
+			c.Definitions[i] = definition
+			tool := c.ByName[definition.Name]
+			tool.Definition = definition
+			c.ByName[definition.Name] = tool
+			return
+		}
+	}
+}
+
+// DiscoveryContext 提供工具发现所需的当前配置和目标适配器。
+type DiscoveryContext interface {
 	context.Context
 	Config() config.Config
 	AdapterFor(string) (*sdk.AdapterClient, error)
-}, target string, interactive, admin bool) (Catalog, error) {
-	// 1. 读取 Core 准许列出的工具，并按记忆配置与当前管理员身份收窄本地工具。
+}
+
+// ListTools 汇总当前身份可用的 Core、MCP 与本地工具，明确标记常驻及延迟可见性。
+func (a *Reporter) ListTools(c DiscoveryContext, target string, interactive bool, local ...Tool) (Catalog, error) {
+	// 1. 读取 Core 准许列出的工具，并按记忆配置收窄记忆工具。
 	core, err := toolapi.List(c)
 	if err != nil {
 		return Catalog{}, err
@@ -148,40 +163,21 @@ func (a *Reporter) ListTools(c interface {
 		}
 		tools = append(tools, Tool{Visibility: visibility, original: tool.Name, confirm: tool.Policy == toolapi.PolicyConfirm, blocked: !interactive && tool.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
-	if interactive && admin && policies[shellOperation] != toolapi.PolicyDeny {
-		tools = append(tools, Tool{original: shellOperation, confirm: policies[shellOperation] == toolapi.PolicyConfirm, shell: true, Definition: provider.Tool{
-			Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
-		}})
+	for _, tool := range local {
+		if policies[tool.original] != toolapi.PolicyDeny {
+			tool.confirm = policies[tool.original] == toolapi.PolicyConfirm
+			tools = append(tools, tool)
+		}
 	}
 
 	// 2. 汇总本轮 MCP 连接的工具，隐藏策略禁止的工具，记录单个来源失败并响应调用取消。
 	for _, peer := range a.MCP.SnapshotFor(c) {
-		session, entries, err := peer.Tools(c)
-		var additions []Tool
-		if err == nil {
-			for _, tool := range entries {
-				schema, encodeError := json.Marshal(tool.InputSchema)
-				if encodeError != nil {
-					err = fmt.Errorf("encode MCP tool schema: %w", encodeError)
-					break
-				}
-				if schema[0] != '{' {
-					err = fmt.Errorf("MCP tool input schema must be an object")
-					break
-				}
-				operation := mcpOperation(peer.Config.Name, tool.Name)
-				if policies[operation] == toolapi.PolicyDeny {
-					continue
-				}
-				additions = append(additions, Tool{original: operation, confirm: policies[operation] == toolapi.PolicyConfirm, blocked: !interactive && policies[operation] == toolapi.PolicyConfirm, Visibility: VisibilityDeferred, peer: peer, session: session, mcpName: tool.Name, effect: agentmcp.Effect(tool.Annotations), Definition: provider.Tool{Description: tool.Description, InputSchema: schema}})
-			}
-		}
+		additions, err := mcpTools(c, peer, policies, interactive)
 		if err != nil {
 			if c.Err() != nil {
 				return Catalog{}, c.Err()
 			}
-			slog.Warn("MCP tools unavailable", "server", peer.Config.Sanitize(peer.Config.Name), "error", peer.Config.Sanitize(err.Error()))
+			slog.Warn("Agent could not load tools from an MCP server", "server", peer.Config.Sanitize(peer.Config.Name), "error", peer.Config.Sanitize(err.Error()))
 			continue
 		}
 		tools = append(tools, additions...)
@@ -189,7 +185,7 @@ func (a *Reporter) ListTools(c interface {
 
 	a.SyncOperations(c)
 
-	// 3. 为外部工具分配模型可用名称，并加入技能与任务工具。
+	// 3. 统一分配模型可用名称，绑定当前目录的脱敏规则。
 	catalog := mapTools(tools)
 	catalog.AccountID = accountID
 	catalog.policies = policies
@@ -202,12 +198,42 @@ func (a *Reporter) ListTools(c interface {
 	return catalog, nil
 }
 
+// mcpTools 将单个服务器的目录绑定到本轮会话，任一声明无效时整组返回错误。
+func mcpTools(ctx context.Context, peer *agentmcp.Peer, policies map[string]toolapi.Policy, interactive bool) ([]Tool, error) {
+	session, entries, err := peer.Tools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var tools []Tool
+	for _, tool := range entries {
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			return nil, fmt.Errorf("encode MCP tool schema: %w", err)
+		}
+		if schema[0] != '{' {
+			return nil, errors.New("MCP tool input schema must be an object")
+		}
+		operation := mcpOperation(peer.Config.Name, tool.Name)
+		if policies[operation] == toolapi.PolicyDeny {
+			continue
+		}
+		confirm := policies[operation] == toolapi.PolicyConfirm
+		tools = append(tools, Tool{
+			original: operation, confirm: confirm, blocked: !interactive && confirm,
+			Visibility: VisibilityDeferred, peer: peer, session: session, mcpName: tool.Name,
+			effect:     agentmcp.Effect(tool.Annotations),
+			Definition: provider.Tool{Description: tool.Description, InputSchema: schema},
+		})
+	}
+	return tools, nil
+}
+
 // mapTools 优先使用可读来源名，仅对过长或碰撞的名称添加确定性短哈希。
 func mapTools(entries []Tool) Catalog {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].original < entries[j].original })
 	shortOwners := make(map[string]map[string]bool)
 	for _, tool := range entries {
-		if tool.source != nil || tool.peer != nil || tool.original == shellOperation || tool.original == agentmemory.MemoryTool {
+		if tool.source != nil || tool.peer != nil || tool.Definition.Name != "" || tool.original == agentmemory.MemoryTool {
 			continue
 		}
 		plugin, _, _ := strings.Cut(tool.original, "/")
@@ -222,8 +248,8 @@ func mapTools(entries []Tool) Catalog {
 	for index, tool := range entries {
 		var name string
 		switch {
-		case tool.original == shellOperation:
-			name = "Shell"
+		case tool.Definition.Name != "":
+			name = tool.Definition.Name
 		case tool.original == agentmemory.MemoryTool:
 			name = "Memory"
 		case tool.source != nil:
@@ -365,19 +391,14 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 		}
 	}()
 
-	// 1. 本地、Shell 和 Core 工具沿用各自的授权入口。
+	// 1. 本地和 Core 工具沿用各自的授权入口。
 	if t.blocked {
 		failure = errcode.PermissionDenied.New("tool requires an interactive actor")
 		return "", record
 	}
-	if t.shell {
-		var result string
-		result, failure = runShell(ctx, t.approval(ctx), arguments)
-		return result, record
-	}
 	if t.Local != nil {
 		var result string
-		result, failure = t.Local(t.approval(ctx), arguments)
+		result, failure = t.Local(ctx, t.approval(ctx), arguments)
 		return result, record
 	}
 	if t.peer == nil {
@@ -431,48 +452,6 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 		}
 	}
 	return content, record
-}
-
-// runShell 经 Core 确认后在组件数据目录执行命令，将非零退出码连同完整输出返回。
-// 参数、确认、启动或结果编码失败时返回错误。
-func runShell(ctx context.Context, approve Approval, arguments json.RawMessage) (string, error) {
-	var input struct {
-		Command *string `json:"command"`
-	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return "", errcode.InvalidArgument.New(err.Error())
-	}
-	if input.Command == nil {
-		return "", errcode.InvalidArgument.New("command is required")
-	}
-
-	// 1. 完整命令经 Core 策略确认后才启动进程。
-	if err := approve(*input.Command, toolapi.Destructive, false); err != nil {
-		return "", err
-	}
-	command := exec.CommandContext(ctx, "sh", "-c", *input.Command)
-	if runtime.GOOS == windowsGOOS {
-		command = exec.CommandContext(ctx, "cmd", "/C", *input.Command)
-	}
-	command.Dir = componentapi.DataDir(ctx)
-	var stdout, stderr bytes.Buffer
-	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
-
-	// 2. 非零退出码作为执行结果保留，启动失败仍返回完整错误。
-	exitCode := 0
-	var exitError *exec.ExitError
-	if errors.As(err, &exitError) {
-		exitCode = exitError.ExitCode()
-	} else if err != nil {
-		return "", err
-	}
-	result, err := json.Marshal(struct {
-		Stdout   string `json:"stdout"`
-		Stderr   string `json:"stderr"`
-		ExitCode int    `json:"exit_code"`
-	}{stdout.String(), stderr.String(), exitCode})
-	return string(result), err
 }
 
 // ToolResult 保留完整成功载荷，失败时附上可识别的 Core 错误码及全部原因。

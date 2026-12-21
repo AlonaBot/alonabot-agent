@@ -12,16 +12,19 @@ import (
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 // compressionFailure 记录上下文压缩原因并回复用户，返回实际回复结果。
 func compressionFailure(c *sdk.ContinuationContext, err error) error {
 	slog.Error("Agent could not process conversation context", "error", err)
-	return c.Reply(agentconfig.FormatErrorSummary(c, "agent.compression_error", err))
+	return c.Reply(models.FormatErrorSummary(c, "agent.compression_error", err))
 }
 
 // compact 按用户指定的保留重点手动压缩当前会话。
@@ -30,14 +33,14 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 }) error {
 	focus := commandText(args.Focus)
 	c.StopPropagation()
-	if !managesHistory(c) {
+	if !turn.ManagesHistory(c) {
 		return c.Reply(c.T("agent.missed"))
 	}
 
 	return c.Continue(func(c *sdk.ContinuationContext) error {
 		// 1. 校验聊天模型；持会话锁读取设置、历史和图片后立即解锁，再建立压缩上下文。
 		// focus 在 truncate 模式下被拒绝，summary 模式下追加到摘要提示。
-		model := a.Configuration.Model(c.Config().String("chat_model"))
+		model := a.Models.Model(c.Config().String("chat_model"))
 		if model == nil || model.ModelType != agentconfig.ModelChat {
 			return c.Reply(c.T("agent.no_model"))
 		}
@@ -68,7 +71,7 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 			return compressionFailure(c, err)
 		}
 
-		events := records.New(c, "", "", a.Configuration.Sanitize)
+		events := records.New(c, "", "", a.Models.Sanitize)
 		state, err := agentcompression.NewCompressionContext(a.Compression, events.Context(c), db, key, settings.ResetGeneration, c.Config(), entries, images)
 		if err != nil {
 			return compressionFailure(c, err)
@@ -129,13 +132,13 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 		if err != nil {
 			return compressionFailure(c, err)
 		}
-		round.AddTools(&catalog)
+		builtin.AddMessageTools(round, &catalog)
 		injections = runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search"))
 		system, turn := agenthooks.PromptSections(view, injections)
 		state.TurnContext = turn
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
 		if c.Config().Bool("tool_search") {
-			catalog.EnableSearch()
+			builtin.EnableSearch(&catalog)
 		}
 
 		// 3. 以 force 调用 prepare 至少压缩一次，回复压缩前后的估算值；估算不变时回复无变化。

@@ -19,7 +19,7 @@ const (
 	ImageWebP = "image/webp"
 )
 
-// ValidateRequest 校验远端模型 ID、消息角色、工具参数对象与输出上限。
+// ValidateRequest 校验远端模型 ID、输出上限、消息角色与载荷、工具名称及输入 Schema 的 JSON 对象格式。
 func ValidateRequest(request Request) error {
 	if err := ValidateModel(request.Model); err != nil {
 		return err

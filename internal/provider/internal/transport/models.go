@@ -19,13 +19,13 @@ type ModelPage struct {
 	NextPageToken string `json:"nextPageToken"`
 }
 
-// ListModels 读取全部模型页，未提供列表时返回说明，分页失败时返回原始错误。
+// ListModels 读取全部模型页。首页不支持列表时返回空列表和说明，任一页失败时返回错误并丢弃已读结果。
 func (c *Connection) ListModels(ctx context.Context, path, cursorKey string, modelIDs func(ModelPage) ([]ListedModel, string, error)) ([]ListedModel, string, error) {
 	endpoint := c.Endpoint(path)
 	ids := []ListedModel{}
 	seenCursors := make(map[string]bool)
 	for {
-		// 1. 请求当前页；首页的端点错误表示不支持列表。
+		// 1. 请求当前页，仅将首页的 HTTP 404、405 和 501 视为不支持列表。
 		response, err := c.RequestOnce(ctx, http.MethodGet, endpoint, "", nil)
 		if err != nil {
 			return nil, "", err

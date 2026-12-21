@@ -169,7 +169,7 @@ func (r *Run) redactValue(value any) any {
 	return value
 }
 
-// Send 在取消后保留父调用身份，记录失败只影响本条事件。
+// Send 原地脱敏报告引用的 Attempt 和 Body，累计用量并标记未完成的投递。上报时保留父调用身份并忽略取消，上报失败只记日志，保留本地状态。
 func (r *Run) Send(start time.Time, e execution.Report) {
 	e.RunID, e.TurnID, e.StartedAtMS = r.ID, r.turn, start.UnixMilli()
 	if e.ID == "" {
@@ -202,7 +202,7 @@ func (r *Run) Event(stage, status string) {
 	r.Send(time.Now(), execution.Report{Stage: stage, Status: status})
 }
 
-// Status 区分主动取消、执行失败和成功。
+// Status 将取消和超过截止时间的错误归为 canceled，其他错误归为 failed，无错误时返回 succeeded。
 func Status(err error) string {
 	if err == nil {
 		return "succeeded"

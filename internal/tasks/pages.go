@@ -46,7 +46,7 @@ func PageTasks(r *http.Request) (any, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		trigger, err := parseTrigger(input.At, input.Interval, input.Cron, input.Timezone)
+		trigger, err := ParseTrigger(input.At, input.Interval, input.Cron, input.Timezone)
 		if err != nil {
 			return nil, 0, err
 		}

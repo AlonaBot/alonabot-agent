@@ -13,6 +13,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentpersonas "github.com/AlonaBot/alonabot-agent/internal/personas"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	"gorm.io/gorm"
 )
 
@@ -34,12 +35,12 @@ func commandText(value *string) string {
 
 // canManageConversation 判断调用者能否重置或手动压缩当前会话，群共享会话仅允许机器人管理员操作。
 func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
-	return managesHistory(c), nil
+	return turn.ManagesHistory(c), nil
 }
 
 // RegisterCommands 登记压缩、重置与 Profile 命令，并设置相应用户或管理员权限。
 func (a *Engine) RegisterCommands(p *sdk.Plugin) {
-	a.registerControls(p)
+	a.Turns.RegisterControls(p, a.converse)
 	p.Command("compact").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	a.registerQueries(p)
 	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
@@ -56,14 +57,14 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	p.Command("think").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
 	p.Command("new").Alias("reset").Alias("clear").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
-		if !managesHistory(c) {
+		if !turn.ManagesHistory(c) {
 			return c.Reply(c.T("agent.missed"))
 		}
 		key, err := agentmemory.ConversationKey(c)
 		if err != nil {
 			return err
 		}
-		if err := a.Memory.ResetConversation(c, key, a.Turns.resetRuns); err != nil {
+		if err := a.Memory.ResetConversation(c, key, a.Turns.ResetRuns); err != nil {
 			return err
 		}
 		return c.Reply(c.T("agent.reset"))
@@ -76,12 +77,12 @@ func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, args struct {
 }) error {
 	level := commandText(args.Level)
 	c.StopPropagation()
-	if !managesHistory(c) {
+	if !turn.ManagesHistory(c) {
 		return c.Reply(c.T("agent.missed"))
 	}
 
 	// 1. 按 Profile 的对话模型回答；本轮模型可被钩子替换，实际请求使用被替换模型自己的等级与默认值。
-	selected := a.Configuration.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return c.Reply(c.T("agent.no_model"))
 	}
@@ -176,15 +177,9 @@ func (a *Engine) selectModel(c *sdk.CommandContext, args selectionArgs) error {
 	name := commandText(args.Name)
 	c.StopPropagation()
 	if name == "" {
-		var names []string
-		for _, model := range a.Configuration.Catalog {
-			if model.ModelType == agentconfig.ModelChat {
-				names = append(names, model.Name)
-			}
-		}
-		return c.Reply(c.T("agent.models", "names", strings.Join(names, ", ")))
+		return c.Reply(c.T("agent.models", "names", strings.Join(a.Models.ChatNames(), ", ")))
 	}
-	if selected := a.Configuration.Model(name); selected == nil || selected.ModelType != agentconfig.ModelChat {
+	if selected := a.Models.Model(name); selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return c.Reply(c.T("agent.unknown_model", "name", name))
 	}
 	return agentpersonas.SetProfile(c, "chat_model", name)

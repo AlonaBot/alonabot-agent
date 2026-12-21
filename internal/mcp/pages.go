@@ -79,7 +79,7 @@ func (p *Peer) pageStatus(r *http.Request) (pageMCPServer, error) {
 	return result, nil
 }
 
-// PageMCP 返回服务器目录与加载问题，指定名称时重新连接该服务器。
+// PageMCP 返回服务器目录、加载问题和文件路径。指定名称时尝试重连并返回单台服务器的状态，重连错误记入日志后继续查询状态。
 func (a *Connections) PageMCP(r *http.Request, name string) (any, error) {
 	filePath, err := a.ensureMCPLoaded(r.Context())
 	if err != nil {

@@ -15,9 +15,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/rpc"
-	"github.com/AlonaBot/AlonaBot/sdk/tool"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 	agentprovider "github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm"
 )
@@ -30,9 +29,10 @@ const (
 )
 
 const (
-	memoryTarget = "memory"
+	// ChatTarget 选择当前会话的笔记作用域。
+	ChatTarget = "memory"
 	// MemoryTool 保留内置记忆的 Core 策略键和既有 RPC 名称。
-	MemoryTool = agentconfig.AgentPluginID + "/" + memoryTarget
+	MemoryTool = agentconfig.AgentPluginID + "/" + ChatTarget
 	// UserTarget 选择可信当前用户的档案作用域。
 	UserTarget      = "user"
 	memoryLimit     = 2200 // 会话笔记的 Unicode 码点上限，包含条目间的换行。
@@ -41,21 +41,13 @@ const (
 	MemorySnapshot = "memory_snapshot"
 )
 
-// memoryOperation 描述 memory 工具的一项操作。
-type memoryOperation struct {
+// Operation 描述记忆工具和管理页共用的一项变更。
+type Operation struct {
 	Op      string `json:"op"`                 // add、patch、remove。
 	Target  string `json:"target"`             // memory、user。
 	Text    string `json:"text,omitempty"`     // add 与 patch 写入的新条目文本。
 	OldText string `json:"old_text,omitempty"` // patch 与 remove 用于定位条目的子串，须恰好包含在一个已有条目中。
 }
-
-// memoryRequest 携带 memory 工具的操作列表，Operations 按顺序在同一事务中执行。
-type memoryRequest struct {
-	Operations []memoryOperation `json:"operations"`
-}
-
-// memoryResponse 不含字段：memory 工具成功时不返回内容。
-type memoryResponse struct{}
 
 // MemoryRecord 把一个可信作用域的有序记忆条目保存在同一数据库行。
 type MemoryRecord struct {
@@ -110,7 +102,7 @@ func ConversationKeyFor(platform, sid string, chatType message.ChatType, user st
 func memoryScope(c chatIdentity, target string) (MemoryRecord, error) {
 	record := MemoryRecord{Target: target, Instance: c.Instance()}
 	switch target {
-	case memoryTarget:
+	case ChatTarget:
 		if c.Session() == "" || record.Instance == "" {
 			return record, errcode.FailedPrecondition.New("memory requires a default target")
 		}
@@ -135,38 +127,21 @@ func readMemory(db *gorm.DB, scope MemoryRecord) (MemoryRecord, error) {
 	return scope, err
 }
 
-// RegisterMemory 为私有工具和既有 RPC 登记共用的原子记忆操作。
-func RegisterMemory(p *sdk.Plugin) {
-	p.Tool(memoryTarget).
-		Visible().
-		Description("Store durable chat notes or facts about the current user. Apply ordered add, patch, or remove operations atomically. Use old_text matching exactly one entry for patch or remove.").
-		DefaultPolicy(tool.DefaultAllow).
-		Effect(tool.Write).
-		Access(tool.AccessPrivate).
-		Handle(func(c *sdk.ToolContext, in memoryRequest) (memoryResponse, error) {
-			return memoryResponse{}, applyMemory(c, in)
-		})
-	p.RPC(rpc.JSON[memoryRequest, memoryResponse](MemoryTool)).Access(rpc.AccessPrivate).
-		Handle(func(c *sdk.RPCContext, in memoryRequest) (memoryResponse, error) {
-			return memoryResponse{}, applyMemory(c, in)
-		})
-}
-
-// applyMemory 校验开关、操作与可信身份，在同一数据库事务中更新相关记忆。
-func applyMemory(c interface {
+// Apply 校验开关、操作与可信身份，在同一数据库事务中更新相关记忆。
+func Apply(c interface {
 	context.Context
 	chatIdentity
 	Config() config.Config
-}, in memoryRequest) error {
+}, operations []Operation) error {
 	// 1. 校验开关、请求及每项操作的可信作用域。
 	if !c.Config().Bool("memory_enabled") {
 		return errcode.FailedPrecondition.New("built-in memory is disabled")
 	}
-	if len(in.Operations) == 0 {
+	if len(operations) == 0 {
 		return errcode.InvalidArgument.New("memory operations must not be empty")
 	}
 	scopes := make(map[string]MemoryRecord)
-	for _, operation := range in.Operations {
+	for _, operation := range operations {
 		scope, err := memoryScope(c, operation.Target)
 		if err != nil {
 			return err
@@ -179,11 +154,11 @@ func applyMemory(c interface {
 	if err != nil {
 		return err
 	}
-	return updateMemory(db.WithContext(c), scopes, in.Operations)
+	return updateMemory(db.WithContext(c), scopes, operations)
 }
 
 // updateMemory 依序修改事务内的记忆副本，全部约束通过后一次保存。
-func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []memoryOperation) error {
+func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []Operation) error {
 	// 1. 所有操作只改事务内的副本，混合笔记和档案也共用同一次提交。
 	return db.Transaction(func(tx *gorm.DB) error {
 		records := make(map[string]MemoryRecord, len(scopes))
@@ -253,7 +228,7 @@ func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []memo
 			}
 		}
 
-		for _, target := range []string{memoryTarget, UserTarget} {
+		for _, target := range []string{ChatTarget, UserTarget} {
 			if record, ok := records[target]; ok {
 				if err := tx.Save(&record).Error; err != nil {
 					return err
@@ -311,7 +286,7 @@ func (a *Store) ConversationMemory(c conversationMemoryIdentity, db *gorm.DB, ke
 	}
 
 	if len(entries) == 0 {
-		notes, err := MemoryText(c, db, c, memoryTarget)
+		notes, err := MemoryText(c, db, c, ChatTarget)
 		if err != nil {
 			return nil, "", err
 		}
@@ -337,5 +312,5 @@ func MemoryError(c *sdk.ContinuationContext, err error) error {
 		return c.Err()
 	}
 	slog.Error("memory read failed", "error", err)
-	return c.Reply(agentconfig.FormatServiceError(c, "agent.memory_error", err))
+	return c.Reply(models.FormatServiceError(c, "agent.memory_error", err))
 }

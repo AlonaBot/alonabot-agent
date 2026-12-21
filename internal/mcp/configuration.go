@@ -83,7 +83,7 @@ type mcpServerInput struct {
 	KeepHeaders  []string     `json:"keep_headers,omitempty"`
 }
 
-// PageMCPPartialFailure 同时返回已发布配置与旧连接回收失败的信息。
+// PageMCPPartialFailure 表示配置已生效但旧连接回收失败，包含操作说明、清理错误和可选的已删除服务器名。
 type PageMCPPartialFailure struct {
 	Description  string `json:"description"`
 	Removed      string `json:"removed,omitempty"`
@@ -283,7 +283,7 @@ func writeMCPFile(path string, servers []Server) (writeError error) {
 	return nil
 }
 
-// Snapshot 持读锁复制当前连接列表，已开始轮次保留其原连接引用。
+// Snapshot 持读锁复制连接列表。已开始的轮次保留原 Peer 引用，目录更新后旧连接仍可能被关闭。
 func (a *Connections) Snapshot() []*Peer {
 	a.mcpMu.RLock()
 	defer a.mcpMu.RUnlock()
@@ -304,9 +304,9 @@ func (a *Connections) mcpProblemsSnapshot() []Problem {
 	return out
 }
 
-// SnapshotFor 首次访问时加载组件数据目录中的 mcp.json，再返回连接快照。
+// SnapshotFor 首次访问时尝试加载组件数据目录中的 mcp.json，加载失败时仍返回当前连接快照。
 func (a *Connections) SnapshotFor(ctx context.Context) []*Peer {
-	_, _ = a.ensureMCPLoaded(ctx) // 加载失败已记录日志并写入 mcpProblems，后续访问继续重试。
+	_, _ = a.ensureMCPLoaded(ctx) // 旧库读取失败已记入日志和 mcpProblems，下次访问重试。
 	return a.Snapshot()
 }
 
@@ -362,7 +362,7 @@ func mergeLegacyMCP(configServers, dbServers []Server) []Server {
 	return merged
 }
 
-// ensureMCPLoaded 读取单文件配置或迁移旧来源，整体发布连接与逐项加载问题。
+// ensureMCPLoaded 读取单文件配置或迁移旧来源。旧库读取失败时返回错误，文件读取、解析或迁移写入问题随连接目录发布。
 func (a *Connections) ensureMCPLoaded(ctx context.Context) (string, error) {
 	// 1. 复用已加载目录，首次加载通过管理锁串行执行。
 	a.mcpMu.RLock()
@@ -444,7 +444,7 @@ func (a *Connections) ensureMCPLoaded(ctx context.Context) (string, error) {
 	return path, nil
 }
 
-// ReloadMCP 按文件配置差量替换连接，发布新目录并回收被移除的连接。
+// ReloadMCP 按文件差量更新连接。文件缺失时清空目录，读取或整体解码失败时保留原目录并通过 Problems 报告。旧连接回收错误在发布后返回。
 func (a *Connections) ReloadMCP(ctx context.Context) error {
 	path, err := a.ensureMCPLoaded(ctx)
 	if err != nil {
@@ -470,7 +470,7 @@ func (a *Connections) ReloadMCP(ctx context.Context) error {
 		desired, problems = parseMCPFile(raw)
 	}
 
-	// 若整个 JSON 文件语法损坏，保留既有连接并在页面报告解析错误，避免误杀全部运行中连接。
+	// 整份文件解码失败时保留现有连接并记录问题。单项校验失败时仍发布其余有效配置。
 	if len(desired) == 0 && len(problems) == 1 && problems[0].Name == mcpFileName {
 		a.mcpMu.Lock()
 		a.mcpProblems = problems
@@ -607,7 +607,7 @@ func buildServerFromInput(input mcpServerInput, previous *Server) (Server, error
 	return server, nil
 }
 
-// PageMCPManage 执行服务器目录增删改并同步单文件配置及连接，返回部分成功的清理错误。
+// PageMCPManage 增删改服务器并同步单文件配置和连接目录。发布后回收旧连接失败时返回 PageMCPPartialFailure、HTTP 500 和 nil 错误。
 func (a *Connections) PageMCPManage(r *http.Request) (any, int, error) {
 	filePath, err := a.ensureMCPLoaded(r.Context())
 	if err != nil {
