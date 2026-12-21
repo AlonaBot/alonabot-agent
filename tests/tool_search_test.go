@@ -17,7 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	agent "github.com/AlonaBot/alonabot-agent"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/internal/modelservicecaller"
+	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

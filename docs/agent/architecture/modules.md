@@ -24,9 +24,9 @@
 | `provider` | 共享策略接口、请求与结果类型、请求校验和错误分类。 |
 | `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；`openai.OpenAIProvider` 另提供五种单次模型能力。 |
 | `provider/internal/transport` | 共享的 HTTP、SSE、模型分页和凭据脱敏。 |
-| `modelservicecaller`、`mcptest` | 集成测试的真实 SDK 调用方与最小 MCP 协作方。 |
+| `tests/` | 通过 `agent.New()` 驱动集成场景。`tests/modelservicecaller/` 嵌入自身的 `plugin.yaml`，作为独立插件调用 SDK。`tests/mcptest/` 提供单独启动的 stdio MCP 服务。 |
 
-除根入口和 `mcptest` 外，上述包均位于 `internal/`。
+除根入口和 `tests/` 外，上述包均位于 `internal/`。
 
 `TurnService.Run` 与 `FollowUp` 在 RPC 内校验输入、读取图片、捕获 `Reentrant()`，仅在 `Continue` 成功后登记轮次。文件、视频和语音（含转发和引用快照内的片段）在提交时以 `FailedPrecondition` 拒绝。Core 校验响应后启动延续。`FollowUp` 复用原会话与历史键，权限取自本次延续，先等前驱 `done` 再申请会话槽。会话排队、记忆、工具目录、策略、授权、确认与模型请求共用延续派生的可取消上下文。等待前驱和会话空位都消耗自身延续期限，超时记录等待原因并标记中断。主动取消优先于中断。
 

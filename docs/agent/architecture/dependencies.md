@@ -2,7 +2,7 @@
 
 [架构](README.md) · [维护入口](../README.md)
 
-下表列出本仓 Go 静态 import 的允许方向。标准库、Core SDK/contracts 及已声明第三方依赖按领域职责使用。根集成测试从公开 Agent 入口驱动 Core 与协议协作方。
+下表列出本仓 Go 静态 import 的允许方向。标准库、Core SDK/contracts 及已声明第三方依赖按领域职责使用。`tests/` 集成测试从公开 Agent 入口驱动 Core 与协议协作方。
 
 | 来源 | 允许依赖的本仓包 |
 | --- | --- |
@@ -23,7 +23,8 @@
 | `provider` | `provider/internal/transport` |
 | `mcp`、`personas` | `httpapi` |
 | `provider/internal/transport` | `records` |
-| `httpapi`、`records`、`modelservicecaller`、`mcptest` | 叶子包 |
+| `tests` | 根 `agent`、`tests/modelservicecaller`、`memory`（解码历史记录） |
+| `httpapi`、`records`、`tests/modelservicecaller`、`tests/mcptest` | 叶子包 |
 
 工具发现只消费交互身份与管理员状态；Skill 和任务工具由 runtime 调用各自所有者登记。MCP 通过装配层注入的回调通知 Reporter，维持单向 import。正文投递通过回调通知 hooks，发送状态继续由消息领域持有。
 

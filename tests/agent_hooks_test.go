@@ -16,7 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	agent "github.com/AlonaBot/alonabot-agent"
-	"github.com/AlonaBot/alonabot-agent/internal/modelservicecaller"
+	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
 )
 
 // TestAgentHooks 经真实 Core 验证语义记忆注入、重入和投递结果。

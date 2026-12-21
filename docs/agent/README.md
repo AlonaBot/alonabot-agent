@@ -1,6 +1,6 @@
 # Agent 维护入口
 
-修改对话行为前，从[模块地图](architecture/modules.md)找到状态所有者，再核对[依赖方向](architecture/dependencies.md)。根目录集成测试通过公开入口驱动真实 Core 与协议协作方；临时验证保存在 `*_local_test.go`。
+修改对话行为前，从[模块地图](architecture/modules.md)找到状态所有者，再核对[依赖方向](architecture/dependencies.md)。[集成测试](../../tests/)通过公开入口驱动真实 Core 与协议协作方；临时验证保存在 `*_local_test.go`。
 
 | 要做的事 | 阅读入口 | 对应实现 |
 | --- | --- | --- |

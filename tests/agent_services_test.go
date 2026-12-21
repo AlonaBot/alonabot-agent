@@ -15,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agent "github.com/AlonaBot/alonabot-agent"
-	"github.com/AlonaBot/alonabot-agent/internal/modelservicecaller"
+	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
 )
 
 // TestModelServices 经真实 Core、调用方插件与 Provider 验证批量向量、流交付和记忆关闭。
