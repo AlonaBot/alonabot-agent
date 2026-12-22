@@ -180,11 +180,9 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 	return messages
 }
 
-// AppendImages 核对重置代次后追加 Core 历史，再保存图片并登记会话。调用方须全程持有会话锁。
+// AppendImages 核对重置代次后追加 Core 历史，再保存图片并登记会话。调用方须全程持有会话锁，并传入收尾上下文。
 // 布尔值表示 Core 历史是否已追加。追加成功后若本地事务或目录登记失败，同时返回 true 和错误。
-func (a *Store) AppendImages(c context.Context, db *gorm.DB, session string, generation uint64, user Entry, assistants []Entry, images []provider.Image) (bool, error) {
-	// 回复已发给用户，请求取消后历史仍须写入：去掉取消信号，保留 c 携带的插件 Session 身份供会话追加使用。
-	ctx := context.WithoutCancel(c)
+func (a *Store) AppendImages(ctx context.Context, db *gorm.DB, session string, generation uint64, user Entry, assistants []Entry, images []provider.Image) (bool, error) {
 	var appended bool
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 1. 以最终设置核对 reset 代次，并从最新计数分配连续编号。

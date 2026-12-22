@@ -29,11 +29,13 @@ type Engine struct {
 	Compression   *compression.Coordinator
 	Operations    *tools.Reporter
 	Turns         turn.Service
+	TaskRuns      tasks.Runs
 	sessions      dispatch.Queues // sessions 按历史键串行对话、任务与插件轮次。
 }
 
 // listTools 按当前调用来源选择目标并装配本轮工具目录。
 func (a *Engine) listTools(c tools.DiscoveryContext, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
+	actor.Runs = &a.TaskRuns
 	return builtin.ListTools(a.Operations, c, adapterTarget(c, actor.Target.SID), actor, available)
 }
 

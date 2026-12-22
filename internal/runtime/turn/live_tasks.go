@@ -145,7 +145,7 @@ func (s *Service) cancelTask(c *sdk.RPCContext, request execution.CancelTaskRequ
 	if r == nil && !ended {
 		return execution.CancelTaskResponse{Status: "not_found", Detail: "task not found"}, nil
 	}
-	if r == nil || !s.cancelRun(c, r) {
+	if r == nil || !s.cancelRun(c, r, false) {
 		return execution.CancelTaskResponse{Status: "already_finished", Detail: "task has already ended"}, nil
 	}
 	slog.Info("Agent accepted task cancellation", "run_id", request.RunID, "operator", request.Operator)

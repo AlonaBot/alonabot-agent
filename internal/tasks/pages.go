@@ -13,13 +13,13 @@ import (
 )
 
 // PageTasks 管理后台任务并显示完整触发规则、目标兼容状态与单条解码错误。
-func PageTasks(r *http.Request) (any, int, error) {
+func (runs *Runs) PageTasks(r *http.Request) (any, int, error) {
 	if r.Method == http.MethodDelete {
 		key := r.URL.Query().Get("key")
 		if key == "" {
 			return nil, 0, errcode.InvalidArgument.New("key is required")
 		}
-		return struct{}{}, http.StatusOK, AgentTask.Cancel(r.Context(), key)
+		return struct{}{}, http.StatusOK, runs.cancel(r.Context(), key)
 	}
 	if r.Method == http.MethodPost || r.Method == http.MethodPut {
 		var input struct {
@@ -92,8 +92,8 @@ func PageTasks(r *http.Request) (any, int, error) {
 			return nil, 0, err
 		}
 		if r.Method == http.MethodPut {
-			if cancelErr := AgentTask.Cancel(r.Context(), oldKey); cancelErr != nil && errcode.Of(cancelErr) != errcode.NotFound {
-				_ = AgentTask.Cancel(r.Context(), newKey)
+			if cancelErr := runs.cancel(r.Context(), oldKey); cancelErr != nil && errcode.Of(cancelErr) != errcode.NotFound {
+				_ = runs.cancel(r.Context(), newKey)
 				return nil, 0, cancelErr
 			}
 			return struct {

@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,7 +13,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
@@ -28,6 +26,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
@@ -36,13 +35,15 @@ import (
 // Scheduled 解析后台任务目标并运行一轮 Agent，对拒绝与其他失败分别记录日志。
 func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) error {
 	key := c.Event().Payload.(*message.ScheduledPayload).TaskKey
+	a.TaskRuns.Begin(key)
+	defer a.TaskRuns.End(key)
 	sid, needsChatType, err := task.Target.ReadSID()
 	if err == nil && needsChatType {
 		sid, err = agentmessaging.ResolveTelegramTaskSID(c, sid)
 	}
 	if err == nil {
 		task.Target.SID = sid
-		err = a.runScheduled(c, "task/"+key, task)
+		err = a.runScheduled(c, key, task)
 	}
 	if err != nil {
 		if errcode.Of(err) == errcode.PermissionDenied {
@@ -56,50 +57,111 @@ func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) 
 
 // runScheduled 运行后台轮次的钩子、压缩和工具。每次调用工具前发送累计正文，
 // 循环退出后统一保存投递记录和工具调用摘要。
-func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttasks.ScheduledPrompt) (turnError error) {
+func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.ScheduledPrompt) (turnError error) {
+	session := "task/" + key
+	round := &agentmessaging.Round{}
+	var missingTarget bool
+	defer func() {
+		if turnError == nil || c.Err() != nil || missingTarget || errcode.Of(turnError) == errcode.PermissionDenied {
+			return
+		}
+		// SendMessage 通过工具回执返回失败，保留原始错误码以免向失效目标再次发送。
+		if code := errcode.Of(round.SendError); code == errcode.NotFound || code == errcode.PermissionDenied {
+			return
+		}
+		text := agentmessaging.FailureNotice(c, c.T("agent.scheduled_failed", "task", key), round.RanTools())
+		if _, notifyErr := c.SendTo(task.Target.SID, message.Text(text)); notifyErr != nil {
+			turnError = errors.Join(turnError, fmt.Errorf("send scheduled failure notice: %w", notifyErr))
+		}
+	}()
+
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
 	events := records.New(c, "", "", a.Models.Sanitize)
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
-	if h != nil {
-		h.SkipSupported = true
-		defer func() { h.AfterRun(c, turnError); events.Finish(h.Result.Text, h.Skip, turnError) }()
+	h.SkipSupported = true
+	defer func() { h.AfterRun(c, turnError); events.Finish(h.Result.Text, h.Skip, turnError) }()
+
+	// 2. 排队或发现钩子时被取消也要收尾，用独立于取消信号的上下文读取本地代次。
+	if err == nil {
+		events.Event("queue", "queued")
+		var release func()
+		release, err = a.sessions.Acquire(c, session)
+		if err == nil {
+			defer release()
+			events.Event("run", "running")
+		}
 	}
+	if err != nil && c.Err() != context.Canceled {
+		return err
+	}
+	ctx := context.WithoutCancel(c)
+	db, openErr := gormdb.Open(ctx)
+	if openErr != nil {
+		return errors.Join(err, openErr)
+	}
+	lock := a.Memory.SessionLock(session)
+	lock.Lock()
+	settings, settingsErr := a.Memory.Settings(ctx, session, db)
+	var history []agentmemory.Entry
+	if settingsErr == nil && err == nil {
+		history, err = agentmemory.ReadConversation(c, session)
+	}
+	lock.Unlock()
+	if settingsErr != nil {
+		return errors.Join(err, settingsErr)
+	}
+	if err != nil && c.Err() != context.Canceled {
+		return err
+	}
+
+	now := time.Now()
+	header := fmt.Sprintf("[Scheduled task session=%q time=%s]\n", task.Target.SID, now.Format(time.RFC3339))
+	var usedModel string
+	defer func() {
+		if h.Skip {
+			return
+		}
+		cancelled := c.Err() == context.Canceled
+		if cancelled && turnError == nil {
+			turnError = context.Canceled
+		}
+		delivered, note, runErr := finishRound(h, round, turnError)
+		if delivered && round.SendError != nil {
+			runErr = errors.Join(runErr, round.SendError)
+			if note == "" {
+				note = failedTurnNote
+			}
+		}
+		user := agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt, EventHeader: header}
+		if cancelled && a.TaskRuns.UserCancelled(key) {
+			note = "The user cancelled the scheduled task"
+		} else if cancelled {
+			instance, _, _, _, _ := message.ParseSID(task.Target.SID)
+			pending := turn.Interruption{RunID: events.ID, Session: session, SID: task.Target.SID, Instance: instance, Generation: settings.ResetGeneration, Input: user, Delivered: delivered}
+			turnError = errors.Join(runErr, pending.Store(ctx, round))
+			return
+		}
+		if note != "" {
+			round.RecordOutcome(note, delivered)
+		}
+		lock.Lock()
+		defer lock.Unlock()
+		h.HistoryWritten, err = a.Memory.AppendImages(ctx, db, session, settings.ResetGeneration, user, round.History, nil)
+		turnError = errors.Join(runErr, err)
+		if usedModel != "" && !errors.Is(err, agentmemory.ErrConversationReset) {
+			turnError = errors.Join(turnError, a.Memory.RecordUsedModel(ctx, db, session, usedModel))
+		}
+	}()
+
 	if err != nil {
 		return err
 	}
 
-	// 2. 按历史键与插件轮次共用串行队列。
-	events.Event("queue", "queued")
-	release, err := a.sessions.Acquire(c, session)
-	if err != nil {
-		return err
-	}
-	defer release()
-	events.Event("run", "running")
-
-	// 3. 校验 chat 模型；持会话锁读取任务会话的设置和历史后解锁，建立压缩上下文，准备人格与技能。不读取记忆和档案。
-	db, err := gormdb.Open(c)
-	if err != nil {
-		return err
-	}
-
+	// 3. 校验模型并建立压缩上下文，准备人格与技能。不读取记忆和档案。
 	selected := a.Models.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return fmt.Errorf("scheduled task has no configured chat model")
 	}
-
-	lock := a.Memory.SessionLock(session)
-	lock.Lock()
-	settings, err := a.Memory.Settings(c, session, db)
-	var history []agentmemory.Entry
-	if err == nil {
-		history, err = agentmemory.ReadConversation(c, session)
-	}
-	lock.Unlock()
-	if err != nil {
-		return err
-	}
-
 	compression, err := agentcompression.NewCompressionContext(a.Compression, events.Context(c), db, session, settings.ResetGeneration, c.Config(), history, nil)
 	if err != nil {
 		return err
@@ -136,16 +198,16 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 
-	now := time.Now()
 	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
 	if err != nil {
+		missingTarget = errcode.Of(err) == errcode.NotFound
 		return err
 	}
 	public, err := agentmessaging.ArchiveContext(c, task.Target.SID, catalog.AccountID, c.Config(), settings.ArchiveSince, now, "", history)
 	if err != nil {
+		missingTarget = errcode.Of(err) == errcode.NotFound
 		return err
 	}
-	header := fmt.Sprintf("[Scheduled task session=%q time=%s]\n", task.Target.SID, now.Format(time.RFC3339))
 	for i := range suffix {
 		if suffix[i].Role == provider.RoleUser {
 			suffix[i].Content = public + header + suffix[i].Content
@@ -153,8 +215,9 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		}
 	}
 
-	round, err := agentmessaging.NewMessageRound(c, task.Target, nil, nil)
+	round, err = agentmessaging.NewMessageRound(c, task.Target, nil, nil)
 	if err != nil {
+		missingTarget = errcode.Of(err) == errcode.NotFound
 		return err
 	}
 
@@ -203,6 +266,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 			h.Delivery(delivery)
 			round.RecordBody(delivery)
 			if err != nil {
+				missingTarget = errcode.Of(err) == errcode.NotFound
 				return err
 			}
 		}
@@ -221,7 +285,6 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		return compression.Prepare(model, prefix, suffix, request, false)
 	}, compression, settings.ReasoningLevels)
 
-	var usedModel string
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		model, result, err := retry(request, emit)
 		if err == nil {
@@ -247,43 +310,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, session string, task agenttask
 		runError = errors.Join(runError, flush())
 	}
 
-	round.RecordTools()
 	round.RecordCapabilities(scope, catalog.RequestedTools())
-	// 模型记录与是否写历史无关：只调用工具或没有正文的任务同样更新最近使用的模型；与 reset 共用会话锁。
-	if usedModel != "" {
-		lock.Lock()
-		runError = errors.Join(runError, a.Memory.RecordUsedModel(context.WithoutCancel(c), db, session, usedModel))
-		lock.Unlock()
-	}
-	if len(round.History) == 0 {
-		return runError
-	}
-
-	// 6. 将已记录的正文和富消息按序写入任务会话，取消后仍保留发送事实。
-	userJSON, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt, EventHeader: header})
-	if err != nil {
-		return err
-	}
-
-	entries := []json.RawMessage{userJSON}
-	for _, entry := range round.History {
-		encoded, err := json.Marshal(entry)
-		if err != nil {
-			return errors.Join(runError, err)
-		}
-		entries = append(entries, encoded)
-	}
-
-	// 正文与目录登记共用会话锁，避免页面把尚未完成的登记当作空会话清走。
-	lock.Lock()
-	defer lock.Unlock()
-	ctx := context.WithoutCancel(c)
-	if _, err := conversation.Append(ctx, session, entries...); err != nil {
-		return errors.Join(runError, err)
-	}
-
-	h.HistoryWritten = true
-	return errors.Join(runError, db.WithContext(ctx).Save(&agentmemory.Record{Key: session}).Error)
+	return runError
 }
 
 // splitDeliveryText 按目标声明的计量单位在码点边界分段，未声明限额时保留完整正文。

@@ -48,6 +48,11 @@
     "agent.think.unsupported_protocol": "供应商协议 {protocol} 无法设置思考等级。",
     "agent.think.provider_default": "由上游决定",
     "agent.think.stale": "已忽略模型不再声明思考等级时保存的选择：{level}",
+    "agent.empty_reply": "模型未返回内容。",
+    "agent.internal_error": "本轮处理失败，请稍后再试。",
+    "agent.reload_interrupted": "Agent 重载中断了本轮任务。",
+    "agent.scheduled_failed": "定时任务 {task} 执行失败。",
+    "agent.partial_actions": "部分操作可能已经执行。",
     "agent.tool_limit": "本轮工具调用已达上限（{limit} 次），你可以继续发送消息接着处理。",
     "agent.tools_error": "工具服务暂时不可用，请稍后再试。",
     "agent.no_model": "当前未启用对话模型。",
@@ -220,7 +225,7 @@
     "pages.tool_args": "参数摘要",
     "pages.tool_result": "结果摘要",
     "pages.tool_empty_value": "无",
-    "agent.hook_error": "AI 钩子执行失败（{code}）。"
+    "agent.hook_error": "AI 钩子执行失败，请稍后再试。"
   },
   "commands": {
     "new": {

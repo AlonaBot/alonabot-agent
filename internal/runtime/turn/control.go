@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	"gorm.io/gorm"
 )
@@ -123,15 +124,16 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 				if !ok {
 					return c.Reply(c.T("agent.status.none"))
 				}
-				s.cancelRun(c, r)
+				s.cancelRun(c, r, false)
 				select {
 				case <-c.Done():
 					return c.Err()
 				case <-r.done:
+					text := c.T("agent.stopped")
 					if r.unknown {
-						return c.Reply(c.T("agent.stop_unknown"))
+						text = c.T("agent.stop_unknown")
 					}
-					return c.Reply(c.T("agent.stopped"))
+					return c.Reply(messaging.FailureNotice(c, text, r.ranTools))
 				}
 			})
 		default:
@@ -173,13 +175,14 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 }
 
 // cancelRun 标记取消并唤醒模型或工具；尚未收到延续的插件轮次直接结束。
-func (s *Service) cancelRun(ctx context.Context, r *Run) bool {
+func (s *Service) cancelRun(ctx context.Context, r *Run, plugin bool) bool {
 	s.mutex.Lock()
 	if !r.live() {
 		s.mutex.Unlock()
 		return false
 	}
 	r.cancelled = true
+	r.pluginCancelled = plugin
 	pending := r.cancel == nil
 	if !pending {
 		r.cancel()
@@ -198,12 +201,14 @@ func (s *Service) ResetRuns(ctx context.Context, key string, generation uint64) 
 	var runs []*Run
 	for _, r := range s.runs {
 		if r.target.historyKey == key && r.target.Generation < generation && !r.finished {
+			// 重置持有历史锁，尚未启动的旧输入直接丢弃。
+			r.pendingInput = nil
 			runs = append(runs, r)
 		}
 	}
 	s.mutex.Unlock()
 	for _, r := range runs {
-		s.cancelRun(ctx, r)
+		s.cancelRun(ctx, r, false)
 	}
 }
 

@@ -48,6 +48,11 @@
     "agent.think.unsupported_protocol": "Provider protocol {protocol} cannot apply a thinking level.",
     "agent.think.provider_default": "provider default",
     "agent.think.stale": "Ignored the saved thinking level {level} because the model no longer declares it.",
+    "agent.empty_reply": "The model returned no reply.",
+    "agent.internal_error": "The agent could not complete this request. Please try again later.",
+    "agent.reload_interrupted": "The agent reloaded and interrupted this task.",
+    "agent.scheduled_failed": "Scheduled task {task} failed.",
+    "agent.partial_actions": "Some actions may already have been performed.",
     "agent.tool_limit": "The tool call limit ({limit}) was reached for this turn. Send another message to continue.",
     "agent.tools_error": "Tool services are temporarily unavailable. Please try again later.",
     "agent.no_model": "No chat model is enabled right now.",
@@ -220,7 +225,7 @@
     "pages.tool_args": "Arguments",
     "pages.tool_result": "Result",
     "pages.tool_empty_value": "None",
-    "agent.hook_error": "AI hook failed ({code})."
+    "agent.hook_error": "An AI hook failed. Please try again later."
   },
   "config": {
     "default_persona": {"description":"Default persona"},

@@ -133,7 +133,7 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 	case conversationRoute, conversationDisplayPath:
 		result, err = a.Memory.PageConversation(r)
 	case tasksRoute:
-		result, status, err = agenttasks.PageTasks(r)
+		result, status, err = a.TaskRuns.PageTasks(r)
 	}
 	if err != nil {
 		agenthttpapi.PageError(w, r, err)
@@ -144,6 +144,7 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 
 // Router 将管理请求交给领域所有者，并提供同包内嵌资源。
 type Router struct {
+	TaskRuns *agenttasks.Runs
 	Memory   *memory.Store
 	Skills   *skills.Directory
 	Personas *personas.Store

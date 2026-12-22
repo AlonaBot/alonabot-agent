@@ -80,13 +80,17 @@ type Run struct {
 	result agentapi.TurnResult
 	cancel context.CancelFunc
 	controlState
-	subs        []*turnSubscriber
-	ended       agentapi.TurnEvent // ended 在发布期间保存下一序号和最近请求，关闭 done 前固定终态。
-	cancelled   bool               // cancelled 记录调用方请求取消，用于与插件中断区分。
-	interrupted bool               // interrupted 记录插件关闭导致的中止。
-	closing     bool               // closing 表示本轮不再接受新的转向输入。
-	finished    bool
-	done        chan struct{}
+	subs            []*turnSubscriber
+	ended           agentapi.TurnEvent        // ended 在发布期间保存下一序号和最近请求，关闭 done 前固定终态。
+	ranTools        bool                      // done 关闭后供停止命令读取。
+	pluginCancelled bool                      // 仅 Turn.Cancel 由调用插件发起。
+	stopContext     context.Context           // 旧实例收尾沿用 OnStop 的截止时间。
+	pendingInput    *agentmessaging.TurnInput // 供延续开始前取消或排队退出时保存输入。
+	cancelled       bool                      // cancelled 记录调用方请求取消，用于与插件中断区分。
+	interrupted     bool                      // interrupted 记录插件关闭导致的中止。
+	closing         bool                      // closing 表示本轮不再接受新的转向输入。
+	finished        bool
+	done            chan struct{}
 }
 
 // turnSubscriber 是一次事件订阅；events 由轮次顺序写入，done 关闭后丢弃后续事件。
@@ -120,7 +124,7 @@ func (c Call) Reentrant() bool { return c.reentrant }
 // CheckSettings 拒绝重置前提交的轮次，防止旧输入进入新会话。
 func (t turnTarget) CheckSettings(settings agentmemory.Settings) error {
 	if settings.ResetGeneration != t.Generation {
-		return errcode.FailedPrecondition.New(agentmemory.ErrConversationReset.Message)
+		return agentmemory.ErrConversationReset
 	}
 	return nil
 }
@@ -195,6 +199,7 @@ func (s *Service) Stop(ctx context.Context) error {
 		}
 		if !run.cancelled && !run.interrupted {
 			run.interrupted = true
+			run.stopContext = ctx
 			if run.cancel != nil {
 				run.cancel()
 			} else {
@@ -319,7 +324,7 @@ func (s *Service) Cancel(c *sdk.RPCContext, input agentapi.TurnReference) (agent
 		return "", err
 	}
 
-	s.cancelRun(c, run)
+	s.cancelRun(c, run, true)
 	// 等待本轮确认相位；请求自身结束时返回错误，取消确认之后才能读到终态。
 	select {
 	case <-run.done:
@@ -409,7 +414,7 @@ func (s submission) submit(c *sdk.RPCContext, target turnTarget, input agentmess
 	if predecessor == nil {
 		target.Generation = settings.ResetGeneration
 	} else if err := target.CheckSettings(settings); err != nil {
-		return agentapi.TurnReference{}, err
+		return agentapi.TurnReference{}, errcode.FailedPrecondition.New(err.Error())
 	}
 
 	// 2. 只传递原 RPC 的重入标记，执行身份由 Core 在延续中恢复。
@@ -421,7 +426,7 @@ func (s submission) submit(c *sdk.RPCContext, target turnTarget, input agentmess
 	model := s.models.Model(c.Config().String("chat_model"))
 	run := &Run{
 		controlState: controlState{service: s.Service, owner: c.User(), admitted: time.Now(), phase: queued, vision: model != nil && model.AcceptsImages()},
-		id:           id, target: target, caller: c.Caller(), status: agentapi.TurnQueued, done: make(chan struct{}),
+		pendingInput: &input, id: id, target: target, caller: c.Caller(), status: agentapi.TurnQueued, done: make(chan struct{}),
 	}
 	run.initializeTask(c.ProfileID(), model)
 	err = c.Continue(func(parent *sdk.ContinuationContext) error {
@@ -515,6 +520,16 @@ func (s submission) execute(run *Run, execution *Execution) (failure error) {
 // finish 按执行结论决定终态，保存结果并通知订阅者。
 func (s *Service) finish(ctx context.Context, run *Run, outcome Outcome) {
 	// 1. 已生效的投递与部分结果先进入保留结果，失败原因保留原始错误链的快照。
+	s.mutex.Lock()
+	pending := run.pendingInput
+	cancelled := run.cancelled || run.stopContext != nil || ctx.Err() == context.Canceled
+	s.mutex.Unlock()
+	if pending != nil && cancelled {
+		if _, err := run.Save(ctx, History{Input: pending, Header: run.PluginHeader(), Round: &agentmessaging.Round{}}); err != nil {
+			slog.Error("Agent could not save an unfinished plugin turn", "run", run.id, "error", err)
+			outcome.Err = errors.Join(outcome.Err, err)
+		}
+	}
 	result := outcome.Result
 	delivered := false
 	incomplete := false
@@ -558,6 +573,7 @@ func (s *Service) finish(ctx context.Context, run *Run, outcome Outcome) {
 		defer s.mutex.Unlock()
 		delete(s.runs, run.id)
 	})
+	run.pendingInput, run.stopContext = nil, nil
 	run.steers, run.consumed, run.round = nil, nil, nil
 	run.generation, run.cancelGeneration = nil, nil
 	run.subs = nil
@@ -581,6 +597,7 @@ func (s *Service) Start(run *Run) {
 	if run.finished {
 		return
 	}
+	run.pendingInput = nil
 	run.status = agentapi.TurnRunning
 	run.started = time.Now()
 	run.setPhase(planning)
