@@ -3,13 +3,10 @@ package toolloop
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
-	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
-	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -23,7 +20,7 @@ func (l *Loop) generate(ctx context.Context, request provider.Request) (provider
 	reply := provider.Message{Role: provider.RoleAssistant}
 	request.Tools = l.Catalog.HookDefinitions()
 	var text strings.Builder
-	model, result, err := l.Stream(request, func(event provider.Event) error {
+	_, _, err := l.Stream(request, func(event provider.Event) error {
 		if l.Turn != nil {
 			if err := l.Turn.Output(event); err != nil {
 				return err
@@ -41,12 +38,7 @@ func (l *Loop) generate(ctx context.Context, request provider.Request) (provider
 		return nil
 	})
 
-	// 2. 只记录成功请求的用量，父调用取消时停止投递。
-	if err == nil {
-		if usageError := models.RecordUsage(ctx, l.DB, model, time.Now(), result.Usage); usageError != nil {
-			return reply, fmt.Errorf("%w: %w", models.ErrModelUsage, usageError)
-		}
-	}
+	// 2. 父调用取消时停止投递。
 	if ctx.Err() != nil {
 		return reply, ctx.Err()
 	}

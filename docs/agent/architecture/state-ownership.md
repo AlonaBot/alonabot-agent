@@ -4,7 +4,9 @@
 
 会话历史、重置代次和图片归属由 memory.Store 在会话分片锁下维护。排查重置后旧请求回写时，先比对轮次读取的代次和提交时的代次，再查投递回执。压缩估算的 EMA 由 compression.Coordinator 共享，窗口与检查点属于单轮 Context。
 
-`config.Configuration` 保存校验后的配置。`models.Registry` 管理运行中的模型目录，`models.Provider` 为同一供应商的模型共享连接池和密钥轮询起点。能力同步先持久化再发布快照，刷新时保留各模型的密钥冷却时间。`models.RecordUsage` 按实际模型累加当日用量。
+`config.Configuration` 保存校验后的配置。`models.Registry` 管理运行中的模型目录，`models.Provider` 为同一供应商的模型共享连接池和密钥轮询起点。能力同步先持久化再发布快照，刷新时保留各模型的密钥冷却时间。
+
+Core 持久化逐请求用量，管理端通过 `GET /api/v2/usage` 查询。`records.Run` 只维护当前运行的合计，独立模型服务在父调用返回前同步上报。上报失败只记警告，保留模型调用结果。
 
 技能编辑由 skills.Directory 串行化，读者读取已发布快照。MCP 配置文件与连接快照分别加锁，单个 Peer 协调发现、重连与关闭。`tools.Reporter` 保存最近成功上报的目录。`tools/builtin` 将操作绑定到本轮 `messaging.Round`，搜索加载状态归本轮 `tools.Catalog`，附件追补只更新仍获准的发送工具。
 

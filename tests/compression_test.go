@@ -10,7 +10,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	agent "github.com/AlonaBot/alonabot-agent"
 )
@@ -72,6 +74,7 @@ func TestContextCompression(t *testing.T) {
 		Admin("owner").
 		AllowedInstances(p).
 		Start()
+	from := time.Now().UnixMilli()
 	chat, owner := plugintest.Group("compression"), plugintest.User{ID: "owner"}
 	original := "marker-0 " + strings.Repeat("original detail ", 1500)
 	h.Text(chat, owner, "/ask "+original).RequireReply(t, "answer")
@@ -112,42 +115,13 @@ func TestContextCompression(t *testing.T) {
 	if smallCalls < 2 || !focused || !strings.Contains(string(last), "Earlier conversation summary") {
 		t.Fatalf("summary not reused: calls=%d focused=%v messages=%s", smallCalls, focused, last)
 	}
-	get := func(path string, result any) {
-		t.Helper()
-		client := h.DebugClient()
-		request, err := http.NewRequest(http.MethodGet, client.URL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Host = client.Host
-		request.Header.Set("Authorization", "Bearer "+client.Token)
-		response, err := http.DefaultClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := response.Body.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		body, err := io.ReadAll(response.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("GET %s: %d %s", path, response.StatusCode, body)
-		}
-		if err := json.Unmarshal(body, result); err != nil {
-			t.Fatal(err)
-		}
-	}
 	const historyPath = "/plugins/alonabot-agent-official/pages/api/conversation"
 	var directory struct {
 		Conversations []struct {
 			Key string `json:"key"`
 		} `json:"conversations"`
 	}
-	get(historyPath, &directory)
+	getManagement(t, h, historyPath, &directory)
 	if len(directory.Conversations) != 1 {
 		t.Fatalf("conversation directory = %+v", directory)
 	}
@@ -160,7 +134,7 @@ func TestContextCompression(t *testing.T) {
 			}
 		} `json:"entries"`
 	}
-	get(historyPath+"?key="+url.QueryEscape(directory.Conversations[0].Key), &history)
+	getManagement(t, h, historyPath+"?key="+url.QueryEscape(directory.Conversations[0].Key), &history)
 	foundOriginal, checkpoints := false, 0
 	for _, entry := range history.Entries {
 		foundOriginal = foundOriginal || entry.Entry.Content == original
@@ -171,20 +145,7 @@ func TestContextCompression(t *testing.T) {
 	if !foundOriginal || checkpoints < 2 {
 		t.Fatalf("stored history lost original or checkpoints: original=%v checkpoints=%d", foundOriginal, checkpoints)
 	}
-	var usage struct {
-		Models []struct {
-			Model       string
-			InputTokens int `json:"input_tokens"`
-		}
-	}
-	get("/plugins/alonabot-agent-official/models/usage", &usage)
-	usedSmall := false
-	for _, model := range usage.Models {
-		usedSmall = usedSmall || model.Model == "small" && model.InputTokens == expectedSmallInputTokens
-	}
-	if !usedSmall {
-		t.Fatalf("compression usage missing: %+v", usage)
-	}
+	requireModelUsage(t, h, from, "small", smallCalls, expectedSmallInputTokens)
 
 	// 3. 清空删除原文与摘要；后续请求只携带新会话输入。
 	h.Text(chat, owner, "/new")
@@ -197,5 +158,46 @@ func TestContextCompression(t *testing.T) {
 	}
 	if strings.Contains(string(last), "marker-0") || strings.Contains(string(last), "Earlier conversation summary") {
 		t.Fatalf("reset retained previous context: %s", last)
+	}
+}
+
+// requireModelUsage 逐模型核对真实 Core 在本次调用期间保存的请求数和输入用量。
+func requireModelUsage(t *testing.T, h *plugintest.Harness, from int64, model string, requests, input int) {
+	t.Helper()
+	var usage struct{ Models []execution.ModelTotals }
+	path := fmt.Sprintf("/api/v2/usage?from=%d&to=%d&bucket=day&model=%s", from, time.Now().UnixMilli()+1, url.QueryEscape(model))
+	getManagement(t, h, path, &usage)
+	if len(usage.Models) != 1 || usage.Models[0].Model != model || usage.Models[0].Requests != int64(requests) || usage.Models[0].Tokens.Input != int64(input) {
+		t.Fatalf("Core usage for %s = %+v, want %d requests and %d input tokens", model, usage.Models, requests, input)
+	}
+}
+
+func getManagement(t *testing.T, h *plugintest.Harness, path string, result any) {
+	t.Helper()
+	client := h.DebugClient()
+	request, err := http.NewRequest(http.MethodGet, client.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Host = client.Host
+	request.Header.Set("Authorization", "Bearer "+client.Token)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := response.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: %d %s", path, response.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, result); err != nil {
+		t.Fatal(err)
 	}
 }

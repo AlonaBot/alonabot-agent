@@ -10,7 +10,6 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -59,22 +58,13 @@ func (a *Service) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func
 		return nil
 	})
 
-	// 4. 以已交付文本构造响应，合并 Provider 与交付错误；有用量时填入并写入用量表，再记录完成或失败日志。
+	// 4. 以已交付文本构造响应，合并 Provider 与交付错误并记录结果。
 	selected = a.Models.Model(actual)
 	response = h.GenerateResponse(actual, delivered.String(), result.StopReason)
 	if err != nil && deliveryError == nil {
 		err = fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
 	err = errors.Join(err, deliveryError)
-
-	if result.Usage != nil {
-		db, openError := gormdb.Open(c)
-		if openError != nil {
-			err = errors.Join(err, fmt.Errorf("%w: %w", models.ErrModelUsage, openError))
-		} else if usageError := models.RecordUsage(c, db, selected.Name, time.Now(), result.Usage); usageError != nil {
-			err = errors.Join(err, fmt.Errorf("%w: %w", models.ErrModelUsage, usageError))
-		}
-	}
 
 	fields := []any{"caller_plugin_id", c.Caller(), "request_id", requestID, "provider", selected.Provider.Name, "model", selected.Model, "duration_ms", time.Since(started).Milliseconds()}
 	if result.Usage != nil {

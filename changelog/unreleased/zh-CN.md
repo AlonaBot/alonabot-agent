@@ -7,6 +7,7 @@
 
 ## 变更
 
+- Core 统一统计对话、语音识别、语音合成、向量、重排和决策六类模型的用量。移除 `GET /plugins/alonabot-agent-official/models/usage`，请改用 Core 的 `GET /api/v2/usage`。升级时删除 Agent 的历史日汇总。([#PRNUM](https://github.com/AlonaBot/alonabot-agent/pull/PRNUM))
 - 无需鉴权的供应商可留空 API Key 列表，Agent 会省略认证头。模型测试失败时显示可用的 HTTP 状态码和脱敏后的上游说明。([#94](https://github.com/AlonaBot/alonabot-agent/pull/94))
 
 ## 修复

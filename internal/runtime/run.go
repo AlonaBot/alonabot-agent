@@ -5,7 +5,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -70,10 +69,6 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	}
 
 	// 3. 每次模型请求沿用独立输入和本轮工具结果，序号由本轮唯一出口分配。
-	db, err := gormdb.Open(c)
-	if err != nil {
-		return result, err
-	}
 	var request provider.Request
 	for _, m := range input.Input.Messages {
 		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text})
@@ -95,7 +90,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		return publish(agent.RunEvent{Kind: agent.TextDelta, Text: delta.Text})
 	}
 	loop := toolloop.Loop{
-		DB: db, Stream: stream, Catalog: &catalog, Hooks: h,
+		Stream: stream, Catalog: &catalog, Hooks: h,
 		Emit: emitDelta, Records: &records, Publish: publish,
 	}
 	err = loop.Run(c, request)

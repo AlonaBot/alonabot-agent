@@ -49,25 +49,26 @@ func (c *GeminiProvider) Embed(ctx context.Context, model string, texts []string
 	return provider.OrderedEmbeddings(vectors, len(texts), result.UsageMetadata.PromptTokenCount)
 }
 
-// embedEach 依次提交每条请求并累加用量，任一响应缺少用量时整体视为没有用量。
+// embedEach 依次提交每条请求并累加用量，只累加已报告的输入令牌。
 func (c *GeminiProvider) embedEach(ctx context.Context, path string, requests []map[string]any) ([][]float32, *provider.Usage, error) {
 	vectors := make([][]float32, len(requests))
-	tokens := new(int)
+	var tokens *int
 	for i, request := range requests {
 		var result struct {
 			Embedding     struct{ Values []float32 }
 			UsageMetadata struct{ PromptTokenCount *int }
 		}
 		if err := c.connection.SingleJSON(ctx, path+":embedContent", request, &result); err != nil {
-			if i > 0 && tokens != nil {
+			if tokens != nil {
 				return nil, &provider.Usage{InputTokens: tokens}, err
 			}
 			return nil, nil, err
 		}
 		vectors[i] = result.Embedding.Values
-		if count := result.UsageMetadata.PromptTokenCount; count == nil {
-			tokens = nil
-		} else if tokens != nil {
+		if count := result.UsageMetadata.PromptTokenCount; count != nil {
+			if tokens == nil {
+				tokens = new(int)
+			}
 			*tokens += *count
 		}
 	}

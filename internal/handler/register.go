@@ -55,7 +55,7 @@ func Register(p *sdk.Plugin) {
 	// 2. 保留已发布迁移编号与数据库表名。
 	gormdb.Migrations(p, []gormdb.Migration{
 		{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &models.ModelUsage{}, &personas.Persona{}, &memory.Record{})
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &personas.Persona{}, &memory.Record{})
 		}},
 		{ID: 2, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&memory.MemoryRecord{})
@@ -78,7 +78,10 @@ func Register(p *sdk.Plugin) {
 			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
 		}},
 		{ID: 8, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{}, &memory.MemoryRecord{}, &turn.Interruption{})
+			if err := tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{}, &memory.MemoryRecord{}, &turn.Interruption{}); err != nil {
+				return err
+			}
+			return tx.WithContext(ctx).Exec("DROP TABLE IF EXISTS model_usage").Error
 		}},
 	})
 	p.OnStart(func(ctx context.Context) error {
@@ -121,7 +124,6 @@ func Register(p *sdk.Plugin) {
 	p.HTTP(http.MethodGet, "/models/catalog/search").Handle(http.HandlerFunc(registry.SearchCatalog))
 	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(registry.TestModel))
 	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(registry.TestProviderKeys))
-	p.HTTP(http.MethodGet, "/models/usage").Handle(http.HandlerFunc(registry.ModelsUsage))
 	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
 	builtin.RegisterMemory(p)
 	p.RPC(agent.RunService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Run)

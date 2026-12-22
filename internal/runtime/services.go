@@ -42,12 +42,12 @@ func (a *Engine) Transcribe(c *sdk.RPCContext, request llm.TranscribeRequest) (l
 	if err != nil {
 		return llm.TranscribeResponse{}, fmt.Errorf("read transcription audio: %w", err)
 	}
-	return selected.Transcribe(c, audio, part)
+	return a.Models.Transcribe(c, selected, audio, part)
 }
 
 // Synthesize 仅向直接调用插件授权，缺少会话时只允许读取。
 func (a *Engine) Synthesize(c *sdk.RPCContext, request llm.SynthesizeRequest) (llm.SynthesizeResponse, error) {
-	// 1. 用量写入失败时继续交付已生成的音频。
+	// 1. 校验调用权限和输入后合成音频。
 	if err := a.generation().AllowModelService(c); err != nil {
 		return llm.SynthesizeResponse{}, err
 	}
@@ -58,15 +58,15 @@ func (a *Engine) Synthesize(c *sdk.RPCContext, request llm.SynthesizeRequest) (l
 	if err != nil {
 		return llm.SynthesizeResponse{}, err
 	}
-	audio, mediaType, callErr := selected.Synthesize(c, request.Text, request.Voice)
-	if callErr != nil && len(audio) == 0 {
-		return llm.SynthesizeResponse{}, callErr
+	audio, mediaType, err := a.Models.Synthesize(c, selected, request.Text, request.Voice)
+	if err != nil {
+		return llm.SynthesizeResponse{}, err
 	}
 
 	// 2. 上传令牌归 Agent，响应只返回调用方自己的授权令牌。
 	ref, err := media.Upload(c, bytes.NewReader(audio), mediaType)
 	if err != nil {
-		return llm.SynthesizeResponse{}, errors.Join(callErr, fmt.Errorf("upload synthesized audio: %w", err))
+		return llm.SynthesizeResponse{}, fmt.Errorf("upload synthesized audio: %w", err)
 	}
 	var sessions []string
 	if sid := c.Session(); sid != "" {
@@ -74,9 +74,9 @@ func (a *Engine) Synthesize(c *sdk.RPCContext, request llm.SynthesizeRequest) (l
 	}
 	token, err := media.Grant(c, ref.Token, c.Caller(), sessions...)
 	if err != nil {
-		return llm.SynthesizeResponse{}, errors.Join(callErr, fmt.Errorf("grant synthesized audio: %w", err))
+		return llm.SynthesizeResponse{}, fmt.Errorf("grant synthesized audio: %w", err)
 	}
-	return llm.SynthesizeResponse{Model: selected.Name, Audio: llm.MediaPart{Token: token, MIME: mediaType, Size: uint64(len(audio))}}, callErr
+	return llm.SynthesizeResponse{Model: selected.Name, Audio: llm.MediaPart{Token: token, MIME: mediaType, Size: uint64(len(audio))}}, nil
 }
 
 // Rerank 要求每篇文档都有正文，保留原始序号供调用方关联。
@@ -96,7 +96,7 @@ func (a *Engine) Rerank(c *sdk.RPCContext, request llm.RerankRequest) (llm.Reran
 	if err != nil {
 		return llm.RerankResponse{}, err
 	}
-	return selected.Rerank(c, request.Query, request.Documents)
+	return a.Models.Rerank(c, selected, request.Query, request.Documents)
 }
 
 // Decide 在调用供应商前校验整组问题，仅允许决策模型和对话模型。

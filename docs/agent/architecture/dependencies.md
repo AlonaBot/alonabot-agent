@@ -32,6 +32,8 @@
 | `tests` | 根 `agent`、`tests/modelservicecaller`、`memory`（解码历史记录） |
 | 根 `i18n`、`httpapi`、`records`、`tests/modelservicecaller`、`tests/mcptest` | 叶子包 |
 
+`provider/internal/transport` 通过 `records.Sent` 标记 HTTP 请求及状态码。`models` 将模型、耗时和用量交给 `records` 上报 Core。对话决策沿用 `RetryStream` 的记录，Gemini 批量向量改为逐条请求时合并上报一次。
+
 `runtime` 将执行回调交给 `turn`，插件延续取得执行槽后回到入口编排。`tools/builtin` 调用技能和任务领域能力，向 `tools.Catalog` 登记工具。`handler` 将 `builtin.Operations` 注入 `tools.Reporter`。MCP 通过装配层注入的回调通知 Reporter，维持单向 import。正文投递通过回调通知 hooks，发送状态继续由消息领域持有。
 
 新增依赖边时定位语义所有者，同步此表并通过 `go list -deps ./...` 与编译检查。Core 策略键及持久化格式按共享契约维护。
