@@ -29,6 +29,7 @@
 | 开发或修改 Agent 组件 | [alonabot-agent-develop](.agents/skills/alonabot-agent-develop/SKILL.md) | 核对状态所有者、依赖边及受影响入口的运行结果 |
 | 选择验证范围或复现故障 | [alonabot-agent-test](.agents/skills/alonabot-agent-test/SKILL.md) | 列出已运行命令、平台和未覆盖的外部行为 |
 | 用真实模型检查功能与记忆、重跑失败场景 | [alonabot-agent-live-test](.agents/skills/alonabot-agent-live-test/SKILL.md) | 核实隔离与预算，逐项复核对话原文 |
+| 评测后台人格的长聊、群聊与办事表现 | [alonabot-agent-roleplay-eval](.agents/skills/alonabot-agent-roleplay-eval/SKILL.md) | 核对不同供应商、费用、原文引用与默认人格对照 |
 | 审查 Agent 分支或 PR | [alonabot-agent-review](.agents/skills/alonabot-agent-review/SKILL.md) | 按严重性给出文件位置、触发条件、影响和修复建议 |
 | 维护双语文档和项目技能 | [alonabot-agent-docs](.agents/skills/alonabot-agent-docs/SKILL.md) | 检查双语对应、相对链接、锚点、图片及技能入口 |
 | 准备提交、PR 或发行检查 | [alonabot-agent-pr](.agents/skills/alonabot-agent-pr/SKILL.md) | 记录检查结果和未运行项，按明确授权执行远程操作 |
