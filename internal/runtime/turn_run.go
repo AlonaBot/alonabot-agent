@@ -280,9 +280,18 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		execution.Progress(outcome.Snapshot(h))
 		publish(agentapi.TurnEvent{Kind: agentapi.TurnSent, Delivery: &delivery})
 	}
+	discardDraft := func(remaining string) {
+		// OnResponse 已记录完整步骤，只从汇总中移除追补作废的后缀。
+		h.Result.Text = strings.TrimSuffix(h.Result.Text, remaining)
+		execution.Progress(outcome.Snapshot(h))
+	}
 	flush := func() error {
 		defer assistant.Reset()
-		if assistant.Len() == 0 || execution.Run.Pending() {
+		if assistant.Len() == 0 {
+			return nil
+		}
+		if execution.Run.Pending() {
+			discardDraft(assistant.String())
 			return nil
 		}
 		text := assistant.String()
@@ -296,8 +305,12 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		defer func() { round.RecordBody(deliveries...) }()
 		for _, chunk := range chunks {
 			if !execution.Run.BeginDelivery() {
+				if execution.Run.Pending() {
+					discardDraft(text)
+				}
 				return nil
 			}
+			text = text[len(chunk):]
 			result, err := c.SendTo(c.Session(), message.Text(chunk))
 			delivery := agentmessaging.SentDelivery(chunk, result, err)
 			round.OnDelivery(delivery)
