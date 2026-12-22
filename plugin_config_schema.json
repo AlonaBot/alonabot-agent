@@ -922,7 +922,7 @@
         "condition": {
           "type": "chat"
         },
-        "hint": "Leave empty to sync. Select text alone for text only, or combine image, file, video and audio.",
+        "hint": "Leave empty to sync. Select text for text only. With other inputs, text is implicit.",
         "default": [],
         "options": [
           "text",
@@ -1056,7 +1056,8 @@
   },
   "image_caption_prompt": {
     "type": "text",
-    "description": "Image caption prompt"
+    "description": "Image caption prompt",
+    "default": "Describe only what is visible in the image, including readable text. Do not speculate about anything that cannot be seen."
   },
   "triggers": {
     "type": "list",

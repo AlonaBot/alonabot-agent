@@ -8,7 +8,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 |---|---|---|---|---|
 | `proxy_url` | string | — | — | Default proxy URL |
 | `providers` | template_list | — | — | Providers |
-| `default_persona` | string | — | ✓ | Default persona |
+| `default_persona` | string | — | ✓ | Default persona. A missing persona logs a warning and startup continues with the default system prompt. Deletion leaves references in place |
 | `turn_result_retention_seconds` | int | 3600 | — | Turn result retention (seconds) |
 | `history_entries` | int | 20 | — | History entries |
 | `mcp_servers` | list | — | — | Legacy MCP servers (migrated to mcp.json) |
@@ -22,7 +22,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `cooldown_enabled` | bool | true | — | Enable rate limit cooldown by default |
 | `fallback_chat_models` | list | [] | — | Fallback chat models |
 | `image_caption_model` | string | — | ✓ | Image caption model |
-| `image_caption_prompt` | text | — | — | Image caption prompt |
+| `image_caption_prompt` | text | Describe visible content and readable text only, without speculation | — | Image caption prompt |
 | `merge_messages` | bool | false | ✓ | Merge consecutive messages. Enable for personal and productivity use |
 | `merge_quiet_seconds` | float | 2 | ✓ | Quiet seconds. Personal: 1.5; productivity: 2 |
 | `merge_max_seconds` | float | 10 | ✓ | Maximum seconds from first message. Use 10 for both |

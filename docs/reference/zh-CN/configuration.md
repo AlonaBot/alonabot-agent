@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | `proxy_url` | string | — | — | 默认代理地址 |
 | `providers` | template_list | — | — | Provider |
-| `default_persona` | string | — | ✓ | 默认人格 |
+| `default_persona` | string | — | ✓ | 默认人格。找不到时记录警告并使用默认系统提示词，启动照常继续。删除人格保留配置引用 |
 | `turn_result_retention_seconds` | int | 3600 | — | 轮次结果保留时间（秒） |
 | `history_entries` | int | 20 | — | 历史条数 |
 | `mcp_servers` | list | — | — | 旧版 MCP 服务器（迁移至 mcp.json） |
@@ -22,7 +22,7 @@
 | `cooldown_enabled` | bool | true | — | 默认启用限流冷却 |
 | `fallback_chat_models` | list | [] | — | 回退对话模型 |
 | `image_caption_model` | string | — | ✓ | 图像转述模型 |
-| `image_caption_prompt` | text | — | — | 图像转述提示词 |
+| `image_caption_prompt` | text | 仅描述可见内容和可读文字，避免猜测 | — | 图像转述提示词 |
 | `merge_messages` | bool | false | ✓ | 合并连续消息。个人助手和生产力建议开启 |
 | `merge_quiet_seconds` | float | 2 | ✓ | 安静等待秒数。个人助手 1.5，生产力 2 |
 | `merge_max_seconds` | float | 10 | ✓ | 从首条起最长等待秒数，两种场景均建议 10 |

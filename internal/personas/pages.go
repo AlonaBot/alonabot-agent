@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// PagePersonas 管理人格及其配置引用。删除前先清除 Core 引用。
+// PagePersonas 管理人格及其配置引用。删除仅移除人格记录。
 // 更名先提交本地记录，再更新 Core 引用。更新失败时尝试恢复旧记录。
 func (a *Store) PagePersonas(r *http.Request) (any, int, error) {
 	db, err := gormdb.Open(r.Context())
@@ -85,18 +85,10 @@ func (a *Store) PagePersonas(r *http.Request) (any, int, error) {
 		return nil, 0, err
 	}
 	if r.Method == http.MethodDelete {
-		// 先原子清空所有 Profile 覆盖、当前有效配置与 Pending 草稿中的引用，再删除人格记录，避免悬挂引用导致重启失败。
-		cleared, err := a.replacePersonaReferences(r, input.Name, "")
-		if err != nil {
-			return nil, 0, err
-		}
 		if err := db.Delete(&input).Error; err != nil {
 			return nil, 0, err
 		}
-		return struct {
-			ClearedProfiles int  `json:"cleared_profiles"`
-			UpdatedBase     bool `json:"updated_base"`
-		}{len(cleared.UpdatedProfiles), cleared.UpdatedBase}, http.StatusOK, nil
+		return input, http.StatusOK, nil
 	}
 	if lookupName == input.Name {
 		updated := db.Model(&Persona{}).Where("name = ?", input.Name).Update("prompt", input.Prompt)
@@ -117,7 +109,7 @@ func (a *Store) PagePersonas(r *http.Request) (any, int, error) {
 	}); err != nil {
 		return nil, 0, err
 	}
-	if _, err := a.replacePersonaReferences(r, lookupName, input.Name); err != nil {
+	if err := a.replacePersonaReferences(r, lookupName, input.Name); err != nil {
 		_ = db.Transaction(func(tx *gorm.DB) error {
 			_ = tx.Delete(&Persona{Name: input.Name}).Error
 			return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&previous).Error

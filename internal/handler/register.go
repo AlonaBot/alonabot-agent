@@ -93,7 +93,7 @@ func Register(p *sdk.Plugin) {
 		coordinator.Reset()
 		personaStore.SetBasePersona(p.Config().String("default_persona"))
 		if name := personaStore.GetBasePersona(); name != "" {
-			if _, err := personaStore.ReadPersona(ctx, name); err != nil {
+			if _, err := personaStore.PersonaPrompt(ctx, name); err != nil {
 				return fmt.Errorf("default_persona: %w", err)
 			}
 		}

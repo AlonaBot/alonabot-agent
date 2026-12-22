@@ -12,9 +12,11 @@ Send `/compact` to process the current conversation manually, or `/compact prese
 
 ## Checking your task and usage
 
-`/status` appears while you have a running or queued task in this chat. It shows your RunID, phase, actual provider and model, thinking level, and how many of your tasks follow it. Before model selection it estimates retained history; afterwards it estimates the prepared input. An unknown window limit is labeled explicitly. Even in shared groups, admins see only their own tasks here.
+When no task is available, the command list hides `/status`, `/stop`, `/queue` and `/busy`. Sending one directly tells you there is no task. `/busy` leaves your policy unchanged.
 
-Enable `usage_enabled` in the Profile to use `/usage` (today), `/usage 7d` or `/usage 30d`. The range includes today in the configured `timezone` (host time by default). Core counts your requests across chats on this instance, grouped by actual provider and model. Input includes cache reads and writes; output includes reasoning. A fraction shows reporting coverage. Unreported counts appear separately from zero.
+`/status` appears while you have a running or queued task in this chat. It shows your RunID, phase, actual provider and model, thinking level, and how many of your tasks follow it. Before model selection it estimates retained history; afterwards it estimates the prepared input. Estimates use K and M in English or 万 and 亿 in Chinese, with at most one decimal place. For example, `400K / 1M tokens (40%)`. An unknown window omits the percentage. Even in shared groups, admins see only their own tasks here.
+
+Enable `usage_enabled` in the Profile to use `/usage` (today), `/usage 7d` or `/usage 30d`. The range includes today in the configured `timezone` (host time by default). Core counts your requests across chats on this instance, grouped by actual provider and model. Input includes cache reads and writes; output includes reasoning. Request and token counts use exact values with thousands separators. A fraction shows reporting coverage. Unreported counts appear separately from zero.
 
 ## Changing a task in progress
 
