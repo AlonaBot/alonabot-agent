@@ -19,6 +19,7 @@ import (
 
 // TaskState 只保留管理快照和本人状态需要的标量，不持有请求正文。
 type TaskState struct {
+	compressing    bool
 	Task           execution.LiveTask
 	ActualProvider string
 	Level          string
@@ -53,9 +54,19 @@ func (r *Run) setPhase(phase string) {
 
 // Prepared 按每次尝试的最终请求估算输入，回退时整体替换快照。
 func (r *Run) Prepared(model *models.Model, request provider.Request) {
-	estimate := r.service.estimate(model, request)
+	r.recordRequest(model, request, r.service.estimate(model, request), false)
+}
+
+// Compressing 只更新本人查询的快照，追补和中断仍按等待模型处理。
+func (r *Run) Compressing(model *models.Model, request provider.Request, estimate int) {
+	r.recordRequest(model, request, estimate, true)
+}
+
+// recordRequest 在登记锁内同时更新阶段和对应的模型输入估算。
+func (r *Run) recordRequest(model *models.Model, request provider.Request, estimate int, compressing bool) {
 	r.service.mutex.Lock()
 	defer r.service.mutex.Unlock()
+	r.compressing = compressing
 	r.ActualProvider, r.Task.Model = model.Provider.Name, model.Name
 	r.Level, r.Estimated, r.Window = request.ReasoningLevel, estimate, model.ContextWindow
 	r.Task.UpdatedAtMS = time.Now().UnixMilli()
@@ -158,5 +169,8 @@ func (s *Service) OwnTask(c controlActor) (TaskState, string, int, error) {
 	}
 	snapshot := r.TaskState
 	snapshot.Task.Stage = r.phase
+	if snapshot.compressing {
+		snapshot.Task.Stage = "compressing"
+	}
 	return snapshot, key, n, nil
 }

@@ -557,6 +557,7 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 				if err != nil {
 					return current, err
 				}
+				compression.SkipAutomatic = candidate.SkipAutomatic
 				compression.LastRequest = current
 				compression.DeferredNames = candidate.DeferredNames
 			} else {

@@ -170,6 +170,7 @@
     "agent.phase.collecting": "收集中",
     "agent.phase.queued": "排队中",
     "agent.phase.planning": "准备工具",
+    "agent.phase.compressing": "压缩上下文",
     "agent.phase.waiting": "等待模型",
     "agent.phase.confirming": "等待确认",
     "agent.phase.executing": "执行工具",

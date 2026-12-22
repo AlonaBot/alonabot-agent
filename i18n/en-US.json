@@ -170,6 +170,7 @@
     "agent.phase.collecting": "collecting",
     "agent.phase.queued": "queued",
     "agent.phase.planning": "planning",
+    "agent.phase.compressing": "compressing context",
     "agent.phase.waiting": "waiting",
     "agent.phase.confirming": "Waiting for confirmation",
     "agent.phase.executing": "Running a tool",

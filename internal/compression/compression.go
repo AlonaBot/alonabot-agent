@@ -40,6 +40,8 @@ type CompactHooks interface {
 
 // Context 保存一轮的原始历史与可压缩视图。Prepare 成功时替换视图，失败时沿用上一份视图。
 type Context struct {
+	Compressing            func(*models.Model, provider.Request, int) // 进入压缩时发布本次请求的原始估算。
+	SkipAutomatic          bool                                       // 本轮自动摘要失败后，仅超预算时再次压缩。
 	Hooks                  CompactHooks
 	TurnContext            string                                                                                             // 本轮固定的用户档案和时间，不写入历史或工具摘要。
 	RetainTools            func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
@@ -281,7 +283,7 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 	current := candidate.Build(model, prefix, suffix, request, false)
 	before := s.agent.Estimate(model, current)
 
-	if !force && before < percentOf(budget, s.Policy.Threshold) {
+	if !force && (before < percentOf(budget, s.Policy.Threshold) || candidate.SkipAutomatic && before <= budget) {
 		candidate.LastRequest = current
 		*s = candidate
 		return current, nil
@@ -302,25 +304,47 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 	if fixedTokens >= target {
 		target = fixedTokens + (budget-fixedTokens)/2
 	}
+	if s.Compressing != nil {
+		s.Compressing(model, current, before)
+	}
+	manual := force
 	compressed := false
 	for force || s.agent.Estimate(model, current) > target {
-		previous := estimateRequest(current)
+		if err := s.ctx.Err(); err != nil {
+			return provider.Request{}, err
+		}
+		// 工具摘要会原地改写结果，只有确实缩短的步骤才能替换候选视图。
+		next := candidate
+		next.Working = CloneMessages(candidate.Working)
 		estimated := s.agent.Estimate(model, current)
-		changed, err := candidate.reduce(model, target, estimated-target, force)
-		if err != nil {
-			return provider.Request{}, fmt.Errorf("%w: %w", ErrCompression, err)
+		changed, err := next.reduce(model, target, estimated-target, force)
+		if cancelled := s.ctx.Err(); cancelled != nil {
+			return provider.Request{}, cancelled
 		}
 		force = false
-		if !changed {
+		if err == nil && !changed {
 			if estimated > budget {
 				return provider.Request{}, fmt.Errorf("%w: model %s context still exceeds input budget %d after processing (estimated %d tokens)", ErrCompression, model.Name, budget, estimated)
 			}
 			break
 		}
-		current = candidate.Build(model, prefix, suffix, request, false)
-		if estimateRequest(current) >= previous {
-			return provider.Request{}, fmt.Errorf("%w: model %s summary did not reduce context size", ErrCompression, model.Name)
+		var reduced provider.Request
+		if err == nil {
+			reduced = next.Build(model, prefix, suffix, request, false)
+			if estimateRequest(reduced) >= estimateRequest(current) {
+				err = fmt.Errorf("%w: model %s summary did not reduce context size", errSummary, model.Name)
+			}
 		}
+		if err != nil {
+			// 摘要模型可能与对话模型相同，按最新校准复核上一步请求。
+			if manual || !errors.Is(err, errSummary) || s.agent.Estimate(model, current) > budget {
+				return provider.Request{}, fmt.Errorf("%w: %w", ErrCompression, err)
+			}
+			slog.Warn("Agent continued with the last usable context after automatic compression failed", "model", model.Name, "error", s.agent.Models.Sanitize(err.Error()))
+			candidate.SkipAutomatic = true
+			break
+		}
+		candidate, current = next, reduced
 		compressed = true
 	}
 
@@ -505,6 +529,9 @@ func (s *Context) publish() (bool, error) {
 	entry, err := json.Marshal(agentmemory.Entry{Role: provider.RoleUser, Category: compressionEntry, Content: s.Summary, Compression: &agentmemory.Checkpoint{Mode: s.Policy.Mode, ThroughSequence: s.covered}})
 	if err != nil {
 		return false, fmt.Errorf("encode compression checkpoint: %w", err)
+	}
+	if err := s.ctx.Err(); err != nil {
+		return false, err
 	}
 	if _, err := conversation.Append(s.ctx, s.session, entry); err != nil {
 		return false, fmt.Errorf("append compression checkpoint: %w", err)

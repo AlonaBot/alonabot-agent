@@ -1,6 +1,7 @@
 package compression
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -11,6 +12,9 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
+
+// errSummary 仅标记可在预算内回退的模型请求和输出错误。
+var errSummary = errors.New("summary failed")
 
 const (
 	summaryCapacityParts = 3 // 输入片段、上一份摘要和输出各留一份空间。
@@ -59,9 +63,18 @@ func (s *Context) summarize(model *models.Model, previous string, sources []prov
 	}
 
 	var records []provider.Message
+	var batch strings.Builder
 	for index, source := range sources {
 		text, images := summarySource(source, model.AcceptsImages())
-		records = append(records, provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[Source record %d]\n%s", index+1, text)})
+		if batch.Len() > 0 {
+			batch.WriteString("\n\n")
+		}
+		fmt.Fprintf(&batch, "[Source record %d]\n%s", index+1, text)
+		if len(images) == 0 && index+1 < len(sources) {
+			continue
+		}
+		records = append(records, provider.Message{Role: provider.RoleUser, Content: batch.String()})
+		batch.Reset()
 		// 图片逐张进入批次；来源编号把图片与前面已读取的文字记录关联。
 		for imageIndex, image := range images {
 			records = append(records, provider.Message{Role: provider.RoleUser, Content: fmt.Sprintf("[Source record %d, image %d of %d]", index+1, imageIndex+1, len(images)), Images: []provider.Image{image}})
@@ -69,11 +82,14 @@ func (s *Context) summarize(model *models.Model, previous string, sources []prov
 	}
 	var summary string
 
-	// 3. 逐条记录分批请求。每批包含摘要指令、上一批输出的摘要（首批没有）和当前片段；
+	// 3. 按容量切分合并后的文字，图片单独请求。每批包含摘要指令、上一批输出的摘要（首批没有）和当前片段；
 	// 模型的完整输出整体替换 summary，任何一批失败都直接返回错误，中间摘要随之丢弃。
 	for _, source := range records {
 		remaining, images := source.Content, source.Images
 		for remaining != "" {
+			if err := s.ctx.Err(); err != nil {
+				return "", err
+			}
 			messages := slices.Clone(base.Messages)
 			if summary != "" {
 				messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Summary so far]\n" + summary})
@@ -114,7 +130,7 @@ func (s *Context) summarize(model *models.Model, previous string, sources []prov
 				return s.ctx.Err()
 			})
 			if err != nil {
-				return "", fmt.Errorf("summarize context with model %s: %w", model.Name, err)
+				return "", fmt.Errorf("%w: summarize context with model %s: %w", errSummary, model.Name, err)
 			}
 
 			if err := models.RecordUsage(s.ctx, s.db, model.Name, time.Now(), result.Usage); err != nil {
@@ -123,11 +139,11 @@ func (s *Context) summarize(model *models.Model, previous string, sources []prov
 			s.agent.Calibrate(model, request, result.Usage)
 
 			if result.StopReason == provider.StopMaxTokens {
-				return "", fmt.Errorf("compression model %s truncated the summary at %d output tokens", model.Name, limit)
+				return "", fmt.Errorf("%w: compression model %s truncated the summary at %d output tokens", errSummary, model.Name, limit)
 			}
 			summary = strings.TrimSpace(output.String())
 			if summary == "" {
-				return "", fmt.Errorf("compression model %s returned an empty summary", model.Name)
+				return "", fmt.Errorf("%w: compression model %s returned an empty summary", errSummary, model.Name)
 			}
 			slog.Info(fmt.Sprintf("Agent compression model %s completed in %s", model.Name, time.Since(started).Round(time.Millisecond)), "model", model.Name, "duration_ms", time.Since(started).Milliseconds())
 
