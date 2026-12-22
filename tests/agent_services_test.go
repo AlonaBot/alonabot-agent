@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -109,8 +110,10 @@ func TestModelServices(t *testing.T) {
 		Admin("owner").
 		AllowedInstances(p).
 		Start()
+	from := time.Now().UnixMilli()
 	user := plugintest.User{ID: "owner"}
 	h.Text(plugintest.Private(user.ID), user, "/modelservices").RequireReply(t, "model services passed")
+	requireModelUsage(t, h, from, "vectors", 1, 2)
 
 	// 3. 配置文件关闭内置记忆后，真实对话工具目录中没有 Memory。
 	reply := h.Text(plugintest.Private(user.ID), user, "/ask hello")

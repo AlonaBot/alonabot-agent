@@ -87,10 +87,7 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 		}
 		var reason, fallbackReason string
 		var total records.Totals
-		run := records.From(ctx)
-		if run == nil {
-			run = records.New(ctx, "", "", s.Sanitize)
-		}
+		run := s.requestRun(ctx)
 
 		for _, model := range models {
 			p := model.Provider

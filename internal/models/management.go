@@ -5,12 +5,10 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
@@ -240,24 +238,6 @@ func probeModel(ctx context.Context, selected *Model, strategy provider.Provider
 	default:
 		return errors.New("unsupported model type")
 	}
-}
-
-// ModelsUsage 读取当前日期的各模型用量并返回管理页响应。
-func (a *Registry) ModelsUsage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	db, err := gormdb.Open(ctx)
-	if err == nil {
-		var rows []ModelUsage
-		rows, err = readUsage(ctx, db, time.Now())
-		if err == nil {
-			agenthttpapi.WriteModelJSON(w, http.StatusOK, struct {
-				Models []ModelUsage `json:"models"`
-			}{Models: rows})
-			return
-		}
-	}
-	slog.Error("model usage read failed", "error", err)
-	agenthttpapi.WriteModelError(w, http.StatusInternalServerError, "Could not read model usage.")
 }
 
 // modelProbeError 说明模型探测失败的原因，上游拒绝请求时附上 HTTP 状态和脱敏后的说明。

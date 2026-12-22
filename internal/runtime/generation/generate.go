@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
@@ -49,7 +47,7 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 		return llm.Response{}, err
 	}
 
-	// 2. 请求钩子只应用一次；defer 观察后续生成或用量记录的最终结果。
+	// 2. 请求钩子只应用一次；defer 观察生成的最终结果。
 	h, selected, request, err := a.Hooks.GenerateHooks(c, run, selected, request, input.Messages)
 	if err != nil {
 		return llm.Response{}, err
@@ -67,17 +65,6 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 	response = h.GenerateResponse(actual, text.String(), result.StopReason)
 	if err != nil {
 		return response, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
-	}
-
-	// 4. 将用量归到实际模型，写入失败时仍返回生成结果。
-	if result.Usage != nil {
-		db, err := gormdb.Open(c)
-		if err != nil {
-			return response, fmt.Errorf("%w: %w", models.ErrModelUsage, err)
-		}
-		if err := models.RecordUsage(c, db, actual, time.Now(), result.Usage); err != nil {
-			return response, fmt.Errorf("%w: %w", models.ErrModelUsage, err)
-		}
 	}
 
 	return response, nil
@@ -150,11 +137,7 @@ func (a *Service) AttachMedia(ctx context.Context, c *sdk.RPCContext, selected *
 				target.Images = append(target.Images, image)
 				continue
 			}
-			db, err := gormdb.Open(c)
-			if err != nil {
-				return err
-			}
-			text, err := a.DescribeImage(ctx, db, caption, image)
+			text, err := a.DescribeImage(ctx, caption, image)
 			if err != nil {
 				return err
 			}

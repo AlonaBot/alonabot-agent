@@ -222,7 +222,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 
 	// 5. 每次模型尝试按实际模型能力附原图、转述或占位，钩子视图只携带媒体描述。
 	captionModel := a.Models.Model(c.Config().String("image_caption_model"))
-	restore := a.imageRestorer(h.Records.Context(c), db, captionModel, incoming, execution.Input.ImagePaths)
+	restore := a.imageRestorer(h.Records.Context(c), captionModel, incoming, execution.Input.ImagePaths)
 	var attemptCaption *string
 	compression.Compressing = execution.Run.Compressing
 	h.Prepared = execution.Run.Prepared
@@ -348,7 +348,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		return nil
 	}
 	loop := toolloop.Loop{
-		DB: db, Stream: stream, Catalog: &catalog, Hooks: h,
+		Stream: stream, Catalog: &catalog, Hooks: h,
 		Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: execution.Run, Publish: toolEvent,
 	}
 	runError := loop.Run(c, provider.Request{})

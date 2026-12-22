@@ -302,7 +302,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		return nil
 	}
 	loop := toolloop.Loop{
-		DB: db, Stream: stream, Catalog: &catalog, Hooks: h,
+		Stream: stream, Catalog: &catalog, Hooks: h,
 		Emit: emitDelta, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"),
 	}
 	runError := loop.Run(c, provider.Request{})

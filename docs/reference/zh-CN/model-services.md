@@ -4,7 +4,9 @@
 
 插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/llm.generate`）、`llm.GenerateStream`（`@agent/llm.generate.stream`）和 `llm.Embed`（`@agent/llm.embed`）。这些服务支持可重入调用；Agent 任务复用调用方可访问的工具目录，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
 
-Agent 向 Core 逐次上报模型请求，包括重试、回退和中断。`llm.Response` 与 `agent.RunResult` 分别汇总本次生成和整轮运行的用量。`InputTokens` 已含 `CacheReadTokens` 和 `CacheWriteTokens`，`OutputTokens` 已含 `ReasoningTokens`。每项单独汇总：任一请求缺报该项时返回 `nil`，明确报告的 `0` 会保留。例如，首次请求限流且未返回用量，即使回退成功，合计也留空；可在 Core 执行记录中查看成功请求的用量。
+管理端可通过 Core 的 `GET /api/v2/usage` 查询对话、语音识别、语音合成、向量、重排和决策用量。对话的重试、回退和中断按实际请求计数，使用对话模型做决策时沿用对话记录。Gemini 批量向量接口返回 404 后，逐条请求合计为一次调用，累加已报告的输入用量。模型测试和发送前的校验失败不计入统计。
+
+`llm.Response` 与 `agent.RunResult` 分别汇总本次生成和整轮运行的用量。`InputTokens` 已含 `CacheReadTokens` 和 `CacheWriteTokens`，`OutputTokens` 已含 `ReasoningTokens`。每项单独汇总：任一请求缺报该项时返回 `nil`，明确报告的 `0` 会保留。例如，首次请求限流且未返回用量，即使回退成功，合计也留空；可在 Core 执行记录中查看成功请求的用量。
 
 `agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。`hook_allowed_plugins` 控制准入：不在名单内的插件收到 `PermissionDenied`，清空名单后所有插件都无法读取，没有调用方的 Core 直接调用同样被拒。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
 
@@ -39,7 +41,7 @@ BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史�
 
 ## 转写、合成、重排与决策
 
-下列服务均公开、可重入。Agent 先按 `llm_service_allowed_plugins` 检查 Core 认证的直接调用插件。`["*"]` 允许所有插件，空列表拒绝所有插件。未获准或缺少插件身份时返回 `PermissionDenied`。每次调用都要在 `Model` 填写模型配置名。留空、模型不存在或类型不符会返回 `InvalidArgument`。供应商调用失败返回 `Unavailable`。用量写入失败时，调用方仍可取得已生成的结果。
+下列服务均公开、可重入。Agent 先按 `llm_service_allowed_plugins` 检查 Core 认证的直接调用插件。`["*"]` 允许所有插件，空列表拒绝所有插件。未获准或缺少插件身份时返回 `PermissionDenied`。每次调用都要在 `Model` 填写模型配置名。留空、模型不存在或类型不符会返回 `InvalidArgument`。供应商调用失败返回 `Unavailable`。用量上报失败时，Agent 记录警告，调用方仍收到原始调用结果。
 
 | SDK 与服务地址 | 模型类型 | 输入与结果 |
 | --- | --- | --- |

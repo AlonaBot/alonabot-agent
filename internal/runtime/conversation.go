@@ -337,7 +337,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.Models.Model(captionName)
 
-	restore := a.imageRestorer(events.Context(c), db, captionModel, incoming, input.ImagePaths)
+	restore := a.imageRestorer(events.Context(c), captionModel, incoming, input.ImagePaths)
 	var attemptCaption *string
 	compression.Compressing = run.Compressing
 	h.Prepared = run.Prepared
@@ -439,7 +439,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
 		loop := toolloop.Loop{
-			DB: db, Stream: stream, Catalog: &catalog, Hooks: h,
+			Stream: stream, Catalog: &catalog, Hooks: h,
 			Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: run,
 		}
 		return loop.Run(call, provider.Request{})
@@ -470,7 +470,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		reported = providerError
 		slog.Error("Agent could not process conversation context", "error", providerError)
 		return reply(models.FormatErrorSummary(c, "agent.compression_error", providerError))
-	case models.AttemptedModel(providerError) && !errors.Is(providerError, models.ErrModelUsage):
+	case models.AttemptedModel(providerError):
 		reported = providerError
 		slog.Error("Agent model request failed", "error", providerError)
 		return reply(models.FormatProviderError(c, providerError))
