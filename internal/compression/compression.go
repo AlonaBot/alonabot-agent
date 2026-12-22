@@ -43,7 +43,7 @@ type Context struct {
 	Compressing            func(*models.Model, provider.Request, int) // 进入压缩时发布本次请求的原始估算。
 	SkipAutomatic          bool                                       // 本轮自动摘要失败后，仅超预算时再次压缩。
 	Hooks                  CompactHooks
-	TurnContext            string                                                                                             // 本轮固定的用户档案和时间，不写入历史或工具摘要。
+	TurnContext            string                                                                                             // 本轮的用户档案、群聊发言人和时间，不写入历史或工具摘要。
 	RetainTools            func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
 	DeferredNames          []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
 	Focus                  string

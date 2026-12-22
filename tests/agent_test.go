@@ -35,10 +35,10 @@ func TestRichMessages(t *testing.T) {
 		finish := "stop"
 		switch step {
 		case 0:
-			delta = map[string]any{"content": "before", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "SendMessage", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
+			delta = map[string]any{"content": "before-chart", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "SendMessage", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
 			finish = "tool_calls"
 		case 1:
-			delta = map[string]any{"content": "after"}
+			delta = map[string]any{"content": "after-chart"}
 		}
 		chunk, _ := json.Marshal(map[string]any{"id": "scripted", "object": "chat.completion.chunk", "choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}}})
 		end, _ := json.Marshal(map[string]any{"id": "scripted", "object": "chat.completion.chunk", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": finish}}})
@@ -69,7 +69,7 @@ func TestRichMessages(t *testing.T) {
 			t.Fatalf("first round: %v", outcome.Err)
 		}
 	}
-	if len(first.Sends) != 3 || first.Sends[0].Text() != "before" || first.Sends[2].Text() != "after" {
+	if len(first.Sends) != 3 || first.Sends[0].Text() != "before-chart" || first.Sends[2].Text() != "after-chart" {
 		t.Fatalf("delivery order = %+v", first.Sends)
 	}
 	if _, ok := first.Sends[1].Chain[0].(message.ImageSegment); !ok {
@@ -87,11 +87,11 @@ func TestRichMessages(t *testing.T) {
 	resultJSON, _ := json.Marshal(requests[1]["messages"])
 	mu.Unlock()
 	history := string(requestJSON)
-	before, rich, after := strings.Index(history, "before"), strings.Index(history, "[image] chart"), strings.Index(history, "after")
+	before, rich, after := strings.Index(history, "before-chart"), strings.Index(history, "[image] chart"), strings.Index(history, "after-chart")
 	if before < 0 || rich <= before || after <= rich {
 		t.Fatalf("history order = %s", history)
 	}
-	for _, rule := range []string{"Do not repeat", "resend_safe", "unknown", "GetMessageFormat"} {
+	for _, rule := range []string{"sent automatically to the current chat", "SendMessage only for rich messages", "Do not repeat", "resend_safe", "unknown", "GetMessageFormat"} {
 		if !strings.Contains(string(toolJSON), rule) {
 			t.Fatalf("tool rule %q missing", rule)
 		}
@@ -109,7 +109,7 @@ func TestRichMessages(t *testing.T) {
 	lastJSON, _ := json.Marshal(last["messages"])
 	lastTools, _ := json.Marshal(last["tools"])
 	mu.Unlock()
-	if !strings.Contains(string(lastJSON), "Continue") || strings.Contains(string(lastJSON), "before") {
+	if !strings.Contains(string(lastJSON), "Continue") || strings.Contains(string(lastJSON), "before-chart") {
 		t.Fatalf("choice/reset request = %s", lastJSON)
 	}
 	if strings.Contains(string(lastTools), "Run a shell command") {

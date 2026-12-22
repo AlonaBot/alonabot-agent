@@ -123,6 +123,11 @@ func TestAgentHooks(t *testing.T) {
 	if len(first.Messages) == 0 || first.Messages[0].Role != "system" || !strings.Contains(first.Messages[0].Content, "semantic-memory-only-this-run") {
 		t.Fatalf("first messages: %s", requests[0])
 	}
+	for _, request := range requests {
+		if strings.Contains(string(request), "Reply to the current speaker") {
+			t.Error("unexpected group speaker reminder in private chat")
+		}
+	}
 	if strings.Contains(string(requests[1]), "semantic-memory-only-this-run") {
 		t.Fatalf("injection leaked into second run: %s", requests[1])
 	}

@@ -65,7 +65,7 @@ func sendDefinition(r *messaging.Round) provider.Tool {
 // sendDescription 说明目标支持状态、富消息用途及投递回执的处理要求。
 func sendDescription(r *messaging.Round) string {
 	var out strings.Builder
-	out.WriteString("Send a rich message with media, buttons, quotes or forwards. Write ordinary multiline plain text directly in the response body using actual newline characters (\\n); do not split plain replies into multiple text parts with this tool. Adjacent text parts concatenate inline on the platform; put any needed newline inside one text part. Use text or markdown parts only alongside rich content. Do not repeat sent content in the response body. Call GetMessageFormat to check fields and combinations. Resend only parts marked resend_safe; if delivery status is unknown, tell the user and stop resending. Standard format status for this target:")
+	out.WriteString("Use SendMessage only for rich messages such as media, buttons, quotes or forwards. The response body is your reply and is sent automatically to the current chat. Write ordinary text there using actual newline characters (\\n). Adjacent text parts concatenate inline on the platform; put any needed newline inside one text part. Use text or markdown parts only alongside rich content. Do not repeat sent content in the response body. Call GetMessageFormat to check fields and combinations. Resend only parts marked resend_safe; if delivery status is unknown, tell the user and stop resending. Standard format status for this target:")
 	for _, format := range r.Formats() {
 		fmt.Fprintf(&out, " %s=%s", format.Name, format.Status)
 		if messaging.IsMediaFormat(format.Name) {

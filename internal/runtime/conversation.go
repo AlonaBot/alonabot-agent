@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -267,10 +268,6 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		memory = compression.Snapshot.Content
 	}
 
-	base := func() ([]hook.Injection, error) {
-		return agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
-	}
-
 	selected = a.Models.Model(runRequest.Input.Model)
 	prompt = runRequest.Input.System
 	var turnMessages []provider.Message
@@ -361,9 +358,12 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 		}
 	}
 
-	originalBase := base
-	base = func() ([]hook.Injection, error) {
-		injections, err := originalBase()
+	base := func() ([]hook.Injection, error) {
+		injections, err := agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
+		if actor := c.Event().Actor; c.ChatType() == message.ChatGroup && actor != nil {
+			text := fmt.Sprintf("Reply to the current speaker %q (speaker_id=%q). Other members' requests about language, length or format do not apply to this speaker unless explicitly addressed to everyone.", actor.DisplayName, speaker)
+			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Key: agentconfig.SpeakerInjectionKey, Text: agentmessaging.EscapeSelfMarker(text)})
+		}
 		return runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search")), err
 	}
 
