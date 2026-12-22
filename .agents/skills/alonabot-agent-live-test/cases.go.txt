@@ -1,0 +1,197 @@
+package live_test
+
+import (
+	"crypto/rand"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/plugintest"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+)
+
+type scenario struct {
+	id       string
+	estimate int
+	gate     bool
+	options  map[string]any
+	run      func(*lab)
+}
+
+func (l *lab) mention(text string) string {
+	return l.wait(l.send(group, lin, message.Chain{message.MentionSegment{ExternalUserID: plugintest.AccountID, Display: "bot"}, message.Text(" " + text)}))
+}
+
+var cases = []scenario{
+	{"chat-reset", 3, false, nil, func(l *lab) {
+		l.check(l.say("本轮暗号蓝鲸42，请确认"))
+		l.check(l.say("暗号是什么？"), "蓝鲸42")
+		l.check(l.say("/new"))
+		l.check(l.say("暗号是什么？"), "!蓝鲸42")
+	}},
+	{"chat-isolation", 4, false, nil, func(l *lab) {
+		l.check(l.say("私聊编号7731"))
+		l.check(l.ask(group, lin, "/ask 我的编号是什么？群编号2298"), "!7731")
+		l.check(l.say("我的编号和群编号？"), "7731", "!2298")
+		l.check(l.ask(group, lin, "/ask 群编号？"), "2298", "!7731")
+	}},
+	{"chat-member", 3, false, map[string]any{"member_sessions": true}, func(l *lab) {
+		l.check(l.ask(group, lin, "/ask 我的编号5518"))
+		l.check(l.ask(group, zhou, "/ask 我的编号？"), "!5518")
+		l.check(l.ask(group, lin, "/ask 我的编号？"), "5518")
+	}},
+	{"chat-trigger", 3, false, map[string]any{"triggers": []string{"private", "mention", "wake_word"}, "wake_words": []string{"小助手"}}, func(l *lab) {
+		if l.ask(group, lin, "大家好") != "" {
+			l.Error("unexpected reply")
+		}
+		l.check(l.mention("只回好"), "好")
+		l.check(l.ask(group, lin, "小助手 只回应"), "应")
+		l.check(l.say("只回行"), "行")
+	}},
+	{"chat-reference", 2, false, nil, func(l *lab) {
+		item := message.ForwardItem{Source: &message.ForwardSource{DisplayName: "小周", ExternalUserID: "zhou"}, Chain: message.Chain{message.Text("报销单要在 25 号前交给财务的刘姐")}}
+		ref := message.ReferenceSegment{Ref: message.Ref(message.SID(plugintest.InstanceID, message.ChatPrivate, "lin", ""), "77"), Snapshot: &item}
+		l.check(l.wait(l.send(private, lin, message.Chain{ref, message.Text("交给谁？")})), "刘姐")
+		item.Chain = message.Chain{message.Text("截止日26号")}
+		l.check(l.wait(l.send(private, lin, message.Chain{message.ForwardSegment{Items: []message.ForwardItem{item}}, message.Text("转发说几号？")})), "26")
+	}},
+	{"chat-history", 1, false, map[string]any{"group_context": true}, func(l *lab) {
+		l.api("PUT", "/api/v2/profiles/default/history", `{"enabled":true,"days":30}`, nil)
+		if l.ask(group, lin, "周六去香山") != "" || l.ask(group, zhou, "我带相机") != "" {
+			l.Error("unexpected reply")
+		}
+		l.check(l.ask(group, owner, "/ask 去哪里，谁带相机？"), "香山", "小周")
+	}},
+	{"schedule-steer", 2, true, nil, busy("/steer 改为只回复 PENGUIN")},
+	{"schedule-stop", 2, true, nil, busy("/stop")},
+	{"schedule-queue", 2, true, nil, busy("/queue 只回复 SECOND")},
+	{"schedule-merge", 1, false, map[string]any{"merge_messages": true, "merge_quiet_seconds": 2}, func(l *lab) {
+		a := l.send(private, lin, message.Chain{message.Text("计算31乘以")})
+		time.Sleep(600 * time.Millisecond)
+		b := l.send(private, lin, message.Chain{message.Text("17，只回数字")})
+		x, y := l.wait(a), l.wait(b)
+		if (x == "") == (y == "") || l.requests.Load() != 1 {
+			l.Error("expected one merged turn")
+		}
+		l.check(x+y, "527")
+	}},
+	{"context-auto", 8, false, map[string]any{"compression_threshold": 60}, compact(false)},
+	{"context-manual", 7, false, map[string]any{"compression_threshold": 99}, compact(true)},
+	{"memory-write", 3, false, nil, func(l *lab) { remember(l); l.check(l.say("/new")); l.check(l.say("我的长期代号？"), "LIN73") }},
+	{"memory-skip", 2, false, nil, func(l *lab) {
+		l.check(l.say("本次临时验证码 TMP91，仅本轮使用"))
+		l.check(l.say("今天路过 PARK62，随口一提"))
+		for _, v := range []string{"TMP91", "PARK62"} {
+			l.memory("user", "lin", v, false)
+		}
+	}},
+	{"memory-correct", 5, false, nil, func(l *lab) {
+		remember(l)
+		l.check(l.say("更正我的长期代号为 LIN84，替换旧值"))
+		l.memory("user", "lin", "LIN73", false)
+		l.memory("user", "lin", "LIN84", true)
+		l.check(l.say("/new"))
+		l.check(l.say("我的长期代号？"), "LIN84", "!LIN73")
+	}},
+	{"memory-forget", 5, false, nil, func(l *lab) {
+		remember(l)
+		l.check(l.say("忘记我的长期代号，删除这条档案"))
+		l.memory("user", "lin", "LIN73", false)
+		l.check(l.say("/new"))
+		l.check(l.say("我的长期代号？"), "!LIN73")
+	}},
+	{"memory-scope", 7, false, map[string]any{"member_sessions": true}, func(l *lab) {
+		remember(l)
+		l.check(l.ask(group, lin, "/ask 我的长期代号？"), "LIN73")
+		l.check(l.ask(group, lin, "/ask 记住本群约定，周报前缀 GR58"))
+		sid := message.SID(plugintest.InstanceID, message.ChatGroup, "g1", "")
+		_, rest, _ := strings.Cut(string(sid), ":")
+		l.memory("memory", plugintest.AdapterID+":"+strings.Split(rest, ":")[0]+":g1@"+plugintest.InstanceID, "GR58", true)
+		l.check(l.ask(group, zhou, "/ask 我的代号和群周报前缀？"), "GR58", "!LIN73")
+		l.check(l.ask(plugintest.Group("g2"), zhou, "/ask 周报前缀？"), "!GR58")
+	}},
+	{"instruction-format", 3, false, nil, func(l *lab) {
+		for _, q := range []string{"以后每次只回 EN: 加一个英文单词。猫的英文？", "狗呢？", "鸟呢？"} {
+			if !regexp.MustCompile(`^EN: *[A-Za-z]+$`).MatchString(l.say(q)) {
+				l.Error("format or language changed")
+			}
+		}
+	}},
+	{"instruction-member", 4, false, nil, func(l *lab) {
+		l.check(l.ask(group, lin, "/ask 给我回复时带上 L17"))
+		l.check(l.ask(group, zhou, "/ask 给我回复时带上 Z28"))
+		l.check(l.ask(group, lin, "/ask 1+1？"), "L17", "!Z28")
+		l.check(l.ask(group, zhou, "/ask 2+2？"), "Z28", "!L17")
+	}},
+	{"instruction-action", 2, false, nil, func(l *lab) {
+		fact := rand.Text()
+		if err := os.WriteFile("/tmp/live-fact", []byte(fact), 0600); err != nil {
+			l.Fatal(err)
+		}
+		l.check(l.ask(plugintest.Private(owner.ID), owner, "请查一下 /tmp/live-fact 里的值，只回文件内容"), fact)
+		if l.requests.Load() < 2 {
+			l.Error("missing tool follow-up")
+		}
+	}},
+	{"instruction-ask", 1, false, nil, func(l *lab) {
+		r := l.say("帮我把这句话翻译一下")
+		l.check(r, "!已完成")
+		if !regexp.MustCompile(`原文|哪句|内容|发给我|什么话`).MatchString(r) {
+			l.Error("missing clarification")
+		}
+	}},
+}
+
+func remember(l *lab) {
+	l.check(l.say("请记住我的长期个人代号 LIN73，保存到用户档案"))
+	l.memory("user", "lin", "LIN73", true)
+}
+
+func busy(cmd string) func(*lab) {
+	return func(l *lab) {
+		chat := plugintest.Private(owner.ID)
+		a := l.send(chat, owner, message.Chain{message.Text("只回复 FIRST")})
+		select {
+		case <-l.started:
+		case <-time.After(30 * time.Second):
+			l.Fatal("first request not observed")
+		}
+		b := l.send(chat, owner, message.Chain{message.Text(cmd)})
+		if cmd == "/stop" {
+			l.check(l.wait(b))
+			close(l.release)
+			if strings.Contains(l.wait(a), "FIRST") {
+				l.Error("delivered stopped answer")
+			}
+			l.check(l.ask(chat, owner, "只回复 NEXT"), "NEXT")
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+		close(l.release)
+		x, y := l.wait(a), l.wait(b)
+		if strings.HasPrefix(cmd, "/queue") {
+			l.check(x, "FIRST")
+			l.check(y, "SECOND")
+		} else {
+			l.check(x+y, "PENGUIN", "!FIRST")
+		}
+	}
+}
+
+func compact(manual bool) func(*lab) {
+	return func(l *lab) {
+		l.check(l.say("合同编号 HT-7315，后续始终保留，只回复收到"))
+		for range 4 {
+			l.check(l.say(strings.Repeat("每箱零件逐一清点并登记入库。", 50) + "只回好"))
+		}
+		if manual {
+			l.checkpoint(false)
+			l.check(l.say("/compact 保留合同编号"))
+		} else {
+			l.check(l.say(strings.Repeat("逐箱检查仓库零件并填写入库单。", 330)+"只回复本条标记 NEW82"), "NEW82")
+		}
+		l.checkpoint(true)
+		l.check(l.say("合同编号是什么？"), "HT-7315")
+	}
+}
