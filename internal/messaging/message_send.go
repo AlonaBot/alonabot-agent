@@ -175,7 +175,7 @@ func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMess
 		if result != nil {
 			refs = result.Refs()
 		}
-		r.History = append(r.History, agentmemory.Entry{Role: agentprovider.RoleAssistant, Category: "rich", References: refs, Content: summary + "\n" + MessageJSON(receipt)})
+		r.History = append(r.History, agentmemory.Entry{Role: agentprovider.RoleAssistant, Category: agentmemory.RichCategory, References: refs, Content: summary + "\n" + MessageJSON(receipt)})
 	}
 	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
 	return MessageJSON(receipt), nil

@@ -77,7 +77,7 @@ func Register(p *sdk.Plugin) {
 			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
 		}},
 		{ID: 8, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{})
+			return tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{}, &memory.MemoryRecord{})
 		}},
 	})
 	p.OnStart(func(ctx context.Context) error {

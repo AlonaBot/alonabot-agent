@@ -100,18 +100,14 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 			skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
 		}
 
-		profile := ""
-		if c.Config().Bool("memory_enabled") {
-			profile, err = agentmemory.MemoryText(c, db, c, agentmemory.UserTarget)
-			if err != nil {
-				return agentmemory.MemoryError(c, err)
-			}
+		// 手动压缩按本轮可见的笔记和档案计算预算。
+		memory, err := agentmemory.MemoryText(c, db, c, agentmemory.ChatTarget)
+		if err != nil {
+			return agentmemory.MemoryError(c, err)
 		}
-
-		// 手动压缩复用正常请求的 Agent 段落顺序，快照只从已冻结历史读取。
-		memory := ""
-		if state.Snapshot != nil {
-			memory = state.Snapshot.Content
+		profile, err := agentmemory.MemoryText(c, db, c, agentmemory.UserTarget)
+		if err != nil {
+			return agentmemory.MemoryError(c, err)
 		}
 
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)

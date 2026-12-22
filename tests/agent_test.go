@@ -86,6 +86,18 @@ func TestRichMessages(t *testing.T) {
 	toolJSON, _ := json.Marshal(requests[0]["tools"])
 	resultJSON, _ := json.Marshal(requests[1]["messages"])
 	mu.Unlock()
+	var replay []struct{ Role, Content string }
+	if err := json.Unmarshal(requestJSON, &replay); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range replay {
+		if strings.Contains(m.Content, "[image] chart") && (m.Role != "user" || !strings.Contains(m.Content, "[Message delivery]") || !strings.Contains(m.Content, "message_refs")) {
+			t.Fatalf("rich record = %+v", m)
+		}
+		if m.Role == "assistant" && (strings.Contains(m.Content, "message_refs") || strings.Contains(m.Content, "[Tool ")) {
+			t.Fatalf("assistant replay = %+v", m)
+		}
+	}
 	history := string(requestJSON)
 	before, rich, after := strings.Index(history, "before-chart"), strings.Index(history, "[image] chart"), strings.Index(history, "after-chart")
 	if before < 0 || rich <= before || after <= rich {

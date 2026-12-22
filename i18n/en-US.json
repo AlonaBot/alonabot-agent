@@ -638,6 +638,10 @@
     "memory_enabled": {
       "description": "Enable built-in memory"
     },
+    "memory_profile_scope": {
+      "description": "Speaker profile visibility",
+      "hint": "global shares profiles across chats. With per_chat, groups see only entries created there. The speaker’s own private chat includes all entries."
+    },
     "chat_model": {
       "description": "Chat model"
     },

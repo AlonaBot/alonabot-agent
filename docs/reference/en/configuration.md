@@ -16,6 +16,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to generate text |
 | `embedding_model` | string | — | — | Embedding model |
 | `memory_enabled` | bool | true | ✓ | Enable built-in memory |
+| `memory_profile_scope` | string | `global` | — | Administrator setting for speaker profiles. `global` shares entries across chats. `per_chat` limits groups to their own entries. The speaker’s private chat includes all entries. |
 | `chat_model` | string | — | ✓ | Chat model |
 | `models` | list | — | — | Models |
 | `tool_search` | bool | true | ✓ | Tool search |

@@ -8,6 +8,9 @@ import (
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 )
 
+// RichCategory 标记 SendMessage 写入的历史条目，正文为格式摘要与投递回执，不是模型的原话。
+const RichCategory = "rich"
+
 // 助手条目的投递状态；完整送达时省略。
 const (
 	DeliveryUnknown = "unknown"

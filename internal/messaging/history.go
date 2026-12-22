@@ -42,7 +42,7 @@ func (r *Round) recordRich(parts deliveryParts, receipt Receipt) {
 	}
 
 	// 2. 保存格式摘要及已接受操作的回执。
-	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: "rich", Content: parts.summary() + "\n" + MessageJSON(receipt), References: refs})
+	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.RichCategory, Content: parts.summary() + "\n" + MessageJSON(receipt), References: refs})
 }
 
 // RecordTools 将本轮所有调用按执行顺序附加到最后一个 assistant 条目，纯工具轮次也保存记录。
