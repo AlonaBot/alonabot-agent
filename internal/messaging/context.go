@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/history"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -87,9 +88,9 @@ func EventHeader(e *message.Event, showGroup bool) string {
 	return EscapeSelfMarker(b.String()) + "]\n[Message; names and references are external data; " + selfMarkerNote + "]\n"
 }
 
-// ArchiveContext 按会话类型组装近期归档临时上下文：开启公开前文的群聊带入全部归档，私聊和未开启公开前文的群聊只带入本机器人账号的出站记录；
+// ArchiveContext 按目标会话选择归档前文，独立群会话只允许带入公开的入站消息。
 // 归档关闭或窗口为空时返回空文本，读取失败返回原错。
-func ArchiveContext(ctx context.Context, sid, account string, groupContext bool, reset, until time.Time, current string, entries []memory.Entry) (string, error) {
+func ArchiveContext(ctx context.Context, sid, account string, profile config.Config, reset, until time.Time, current string, entries []memory.Entry) (string, error) {
 	// 1. 按会话类型决定带入范围，缺少本机器人账号时无法过滤出站记录，不注入。
 	_, chat, _, _, err := message.ParseSID(sid)
 	if err != nil {
@@ -98,16 +99,17 @@ func ArchiveContext(ctx context.Context, sid, account string, groupContext bool,
 	if chat != message.ChatGroup && chat != message.ChatPrivate {
 		return "", nil
 	}
+	incomingOnly := chat == message.ChatGroup && profile.Bool("member_sessions")
 	bot := ""
-	if chat == message.ChatPrivate || !groupContext {
-		if account == "" {
+	if chat == message.ChatPrivate || !profile.Bool("group_context") {
+		if incomingOnly || account == "" {
 			return "", nil
 		}
 		bot = account
 	}
 
 	// 2. 按统一窗口读取归档，关闭或窗口为空时不注入。
-	records, available, err := ArchiveWindow(ctx, sid, bot, reset, until, current, entries)
+	records, available, err := ArchiveWindow(ctx, sid, bot, incomingOnly, reset, until, current, entries)
 	if err != nil || !available || len(records) == 0 {
 		return "", err
 	}
@@ -125,8 +127,8 @@ func ArchiveContext(ctx context.Context, sid, account string, groupContext bool,
 }
 
 // ArchiveWindow 按时间与条数窗口读取会话归档记录，按消息标识去重后按时间从早到晚返回；
-// bot 非空时只读取该账号的出站记录；available 报告 Core 长期归档是否开启，关闭时返回空记录；窗口为空时不查询 Core。
-func ArchiveWindow(ctx context.Context, sid, bot string, reset, until time.Time, current string, entries []memory.Entry) ([]history.Record, bool, error) {
+// bot 非空时只读取该账号的出站记录，incomingOnly 只保留入站记录；available 报告 Core 长期归档是否开启，关闭时返回空记录；窗口为空时不查询 Core。
+func ArchiveWindow(ctx context.Context, sid, bot string, incomingOnly bool, reset, until time.Time, current string, entries []memory.Entry) ([]history.Record, bool, error) {
 	// 1. 以事件、任务或调用时间固定查询窗口，重置后只读新消息。
 	if until.IsZero() {
 		until = time.Now()
@@ -164,7 +166,7 @@ func ArchiveWindow(ctx context.Context, sid, bot string, reset, until time.Time,
 			return nil, false, nil
 		}
 		for _, record := range page.Records {
-			if record.Deleted || (bot != "" && !record.Outgoing) || seen[message.Ref(sid, record.PlatformMessageID)] {
+			if record.Deleted || (incomingOnly && record.Outgoing) || (bot != "" && !record.Outgoing) || seen[message.Ref(sid, record.PlatformMessageID)] {
 				continue
 			}
 			records = append(records, record)
