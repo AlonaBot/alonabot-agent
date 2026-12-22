@@ -2,13 +2,13 @@
 
 ## Added
 
-- Plugins can call `llm.Transcribe`, `llm.Synthesize`, `llm.Rerank` and `llm.Decide` to transcribe audio, synthesize speech, rerank documents and answer decision questions. ([#PRNUM](https://github.com/AlonaBot/alonabot-agent/pull/PRNUM))
-- Configure and test speech recognition, speech synthesis, embedding, reranking and decision models on supported protocols. You can set the embedding dimensions and speech voice. After changing dimensions, plugins using that model must rebuild their vector indexes. ([#PRNUM](https://github.com/AlonaBot/alonabot-agent/pull/PRNUM))
+- Plugins can call `llm.Transcribe`, `llm.Synthesize`, `llm.Rerank` and `llm.Decide` to transcribe audio, synthesize speech, rerank documents and answer decision questions. ([#94](https://github.com/AlonaBot/alonabot-agent/pull/94))
+- Configure and test speech recognition, speech synthesis, embedding, reranking and decision models on supported protocols. You can set the embedding dimensions and speech voice. After changing dimensions, plugins using that model must rebuild their vector indexes. ([#94](https://github.com/AlonaBot/alonabot-agent/pull/94))
 
 ## Changed
 
-- Leave the API key list empty for providers that require no authentication. Agent then omits authentication headers. Failed model tests show the HTTP status and redacted provider message when available. ([#PRNUM](https://github.com/AlonaBot/alonabot-agent/pull/PRNUM))
+- Leave the API key list empty for providers that require no authentication. Agent then omits authentication headers. Failed model tests show the HTTP status and redacted provider message when available. ([#94](https://github.com/AlonaBot/alonabot-agent/pull/94))
 
 ## Fixed
 
-- Agent appends `/v1beta` to unversioned Gemini URLs. It uses `embedContent` for one input and the batch endpoint for multiple inputs, switching to individual requests when the batch endpoint returns HTTP 404. ([#PRNUM](https://github.com/AlonaBot/alonabot-agent/pull/PRNUM))
+- Agent appends `/v1beta` to unversioned Gemini URLs. It uses `embedContent` for one input and the batch endpoint for multiple inputs, switching to individual requests when the batch endpoint returns HTTP 404. ([#94](https://github.com/AlonaBot/alonabot-agent/pull/94))
