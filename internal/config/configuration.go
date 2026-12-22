@@ -22,7 +22,7 @@ const (
 	schemeHTTPS = "https"
 )
 
-// Provider 保存供应商的密钥顺序与连接参数。无密钥的 Ollama 也有一份连接参数。
+// Provider 保存供应商的密钥顺序与连接参数。未配置密钥时也有一份不带密钥的连接参数。
 type Provider struct {
 	Path        string
 	Name        string
@@ -53,6 +53,8 @@ type ModelSettings struct {
 	Name                       string
 	ProviderName               string
 	ModelType                  string
+	Dimensions                 int
+	Voice                      string
 	Model                      string
 	Manual                     provider.Capabilities
 	CatalogEntry               string
@@ -175,7 +177,7 @@ type Configuration struct {
 
 // ReadConfiguration 校验供应商、模型和全局配置，按字段标注错误路径，MCP 配置错误原样返回。
 func ReadConfiguration(values config.Config) (Configuration, error) {
-	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，非 Ollama 协议必须有 API Key。
+	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，已添加的密钥不得为空白。
 	result := Configuration{HistoryEntries: int(values.Int("history_entries"))}
 	seconds := values.Int("turn_result_retention_seconds")
 	if seconds <= 0 || seconds > math.MaxInt64/int64(time.Second) {
@@ -227,9 +229,6 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 			p.Cooldown = mode == "enabled"
 		}
 		keys := item.Objects("api_keys")
-		if len(keys) == 0 && protocol != provider.OllamaChat {
-			return Configuration{}, fmt.Errorf("%s.api_keys: API key is required", path)
-		}
 		for j := range max(1, len(keys)) {
 			if len(keys) > 0 {
 				connection.APIKey = keys[j].String("key")
@@ -274,7 +273,15 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 				return Configuration{}, fmt.Errorf("%s.%s: expected auto, supported or unsupported", path, key)
 			}
 		}
-		if selected.ModelType == ModelChat {
+		switch selected.ModelType {
+		case ModelEmbedding:
+			selected.Dimensions = int(item.Int("dimensions"))
+			if selected.Dimensions < 0 {
+				return Configuration{}, fmt.Errorf("%s.dimensions: must be non-negative", path)
+			}
+		case ModelTextToSpeech:
+			selected.Voice = item.String("voice")
+		case ModelChat:
 			if err := selected.readChat(item, source.Protocol, path); err != nil {
 				return Configuration{}, err
 			}

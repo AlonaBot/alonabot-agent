@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
 
@@ -21,27 +22,27 @@ type Provider interface {
 	ListModels(ctx context.Context) (models []ListedModel, notice string, err error)
 }
 
-// Transcriber 将 WAV 音频提交给指定模型进行转写。
+// Transcriber 将音频提交给指定模型进行转写，返回正文和可选用量。
 type Transcriber interface {
-	Transcribe(ctx context.Context, model string, audio []byte) (string, error)
+	Transcribe(ctx context.Context, model string, audio []byte, mediaType, filename string) (string, *Usage, error)
 }
 
-// Synthesizer 用指定模型合成语音并返回音频及媒体类型。
+// Synthesizer 用指定模型合成语音并返回音频、媒体类型和可选用量。
 type Synthesizer interface {
-	Synthesize(ctx context.Context, model, text string) ([]byte, string, error)
+	Synthesize(ctx context.Context, model, text, voice string) ([]byte, string, *Usage, error)
 }
 
 // Embedder 返回与输入同序的向量及可选用量。
 type Embedder interface {
-	Embed(ctx context.Context, model string, texts []string) ([][]float32, *Usage, error)
+	Embed(ctx context.Context, model string, texts []string, dimensions int) ([][]float32, *Usage, error)
 }
 
-// Reranker 返回指定模型按相关性排序的输入序号与分数。
+// Reranker 返回指定模型按相关性排序的输入序号与分数，以及可选用量。
 type Reranker interface {
-	Rerank(ctx context.Context, model, query string, texts []string) ([]RankedText, error)
+	Rerank(ctx context.Context, model, query string, texts []string) ([]llm.RankedDocument, *Usage, error)
 }
 
-// Decider 返回指定模型对提示词给出的肯定答案概率。
+// Decider 按问题名返回同一段输入的答案与可选用量。
 type Decider interface {
-	Decide(ctx context.Context, model, prompt string) (float64, error)
+	Decide(ctx context.Context, model, input string, questions map[string]llm.Question) (map[string]llm.Answer, *Usage, error)
 }

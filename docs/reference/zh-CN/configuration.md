@@ -13,7 +13,7 @@
 | `history_entries` | int | 20 | — | 历史条数 |
 | `mcp_servers` | list | — | — | 旧版 MCP 服务器（迁移至 mcp.json） |
 | `skills_dir` | string | "" | — | 外部技能目录 |
-| `llm_service_allowed_plugins` | list | ["*"] | — | 允许生成文本的插件 |
+| `llm_service_allowed_plugins` | list | ["*"] | — | 允许调用模型服务的插件 |
 | `embedding_model` | string | — | — | 嵌入模型 |
 | `memory_enabled` | bool | true | ✓ | 启用内置记忆 |
 | `memory_profile_scope` | string | `global` | — | 管理员设置发言人档案范围。`global` 全局共享，`per_chat` 按聊天隔开。本人私聊始终带入全部档案。 |
@@ -44,3 +44,22 @@
 | `hook_allowed_plugins` | list | ["*"] | — | 执行 AI 钩子的插件 |
 | `datetime_prompt` | bool | true | ✓ | 在本轮输入后附加日期与时间 |
 | `timezone` | string | "" | ✓ | 时区 |
+
+## 向量维度与合成声音
+
+先按[供应商协议](providers.md)选择模型类型，再填写对应字段。
+
+| `models[]` 字段 | 适用类型 | 设置 |
+| --- | --- | --- |
+| `dimensions` | `embedding` | 非负整数。默认 `0` 省略维度参数，使用模型默认值。修改后，使用该模型的插件需要重建已存的向量。 |
+| `voice` | `text_to_speech` | 声音名称。留空时 OpenAI 系列协议使用 `alloy`，Gemini 使用 `Kore`。 |
+
+## 在一个字段中选择多种模型
+
+插件可以在 `@agent/llm.models` 的 `options_from.filter.type` 中用英文逗号分隔类型。例如，让用户在对话与决策模型中任选一个时，字段配置可写成下面这样。
+
+```json
+{"type":"string","options_from":{"source":"@agent/llm.models","filter":{"type":"chat,decision"}}}
+```
+
+单一类型可直接写 `"embedding"`。指定多种类型或省略筛选时，选项说明会按查询语言显示模型类型。保存的值仍是模型配置名。

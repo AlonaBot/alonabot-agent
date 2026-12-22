@@ -18,15 +18,19 @@ import (
 	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
 )
 
-// TestModelServices 经真实 Core、调用方插件与 Provider 验证批量向量、流交付和记忆关闭。
+// TestModelServices 经真实 Core、调用方插件与 Provider 验证无密钥请求、指定维度的批量向量、流交付和记忆关闭。
 func TestModelServices(t *testing.T) {
 	// 1. 脚本化 Provider 返回乱序向量及两段文本，并捕获对话工具。
 	var mu sync.Mutex
 	var tools json.RawMessage // 由 Provider Handler 写入，主测试读取时持锁。
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, present := r.Header["Authorization"]; present {
+			t.Error("keyless request sent an authorization header")
+		}
 		var request struct {
-			Input []string
-			Tools json.RawMessage
+			Dimensions int
+			Input      []string
+			Tools      json.RawMessage
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -34,6 +38,9 @@ func TestModelServices(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/embeddings" {
+			if request.Dimensions != 2 {
+				t.Errorf("embedding dimensions = %d, want 2", request.Dimensions)
+			}
 			if !reflect.DeepEqual(request.Input, []string{"first", "second"}) {
 				t.Errorf("embedding inputs = %v", request.Input)
 			}
@@ -54,10 +61,10 @@ func TestModelServices(t *testing.T) {
 	defer upstream.Close()
 	p := agent.New()
 	configuration, err := json.Marshal(map[string]any{
-		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": "test"}}}}},
+		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL}}},
 		"models": []any{
 			map[string]any{"name": "chat", "provider": "scripted", "model": "chat-id", "type": "chat", "max_output_tokens": 1024},
-			map[string]any{"name": "vectors", "provider": "scripted", "model": "embed-id", "type": "embedding"},
+			map[string]any{"name": "vectors", "provider": "scripted", "model": "embed-id", "type": "embedding", "dimensions": 2},
 		},
 		"chat_model": "chat", "embedding_model": "vectors", "memory_enabled": false, "tool_search": false,
 	})

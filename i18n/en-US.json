@@ -4,6 +4,12 @@
     "description": "Official AI Agent with multi-LLM providers, personas, memory, MCP servers, skills, vision, scheduled tasks, and tools."
   },
   "messages": {
+    "agent.model_type.chat": "Chat",
+    "agent.model_type.speech_to_text": "Speech to text",
+    "agent.model_type.text_to_speech": "Text to speech",
+    "agent.model_type.embedding": "Embedding",
+    "agent.model_type.rerank": "Reranking",
+    "agent.model_type.decision": "Decision",
     "agent.send_message.confirm": "Send message to {target}",
     "agent.skills.header": "Available skills (use Skill to read a skill):",
     "agent.memory_error": "Conversation memory is temporarily unavailable. Please try again later.",
@@ -278,7 +284,7 @@
       "hint": "Optional external skills directory in addition to the managed directory. Supports bidirectional editing and deletion on the Skills page; click Reload after manual edits."
     },
     "llm_service_allowed_plugins": {
-      "description": "Plugins allowed to generate text"
+      "description": "Plugins allowed to call model services"
     },
     "proxy_url": {
       "description": "Default proxy URL",
@@ -664,6 +670,14 @@
         },
         "type": {
           "description": "Model type"
+        },
+        "dimensions": {
+          "description": "Embedding dimensions",
+          "hint": "Use 0 for the model default. After changing dimensions, plugins must rebuild stored vectors."
+        },
+        "voice": {
+          "description": "Speech voice",
+          "hint": "Leave empty for the protocol default, alloy for OpenAI or Kore for Gemini."
         },
         "max_output_tokens": {
           "description": "Maximum output tokens",

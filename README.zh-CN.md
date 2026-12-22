@@ -20,6 +20,7 @@
 ## 功能
 
 - **多模型接入**：支持 OpenAI、Anthropic、Gemini、DeepSeek、Ollama 和 OpenAI 兼容服务，可配置重试与备用对话模型。
+- **[插件模型服务](docs/reference/zh-CN/model-services.md)**：生成文本和向量、转写与合成语音、重排文档，或对同一段内容回答多道带概率的问题。
 - **灵活对话**：通过 `/ask` 提问，默认支持私聊与群聊提及或回复，可另行开启唤醒词触发，并按群成员分开保存会话。
 - **人设与记忆**：按配置文件选择人设，持久保存会话笔记与用户档案。
 - **图片与引用理解**：读取引用和合并转发消息链，为识图模型传入图片，或为纯文本模型配置图像转述。
@@ -51,7 +52,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 
 ## 配置
 
-1. 在 WebUI **「模型」**页添加提供商，填写名称、协议、服务地址和 API 密钥。Ollama 可留空 API 密钥。
+1. 在 WebUI **「模型」**页添加提供商，填写名称、协议、服务地址和 API 密钥。无需鉴权的服务可不添加 API 密钥。
 2. 添加引用该提供商的对话模型，填写模型 ID；模型支持图片时在 `input_modalities` 中加入 `image`。
 3. 在当前配置文件中，将 `chat_model` 设为该模型的配置名称。
 4. 在已接入 AlonaBot 的会话中发送 `/ask 你好`。发送 `/new`（别名 `/reset`）清空当前会话。
@@ -85,7 +86,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 | `image_caption_prompt` | 图像转述提示词 | 未指定 |
 | `mcp_servers` | MCP 连接：`stdio` 配置命令、参数与秘密环境变量；`streamable-http` 配置 URL 与秘密请求头 | 未指定；传输方式默认 `stdio` |
 | `skills_dir` | 技能目录，相对路径基于插件工作目录；修改文件后重新读取技能 | `""`（关闭目录加载） |
-| `llm_service_allowed_plugins` | 允许调用文本生成服务的插件 | `["*"]` |
+| `llm_service_allowed_plugins` | 允许调用模型服务的插件 | `["*"]` |
 
 提供商协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 和 `ollama-chat`。
 

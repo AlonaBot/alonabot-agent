@@ -13,7 +13,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `history_entries` | int | 20 | — | History entries |
 | `mcp_servers` | list | — | — | Legacy MCP servers (migrated to mcp.json) |
 | `skills_dir` | string | "" | — | Skills directory |
-| `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to generate text |
+| `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to call model services |
 | `embedding_model` | string | — | — | Embedding model |
 | `memory_enabled` | bool | true | ✓ | Enable built-in memory |
 | `memory_profile_scope` | string | `global` | — | Administrator setting for speaker profiles. `global` shares entries across chats. `per_chat` limits groups to their own entries. The speaker’s private chat includes all entries. |
@@ -44,3 +44,22 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `hook_allowed_plugins` | list | ["*"] | — | Plugins whose AI hooks run |
 | `datetime_prompt` | bool | true | ✓ | Include the date and time after the current input |
 | `timezone` | string | "" | ✓ | IANA timezone for the date and time prompt |
+
+## Embedding dimensions and speech voices
+
+Choose a model type supported by the [provider protocol](providers.md), then set the corresponding field.
+
+| Field in `models[]` | Model type | Setting |
+| --- | --- | --- |
+| `dimensions` | `embedding` | A nonnegative integer. The default `0` omits the parameter and uses the model default. After a change, plugins using the model must rebuild their stored vectors. |
+| `voice` | `text_to_speech` | Voice name. Leave blank to use `alloy` for OpenAI protocols or `Kore` for Gemini. |
+
+## Offer several model types in one field
+
+Plugins can list comma-separated types in `options_from.filter.type` for `@agent/llm.models`. For example, use this field to let users pick either a chat model or a decision model.
+
+```json
+{"type":"string","options_from":{"source":"@agent/llm.models","filter":{"type":"chat,decision"}}}
+```
+
+For one type, use a value such as `"embedding"`. With multiple types or no filter, each description includes the model type in the query language. The field still stores the configured model name.

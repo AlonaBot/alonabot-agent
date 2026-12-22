@@ -15,7 +15,7 @@ import (
 
 var (
 	errUnsupportedProtocol        = errors.New("unsupported provider protocol")
-	errUnsupportedModelCapability = errors.New("model type requires openai or openai-compatible protocol")
+	errUnsupportedModelCapability = errors.New("provider protocol does not support this model type")
 )
 
 // newProviderStrategy 将配置协议绑定到连接策略，保留构造失败与协议错误。

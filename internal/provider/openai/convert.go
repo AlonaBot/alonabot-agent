@@ -182,10 +182,3 @@ func responsesParams(model string, request provider.Request) (responses.Response
 	}
 	return params, nil
 }
-
-// jsonBody 将请求值编码为可读取的 JSON 请求体。
-func jsonBody(value any) *bytes.Reader {
-	// 请求只包含可直接编码为 JSON 的字符串、切片和对象。
-	data, _ := json.Marshal(value)
-	return bytes.NewReader(data)
-}

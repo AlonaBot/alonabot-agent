@@ -4,6 +4,7 @@
 //
 // [Registry] 按配置顺序组织模型，[Registry.SyncCapabilities] 持久化并发布能力。
 // [Registry.RetryStream] 按模型和密钥执行重试与回退，[RecordUsage] 累加当日用量。
+// [Model] 调用单次模型能力，[Registry.Decide] 统一专用决策和对话估计的答案。
 package models
 
 import (

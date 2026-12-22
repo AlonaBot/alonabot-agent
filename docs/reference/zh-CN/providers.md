@@ -2,9 +2,9 @@
 
 [English](../en/providers.md) · [目录](README.md)
 
-安装后，在 WebUI 的模型设置中添加 Provider，填写名称、协议、地址及 API key，再添加引用该 Provider 的聊天模型并选择 `chat_model`。Provider 协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 与 `ollama-chat`，以 [plugin_config_schema.json](../../../plugin_config_schema.json) 为配置依据。
+安装后，在 WebUI 的模型设置中添加 Provider，填写名称、协议、地址及 API key（无需鉴权时不填），再添加引用该 Provider 的聊天模型并选择 `chat_model`。Provider 协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 与 `ollama-chat`，以 [plugin_config_schema.json](../../../plugin_config_schema.json) 为配置依据。`gemini-generate-content` 的地址未写版本号时自动补上 `/v1beta`。
 
-在供应商的 `api_keys` 中按主备顺序添加密钥，例如 `[{"key":"主密钥"},{"key":"备用密钥"}]`。除 Ollama 外至少填一个非空密钥。`key_order` 默认 `ordered`，每次从第一个可用密钥开始；设为 `round_robin` 后，同一供应商的请求轮流选择起始密钥。可恢复失败时依次换密钥。每个对话模型的所有密钥共用供应商的 `max_attempts`（默认 3，最小 1，含首次）。例如两个密钥、三次尝试，主备顺序为 1、2、1。
+在供应商的 `api_keys` 中按主备顺序添加密钥，例如 `[{"key":"主密钥"},{"key":"备用密钥"}]`。自建 vLLM、LM Studio 等无需鉴权的服务可将列表留空，请求不会携带认证头；已添加的密钥不能为空白。`key_order` 默认 `ordered`，每次从第一个可用密钥开始；设为 `round_robin` 后，同一供应商的请求轮流选择起始密钥。可恢复失败时依次换密钥。每个对话模型的所有密钥共用供应商的 `max_attempts`（默认 3，最小 1，含首次）。例如两个密钥、三次尝试，主备顺序为 1、2、1。
 
 全局 `cooldown_enabled` 默认开启。供应商的 `cooldown` 默认 `inherit`，可选 `enabled` 或 `disabled` 覆盖全局设置。开启时，HTTP 429 给出恢复时间就跳过对应供应商、密钥和模型的组合，直到到期；未给出时间时仅在本次请求内换密钥。轮询和冷却状态在重启后清空。
 
@@ -19,3 +19,26 @@
 `models[].input_modalities` 默认 `[]`，表示自动。仅文本请填写 `["text"]`，与其他类型同选时忽略 `text`。其他输入可组合填写 `image`、`file`、`video`、`audio`，文本始终可用。旧 `image_input: true` 迁移为 `["image"]`。目前 Provider 直接接收用户图片，文件、视频和音频在对话中保留文字占位。
 
 将 `image_max_edge` 设为像素上限后，Agent 只缩小超限的请求副本，历史原图保持不变。默认 0 关闭缩放。回退和图片描述使用各自模型的设置。`image_format` 可选 `jpeg`、`png` 或默认的 `keep`；`keep` 保留 JPEG、PNG，WebP 和 GIF 首帧有透明时转 PNG，否则转 JPEG。`image_quality` 仅用于 JPEG，范围 1–100，默认 85。
+
+## 按用途选择协议
+
+添加模型时，把 `models[].type` 设为模型实际支持的用途。所有协议都支持对话（`chat`）。下表列出各协议还可使用的类型和相对 `base_url` 的请求路径。
+
+| 协议 | 可选类型和端点 |
+| --- | --- |
+| `openai`、`openai-responses` | `embedding` → `embeddings`，`speech_to_text` → `audio/transcriptions`，`text_to_speech` → `audio/speech`，`rerank` → `rerank`，`decision` → `decisions` |
+| `openai-compatible` | 向量、语音和重排同上，`decision` → `systemone` |
+| `gemini-generate-content` | `embedding` → 单条输入用 `models/{id}:embedContent`，多条用 `models/{id}:batchEmbedContents`（返回 HTTP 404 时改为逐条请求），`speech_to_text` 和 `text_to_speech` → `models/{id}:generateContent` |
+| `ollama-chat` | `embedding` → `api/embed` |
+| `anthropic-messages` | 仅对话 |
+
+检查供应商密钥时可指定模型。留空时优先使用该供应商的第一个对话模型，只有其他类型时使用配置顺序中的第一个模型。向量测试会核对指定的维度，合成测试使用配置的声音。详见[配置字段](configuration.md)。
+
+### 配置决策模型
+
+要让模型判断一段内容是否符合条件、选择类别或评分，添加 `decision` 模型。根据端点选择协议，`base_url` 填到版本路径即可。
+
+- **System One** 选 `openai-compatible`。TypeSafe 填 `https://api.typesafe.ai/v1`，OpenRouter 填 `https://openrouter.ai/api/v1`。例如使用 `jev-latest` 时，Agent 向 `systemone` 发送 `state` 和按名称索引的 `questions`，是非题用 `noul`，选项或评分级别用 `criteria`。
+- **OpenAI Decisions** 选 `openai` 或 `openai-responses`。Agent 向 `decisions` 发送 `input` 和带名称的 `questions` 数组，是非题用 `predicate`，单选和评分分别用 `choices` 和 `levels`。回答须按问题顺序回显名称。
+
+两种格式都允许单题拒答。单选返回最高概率选项，评分级别从 0 开始，分数为按概率加权的平均值。若插件选用对话模型来估计概率，这些数值由模型自行估计，未经校准。

@@ -7,13 +7,14 @@
 | 包 | 职责与状态 |
 | --- | --- |
 | `handler` | 装配、迁移、生命周期和 SDK 注册。保留已发布迁移编号及全部已发布表名。 |
-| `runtime` | `Engine` 编排交互对话、定时任务、插件轮次和独立 Run，处理斜杠命令、上下文读取与嵌入请求，向下列阶段传入本轮依赖。 |
+| `runtime` | `Engine` 编排交互对话、定时任务、插件轮次和独立 Run，处理斜杠命令、上下文读取与模型服务准入、输入校验和选型。转写读取授权音频，合成只向直接调用插件授权，发送范围限当前会话。 |
 | `runtime/dispatch` | `Queues` 按发起人串行接收输入，按历史键分配执行槽，维护队列顺序与等待者唤醒。 |
 | `runtime/turn` | `Service` 登记交互和插件轮次，管理控制、订阅、结果领取和过期。`Admission` 收集输入并等待前驱，`Run` 在生成、工具和投递边界接收追补。 |
 | `runtime/generation` | `Service` 处理插件普通与流式生成，共用准入、请求准备、媒体转述和模型回退，流式输出响应下游取消。 |
 | `runtime/toolloop` | `Loop.Run` 推进模型请求，等待正文回执后按序执行工具，将结果和图片送入下一次请求。 |
 | `config` | 迁移旧配置，读取并校验全局配置与模型引用，解析 Profile 压缩策略。 |
-| `models` | `Registry` 组织模型目录、供应商连接与能力快照，按模型和密钥重试与回退。包内提供模型管理 HTTP、选项服务与用量存储。 |
+| 根 `i18n` | 复用组件翻译文件，按模型选项查询指定的语言格式化类型名称。 |
+| `models` | `Registry` 组织模型目录、供应商连接与能力快照，按模型和密钥重试与回退。包内提供模型管理 HTTP、选项服务与用量存储。向量、语音、重排和专用决策使用首个连接。Gemini 批量向量接口返回 HTTP 404 时逐条请求。对话决策复用 `RetryStream`，关闭模型回退，在本包校验并归一化概率。 |
 | `tools/builtin` | 声明内置操作键，按本轮身份、目标和策略装配 Shell、技能、任务、消息、图片与搜索工具，登记私有记忆入口。 |
 | `tools` | `Catalog` 拥有单轮工具与加载状态；`Reporter` 拥有操作上报锁和最近成功目录；统一执行日志及安全调用记录。 |
 | `messaging` | 入站引用与转发展开、目标声明、消息格式查询与发送、分段正文流、完整投递回执及近期归档窗口与投影（公开群聊前文或本机器人账号出站记录）。 |
@@ -28,7 +29,7 @@
 | `records` | 持有单次运行的标识和逐请求用量汇总，清理正文并在父调用返回前同步上报 Core。 |
 | `httpapi` | 严格单 JSON 值解码及响应编码，统一工具、页面和模型管理的解码机制。 |
 | `provider` | 共享策略接口、请求与结果类型、请求校验和错误分类。 |
-| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；`openai.OpenAIProvider` 另提供五种单次模型能力。 |
+| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；OpenAI 两种策略支持向量、转写、合成、重排和决策，Gemini 支持向量、转写和合成，Ollama 支持向量。 |
 | `provider/internal/transport` | 共享的 HTTP、SSE、模型分页和凭据脱敏。 |
 | `tests/` | 通过 `agent.New()` 驱动集成场景。`tests/modelservicecaller/` 嵌入自身的 `plugin.yaml`，作为独立插件调用 SDK。`tests/mcptest/` 提供单独启动的 stdio MCP 服务。 |
 

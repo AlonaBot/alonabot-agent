@@ -73,7 +73,7 @@ func ValidateRequest(request Request) error {
 // ValidateModel 检查模型配置或请求是否提供了远端模型 ID。
 func ValidateModel(model string) error {
 	if model == "" {
-		return transport.ErrMissingModelOrKey
+		return errors.New("provider model is required")
 	}
 
 	return nil
@@ -93,4 +93,21 @@ func (request Request) JoinUserText() []Message {
 		messages = append(messages, m)
 	}
 	return messages
+}
+
+// OrderedEmbeddings 校验按输入顺序返回的向量，区分缺少用量和零用量。
+func OrderedEmbeddings(vectors [][]float32, count int, tokens *int) ([][]float32, *Usage, error) {
+	var usage *Usage
+	if tokens != nil {
+		usage = &Usage{InputTokens: tokens}
+	}
+	if len(vectors) != count {
+		return nil, usage, errors.New("provider response must include an embedding vector for each input")
+	}
+	for i, vector := range vectors {
+		if len(vector) == 0 {
+			return nil, usage, fmt.Errorf("provider returned empty embedding at index %d", i)
+		}
+	}
+	return vectors, usage, nil
 }

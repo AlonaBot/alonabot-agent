@@ -173,9 +173,16 @@ func StreamFailure(message string, cause error) error {
 // ResponseDescription 读取错误响应中的说明，并返回正文解码失败。
 func (c *Connection) ResponseDescription(body io.Reader) (string, error) {
 	var envelope struct {
-		Error json.RawMessage `json:"error"`
+		Error  json.RawMessage `json:"error"`
+		Detail json.RawMessage `json:"detail"`
 	}
 	err := json.NewDecoder(body).Decode(&envelope)
+	if len(envelope.Detail) > 0 && string(envelope.Detail) != jsonNull && (len(envelope.Error) == 0 || string(envelope.Error) == jsonNull) {
+		if description := c.DescribeError(envelope.Detail); description != "" {
+			return description, err
+		}
+		return c.ErrorMessage(string(envelope.Detail)), err
+	}
 	return c.DescribeError(envelope.Error), err
 }
 

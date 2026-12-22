@@ -1,10 +1,14 @@
 package runtime
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/models"
 )
 
 // Embed 校验调用方与向量模型后批量生成同序向量，用量失败时同时保留已生成结果。
@@ -22,20 +26,31 @@ func (a *Engine) Embed(c *sdk.RPCContext, request llm.EmbedRequest) (llm.EmbedRe
 		}
 	}
 
-	name := request.Model
-	code := errcode.InvalidArgument
-	if name == "" {
-		name = a.Configuration.EmbeddingModel
-		code = errcode.FailedPrecondition
-		if name == "" {
-			return llm.EmbedResponse{}, code.New("embedding model is not configured")
-		}
-	}
-	selected := a.Models.Model(name)
-	if selected == nil || selected.ModelType != agentconfig.ModelEmbedding {
-		return llm.EmbedResponse{}, code.New("unknown embedding model")
+	selected, err := a.serviceModel(request.Model, agentconfig.ModelEmbedding)
+	if err != nil {
+		return llm.EmbedResponse{}, err
 	}
 
 	// 2. 由实际模型生成向量并记录用量。
 	return selected.Embed(c, request.Inputs)
+}
+
+// serviceModel 只为向量服务解析全局默认值，区分配置缺失与调用方传错模型。
+func (a *Engine) serviceModel(name string, allowed ...string) (*models.Model, error) {
+	code := errcode.InvalidArgument
+	if name == "" && slices.Contains(allowed, agentconfig.ModelEmbedding) {
+		name = a.Configuration.EmbeddingModel
+		code = errcode.FailedPrecondition
+		if name == "" {
+			return nil, code.New("embedding model is not configured")
+		}
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil, code.New("model is required")
+	}
+	selected := a.Models.Model(name)
+	if selected == nil || !slices.Contains(allowed, selected.ModelType) {
+		return nil, code.Errorf("unknown %s model", strings.Join(allowed, " or "))
+	}
+	return selected, nil
 }

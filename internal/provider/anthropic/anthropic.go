@@ -39,21 +39,32 @@ type AnthropicProvider struct {
 
 // NewAnthropicProvider 构造 Messages 策略，连接无效时返回校验错误。
 func NewAnthropicProvider(connection provider.Connection, httpClient *http.Client) (*AnthropicProvider, error) {
-	headers := http.Header{"X-Api-Key": {connection.APIKey}, "Anthropic-Version": {anthropicVersion}}
-	httpConnection, err := transport.NewConnection(connection, true, headers, httpClient)
+	// 1. 模型列表与非流式请求使用连接头，无密钥时省略认证头。
+	headers := http.Header{"Anthropic-Version": {anthropicVersion}}
+	if connection.APIKey != "" {
+		headers.Set("X-Api-Key", connection.APIKey)
+	}
+	httpConnection, err := transport.NewConnection(connection, headers, httpClient)
 	if err != nil {
 		return nil, err
 	}
 
-	service := anthropic.NewClient(
+	// 2. 流式请求由 SDK 发送，仅在有密钥时设置凭据。
+	options := []anthropicoption.RequestOption{
 		anthropicoption.WithoutEnvironmentDefaults(),
 		anthropicoption.WithHTTPClient(httpConnection), anthropicoption.WithBaseURL(connection.BaseURL),
-		anthropicoption.WithAPIKey(connection.APIKey), anthropicoption.WithMaxRetries(0),
-		anthropicoption.WithHeaderDel("Authorization"),
-		anthropicoption.WithHeader("x-api-key", connection.APIKey),
+		anthropicoption.WithMaxRetries(0),
 		anthropicoption.WithHeader("anthropic-version", anthropicVersion),
 		anthropicoption.WithHeader("Accept", transport.SSE),
-	).Messages
+	}
+	if connection.APIKey != "" {
+		options = append(options,
+			anthropicoption.WithAPIKey(connection.APIKey),
+			anthropicoption.WithHeaderDel("Authorization"),
+			anthropicoption.WithHeader("x-api-key", connection.APIKey),
+		)
+	}
+	service := anthropic.NewClient(options...).Messages
 	return &AnthropicProvider{connection: httpConnection, service: service}, nil
 }
 

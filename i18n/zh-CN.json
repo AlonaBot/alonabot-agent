@@ -4,6 +4,12 @@
     "description": "AlonaBot 官方 AI Agent，支持多模型提供商、人设、记忆、MCP、技能、图片理解、定时任务与工具调用。"
   },
   "messages": {
+    "agent.model_type.chat": "对话",
+    "agent.model_type.speech_to_text": "语音识别",
+    "agent.model_type.text_to_speech": "语音合成",
+    "agent.model_type.embedding": "向量",
+    "agent.model_type.rerank": "重排",
+    "agent.model_type.decision": "决策",
     "agent.send_message.confirm": "向会话 {target} 发送消息",
     "agent.skills.header": "可用技能（使用 Skill 读取技能）：",
     "agent.memory_error": "会话记忆暂时无法读取，请稍后再试。",
@@ -714,7 +720,7 @@
       "description": "历史条数"
     },
     "llm_service_allowed_plugins": {
-      "description": "允许生成文本的插件"
+      "description": "允许调用模型服务的插件"
     },
     "embedding_model": {
       "description": "嵌入模型"
@@ -743,6 +749,14 @@
         },
         "type": {
           "description": "模型类型"
+        },
+        "dimensions": {
+          "description": "向量维度",
+          "hint": "填 0 使用模型默认维度。修改后，插件需要重建已存的向量。"
+        },
+        "voice": {
+          "description": "合成声音",
+          "hint": "留空使用协议默认声音，OpenAI 为 alloy，Gemini 为 Kore。"
         },
         "max_output_tokens": {
           "description": "最大输出 token 数",

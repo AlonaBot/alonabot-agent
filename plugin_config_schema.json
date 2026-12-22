@@ -843,7 +843,7 @@
   },
   "llm_service_allowed_plugins": {
     "type": "list",
-    "description": "Plugins allowed to generate text",
+    "description": "Plugins allowed to call model services",
     "default": [
       "*"
     ]
@@ -916,6 +916,24 @@
           "decision"
         ],
         "default": "chat"
+      },
+      "dimensions": {
+        "description": "Embedding dimensions",
+        "hint": "Use 0 for the model default. After changing dimensions, plugins must rebuild stored vectors.",
+        "type": "int",
+        "condition": {
+          "type": "embedding"
+        },
+        "default": 0
+      },
+      "voice": {
+        "description": "Speech voice",
+        "hint": "Leave empty for the protocol default, alloy for OpenAI or Kore for Gemini.",
+        "type": "string",
+        "condition": {
+          "type": "text_to_speech"
+        },
+        "default": ""
       },
       "max_output_tokens": {
         "type": "int",
