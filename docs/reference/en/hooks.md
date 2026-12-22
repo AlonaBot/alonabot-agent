@@ -14,7 +14,7 @@ The system prompt keeps the persona, `skills`, runtime instructions and plugin i
 
 Anthropic Messages requests enable automatic caching with top-level `cache_control: {"type":"ephemeral"}`. Cache hits depend on matching prefixes and the model’s minimum cacheable length.
 
-`datetime_prompt` defaults to true for new configurations and preserves explicitly saved values. Each Profile can set `timezone` to an IANA timezone such as `Asia/Shanghai`; an empty value uses the host timezone. Invalid timezones return a configuration error.
+`datetime_prompt` defaults to true for new configurations and preserves explicitly saved values. Each Profile can set `timezone` to an IANA timezone such as `Asia/Shanghai`; an empty value uses the host timezone. When the model creates a cron task with `ScheduleTask` without a timezone, the task uses `timezone`, or UTC if it is empty. Invalid timezones return a configuration error.
 
 Hooks read the original persona through `RequestView.Persona` and named sections through `Injection(pluginID, key)`. `RequestPatch.Persona` replaces only the current request's persona. Plugins can update their own injections. Run injections last for the run; Request injections last for one request and override matching Run keys for that request. Injections and patches stay in runtime state; history retains the original user input. Retries and fallback models reuse the patched request, with one BeforeRequest and one OnResponse per model request.
 

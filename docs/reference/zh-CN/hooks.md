@@ -14,7 +14,7 @@
 
 Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启用自动缓存。实际命中取决于模型的最短缓存长度和前缀是否相同。
 
-新配置的 `datetime_prompt` 默认开启，已显式保存的值保持不变。`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。非法时区会返回配置错误。
+新配置的 `datetime_prompt` 默认开启，已显式保存的值保持不变。`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。模型用 `ScheduleTask` 创建 cron 任务时，未指定时区则使用 `timezone`，该项留空时按 UTC 执行。非法时区会返回配置错误。
 
 插件通过 `RequestView.Persona` 读取人格原文，通过 `Injection(pluginID, key)` 读取指定段落。`RequestPatch.Persona` 只替换当前请求的人格。插件仅能更新自己的注入；Run 注入持续整轮，Request 注入持续一次请求，同名 Request 内容覆盖该请求的 Run 内容。注入及请求 Patch 保留在运行态，历史继续保存用户原文。重试与备用模型沿用已修改请求，每个模型请求只运行一次请求前与响应后钩子。
 

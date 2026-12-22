@@ -14,13 +14,13 @@ import (
 )
 
 // addTaskTools 绑定本轮可信身份与会话，创建和取消时单独核对管理员权限。
-func addTaskTools(ctx context.Context, actor tasks.Actor, catalog *tools.Catalog) {
+func addTaskTools(ctx tools.DiscoveryContext, actor tasks.Actor, catalog *tools.Catalog) {
 	catalog.AddLocal(tools.NewLocal(scheduleTaskOperation, provider.Tool{
 		Name:        "ScheduleTask",
 		Description: "Schedule a future agent turn for this chat. Requires an interactive Core Admin. Provide prompt and exactly one trigger: at (RFC 3339), interval_seconds (at least 60), or cron (five fields). Set timezone only with cron.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the default."}},"required":["prompt"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the configured Agent timezone, or UTC when none is configured."}},"required":["prompt"],"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (string, error) {
-		return scheduleTask(approve, ctx, actor, args)
+		return scheduleTask(approve, ctx, actor, ctx.Config().String("timezone"), args)
 	}))
 	catalog.AddLocal(tools.NewLocal(listTasksOperation, provider.Tool{
 		Name:        "ListTasks",
@@ -42,7 +42,8 @@ func addTaskTools(ctx context.Context, actor tasks.Actor, catalog *tools.Catalog
 }
 
 // scheduleTask 验证管理员身份和单一触发规则，授权后创建后台 Agent 任务。
-func scheduleTask(approve tools.Approval, c context.Context, actor tasks.Actor, arguments json.RawMessage) (string, error) {
+// 未指定时区的 cron 使用 timezone，与提示词展示的当前时间一致。
+func scheduleTask(approve tools.Approval, c context.Context, actor tasks.Actor, timezone string, arguments json.RawMessage) (string, error) {
 	if !actor.Admin {
 		return "", errcode.PermissionDenied.New("task scheduling requires Core Admin")
 	}
@@ -60,6 +61,9 @@ func scheduleTask(approve tools.Approval, c context.Context, actor tasks.Actor, 
 	}
 	if strings.TrimSpace(input.Prompt) == "" {
 		return "", errcode.InvalidArgument.New("prompt is required")
+	}
+	if input.Cron != "" && input.Timezone == "" {
+		input.Timezone = timezone
 	}
 	trigger, err := tasks.ParseTrigger(input.At, input.Interval, input.Cron, input.Timezone)
 	if err != nil {
