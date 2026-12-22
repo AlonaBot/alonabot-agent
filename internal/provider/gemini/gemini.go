@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -27,10 +28,22 @@ type GeminiProvider struct {
 	connection *transport.Connection
 }
 
-// NewGeminiProvider 构造 Gemini 策略，连接无效时返回校验错误。
+// defaultAPIVersion 是地址未写版本号时使用的 Gemini API 版本，与官方 SDK 的默认值一致。
+const defaultAPIVersion = "v1beta"
+
+// apiVersion 匹配地址路径中的版本段，例如 v1、v1beta。
+var apiVersion = regexp.MustCompile(`/v\d+(?:alpha|beta)?\d*(?:/|$)`)
+
+// NewGeminiProvider 构造 Gemini 策略，地址缺少版本号时补上默认版本，连接无效时返回校验错误。
 func NewGeminiProvider(connection provider.Connection, httpClient *http.Client) (*GeminiProvider, error) {
-	headers := http.Header{"X-Goog-Api-Key": {connection.APIKey}}
-	httpConnection, err := transport.NewConnection(connection, true, headers, httpClient)
+	if address, err := url.Parse(connection.BaseURL); err == nil && !apiVersion.MatchString(address.Path) {
+		connection.BaseURL = address.JoinPath(defaultAPIVersion).String()
+	}
+	headers := http.Header{}
+	if connection.APIKey != "" {
+		headers.Set("X-Goog-Api-Key", connection.APIKey)
+	}
+	httpConnection, err := transport.NewConnection(connection, headers, httpClient)
 	if err != nil {
 		return nil, err
 	}

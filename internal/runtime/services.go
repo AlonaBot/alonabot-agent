@@ -1,0 +1,156 @@
+package runtime
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"strings"
+
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/media"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
+)
+
+// Transcribe 在准入和模型校验后读取调用方授权的完整音频。
+func (a *Engine) Transcribe(c *sdk.RPCContext, request llm.TranscribeRequest) (llm.TranscribeResponse, error) {
+	// 1. 校验输入与模型，避免无效请求读取媒体。
+	if err := a.generation().AllowModelService(c); err != nil {
+		return llm.TranscribeResponse{}, err
+	}
+	part := request.Audio
+	mediaType, _, err := mime.ParseMediaType(part.MIME)
+	if strings.TrimSpace(part.Token) == "" || err != nil || !strings.HasPrefix(mediaType, "audio/") {
+		return llm.TranscribeResponse{}, errcode.InvalidArgument.New("audio token and audio MIME type are required")
+	}
+	selected, err := a.serviceModel(request.Model, config.ModelSpeechToText)
+	if err != nil {
+		return llm.TranscribeResponse{}, err
+	}
+
+	// 2. SDK 已将原令牌换成 Agent 的读取授权。
+	reader, err := media.Open(c, message.MediaSource{MediaRef: part.Token})
+	if err != nil {
+		return llm.TranscribeResponse{}, fmt.Errorf("open transcription audio: %w", err)
+	}
+	audio, err := io.ReadAll(reader)
+	err = errors.Join(err, reader.Close())
+	if err != nil {
+		return llm.TranscribeResponse{}, fmt.Errorf("read transcription audio: %w", err)
+	}
+	return selected.Transcribe(c, audio, part)
+}
+
+// Synthesize 仅向直接调用插件授权，缺少会话时只允许读取。
+func (a *Engine) Synthesize(c *sdk.RPCContext, request llm.SynthesizeRequest) (llm.SynthesizeResponse, error) {
+	// 1. 用量写入失败时继续交付已生成的音频。
+	if err := a.generation().AllowModelService(c); err != nil {
+		return llm.SynthesizeResponse{}, err
+	}
+	if strings.TrimSpace(request.Text) == "" {
+		return llm.SynthesizeResponse{}, errcode.InvalidArgument.New("text is required")
+	}
+	selected, err := a.serviceModel(request.Model, config.ModelTextToSpeech)
+	if err != nil {
+		return llm.SynthesizeResponse{}, err
+	}
+	audio, mediaType, callErr := selected.Synthesize(c, request.Text, request.Voice)
+	if callErr != nil && len(audio) == 0 {
+		return llm.SynthesizeResponse{}, callErr
+	}
+
+	// 2. 上传令牌归 Agent，响应只返回调用方自己的授权令牌。
+	ref, err := media.Upload(c, bytes.NewReader(audio), mediaType)
+	if err != nil {
+		return llm.SynthesizeResponse{}, errors.Join(callErr, fmt.Errorf("upload synthesized audio: %w", err))
+	}
+	var sessions []string
+	if sid := c.Session(); sid != "" {
+		sessions = []string{sid}
+	}
+	token, err := media.Grant(c, ref.Token, c.Caller(), sessions...)
+	if err != nil {
+		return llm.SynthesizeResponse{}, errors.Join(callErr, fmt.Errorf("grant synthesized audio: %w", err))
+	}
+	return llm.SynthesizeResponse{Model: selected.Name, Audio: llm.MediaPart{Token: token, MIME: mediaType, Size: uint64(len(audio))}}, callErr
+}
+
+// Rerank 要求每篇文档都有正文，保留原始序号供调用方关联。
+func (a *Engine) Rerank(c *sdk.RPCContext, request llm.RerankRequest) (llm.RerankResponse, error) {
+	if err := a.generation().AllowModelService(c); err != nil {
+		return llm.RerankResponse{}, err
+	}
+	if strings.TrimSpace(request.Query) == "" || len(request.Documents) == 0 {
+		return llm.RerankResponse{}, errcode.InvalidArgument.New("query and documents are required")
+	}
+	for _, doc := range request.Documents {
+		if strings.TrimSpace(doc) == "" {
+			return llm.RerankResponse{}, errcode.InvalidArgument.New("document must not be empty")
+		}
+	}
+	selected, err := a.serviceModel(request.Model, config.ModelRerank)
+	if err != nil {
+		return llm.RerankResponse{}, err
+	}
+	return selected.Rerank(c, request.Query, request.Documents)
+}
+
+// Decide 在调用供应商前校验整组问题，仅允许决策模型和对话模型。
+func (a *Engine) Decide(c *sdk.RPCContext, request llm.DecideRequest) (llm.DecideResponse, error) {
+	if err := a.generation().AllowModelService(c); err != nil {
+		return llm.DecideResponse{}, err
+	}
+	if strings.TrimSpace(request.Input) == "" || len(request.Questions) == 0 {
+		return llm.DecideResponse{}, errcode.InvalidArgument.New("input and questions are required")
+	}
+	for name, q := range request.Questions {
+		if err := validateQuestion(name, q); err != nil {
+			return llm.DecideResponse{}, err
+		}
+	}
+	selected, err := a.serviceModel(request.Model, config.ModelDecision, config.ModelChat)
+	if err != nil {
+		return llm.DecideResponse{}, err
+	}
+	return a.Models.Decide(c, selected, request)
+}
+
+const minimumAlternatives = 2
+
+// validateQuestion 按题型限制选项和级别，避免两种协议对同一问题作不同解释。
+func validateQuestion(name string, q llm.Question) error {
+	if strings.TrimSpace(name) == "" || strings.TrimSpace(q.Instructions) == "" {
+		return errcode.InvalidArgument.New("question name and instructions are required")
+	}
+	if q.Type != llm.QuestionChoice && len(q.Choices) != 0 || q.Type != llm.QuestionScore && len(q.Levels) != 0 {
+		return errcode.InvalidArgument.New("question fields do not match its type")
+	}
+	switch q.Type {
+	case llm.QuestionYesNo:
+	case llm.QuestionChoice:
+		if len(q.Choices) < minimumAlternatives {
+			return errcode.InvalidArgument.New("choice requires at least two options")
+		}
+		for key := range q.Choices {
+			if strings.TrimSpace(key) == "" {
+				return errcode.InvalidArgument.New("choice name is required")
+			}
+		}
+	case llm.QuestionScore:
+		if len(q.Levels) < minimumAlternatives {
+			return errcode.InvalidArgument.New("score requires at least two levels")
+		}
+		for _, level := range q.Levels {
+			if strings.TrimSpace(level) == "" {
+				return errcode.InvalidArgument.New("score level is required")
+			}
+		}
+	default:
+		return errcode.InvalidArgument.New("unknown question type")
+	}
+	return nil
+}

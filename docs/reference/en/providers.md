@@ -2,9 +2,9 @@
 
 [简体中文](../zh-CN/providers.md) · [Index](README.md)
 
-After installation, add a provider in the WebUI model settings with a name, protocol, base URL, and API key. Add a chat model referencing that provider and select it as `chat_model`. Provider protocols are `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`. [plugin_config_schema.json](../../../plugin_config_schema.json) defines the configuration.
+After installation, add a provider in the WebUI model settings with a name, protocol, base URL, and API key (if the endpoint requires one). Add a chat model referencing that provider and select it as `chat_model`. Provider protocols are `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`. [plugin_config_schema.json](../../../plugin_config_schema.json) defines the configuration. For `gemini-generate-content`, `/v1beta` is appended when the base URL has no version segment.
 
-Add keys to each provider's `api_keys` in priority order, for example `[{"key":"primary"},{"key":"backup"}]`. All providers except Ollama require at least one nonempty key. The default `key_order` is `ordered`, starting with the first available key. With `round_robin`, requests to the same provider rotate their starting key. Retryable failures advance to the next key. Each chat model shares its provider's `max_attempts` across all keys (default 3, minimum 1, including the first call). With two available keys and three attempts, ordered mode tries 1, 2, 1.
+Add keys to each provider's `api_keys` in priority order, for example `[{"key":"primary"},{"key":"backup"}]`. Leave the list empty for endpoints that need no authentication, such as self-hosted vLLM or LM Studio; requests then carry no authentication header. Every key you add must be nonempty. The default `key_order` is `ordered`, starting with the first available key. With `round_robin`, requests to the same provider rotate their starting key. Retryable failures advance to the next key. Each chat model shares its provider's `max_attempts` across all keys (default 3, minimum 1, including the first call). With two available keys and three attempts, ordered mode tries 1, 2, 1.
 
 Global `cooldown_enabled` defaults to true. Each provider's `cooldown` can `inherit` this setting (default) or override it with `enabled` or `disabled`. When enabled, an HTTP 429 with a recovery time suspends that provider, key and model combination until then. Without a recovery time, key switching only affects the current request. Rotation and cooldown state reset on restart.
 
@@ -19,3 +19,26 @@ Discovering models for a configured provider syncs its capabilities. Use `POST /
 `models[].input_modalities` defaults to `[]` for automatic resolution. Use `["text"]` alone for text only, or combine `image`, `file`, `video`, and `audio` with implicit text support. An explicit `text` alongside other types is ignored. Legacy `image_input: true` becomes `["image"]`. Providers currently accept user images directly. Conversations retain text placeholders for files, video and audio.
 
 Set `image_max_edge` in pixels to resize only oversized request copies. The default of 0 disables resizing. History retains originals. Fallback and caption models use their own settings. `image_format` accepts `jpeg`, `png`, or the default `keep`. With `keep`, JPEG and PNG retain their format; WebP and the first frame of a GIF become PNG with transparency or JPEG otherwise. `image_quality` applies only to JPEG (1–100, default 85).
+
+## Choose a protocol by task
+
+Set `models[].type` to a task the model supports. Every protocol supports `chat`. The table lists additional model types and their paths relative to `base_url`.
+
+| Protocol | Additional types and endpoints |
+| --- | --- |
+| `openai`, `openai-responses` | `embedding` → `embeddings`, `speech_to_text` → `audio/transcriptions`, `text_to_speech` → `audio/speech`, `rerank` → `rerank`, `decision` → `decisions` |
+| `openai-compatible` | Same embedding, speech and reranking paths as above, `decision` → `systemone` |
+| `gemini-generate-content` | `embedding` → `models/{id}:embedContent` for a single input and `models/{id}:batchEmbedContents` for several (falls back to one request per input on HTTP 404), `speech_to_text` and `text_to_speech` → `models/{id}:generateContent` |
+| `ollama-chat` | `embedding` → `api/embed` |
+| `anthropic-messages` | Chat only |
+
+You can specify a model when testing provider keys. Otherwise, Agent uses the provider’s first chat model or, if there is none, its first configured model. Embedding tests check the requested vector length. Speech synthesis tests use the configured voice. See [Configuration](configuration.md).
+
+### Configure a decision model
+
+Add a `decision` model to answer yes/no questions, choose a category or score the same input. Choose the protocol for your endpoint and end `base_url` at the version path.
+
+- **System One** uses `openai-compatible`. Set `base_url` to `https://api.typesafe.ai/v1` for TypeSafe or `https://openrouter.ai/api/v1` for OpenRouter. For a model such as `jev-latest`, Agent sends `state` and a `questions` object keyed by name to `systemone`. Yes/no questions use `noul`. Choices and score levels use `criteria`.
+- **OpenAI Decisions** uses `openai` or `openai-responses`. Agent sends `input` and an array of named `questions` to `decisions`. Yes/no questions use `predicate`. Choice and score questions use `choices` and `levels`, respectively. Answers must echo the names in request order.
+
+Both formats allow a refusal for an individual question. A choice reports the most likely option. A score is the probability-weighted mean of levels numbered from zero. If a plugin uses a chat model to estimate probabilities, those estimates are self-reported and uncalibrated.

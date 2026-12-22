@@ -24,13 +24,13 @@
 | `tools/builtin` | `httpapi`、`memory`、`messaging`、`provider`、`skills`、`tasks`、`tools` |
 | `memory` | `config`、`httpapi`、`models`、`provider` |
 | `config` | `mcp`、`provider` |
-| `models` | `config`、`httpapi`、`provider`、`provider/anthropic`、`provider/gemini`、`provider/ollama`、`provider/openai`、`records` |
+| `models` | `config`、`httpapi`、根 `i18n`、`provider`、`provider/anthropic`、`provider/gemini`、`provider/ollama`、`provider/openai`、`records` |
 | `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | `provider`、`provider/internal/transport` |
 | `provider` | `provider/internal/transport` |
 | `mcp`、`personas` | `httpapi` |
 | `provider/internal/transport` | `records` |
 | `tests` | 根 `agent`、`tests/modelservicecaller`、`memory`（解码历史记录） |
-| `httpapi`、`records`、`tests/modelservicecaller`、`tests/mcptest` | 叶子包 |
+| 根 `i18n`、`httpapi`、`records`、`tests/modelservicecaller`、`tests/mcptest` | 叶子包 |
 
 `runtime` 将执行回调交给 `turn`，插件延续取得执行槽后回到入口编排。`tools/builtin` 调用技能和任务领域能力，向 `tools.Catalog` 登记工具。`handler` 将 `builtin.Operations` 注入 `tools.Reporter`。MCP 通过装配层注入的回调通知 Reporter，维持单向 import。正文投递通过回调通知 hooks，发送状态继续由消息领域持有。
 

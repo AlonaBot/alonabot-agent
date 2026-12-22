@@ -9,7 +9,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/handler"
 )
 
-//go:embed plugin.yaml plugin_config_schema.json i18n assets
+//go:embed plugin.yaml plugin_config_schema.json i18n/*.json assets
 var projectFiles embed.FS
 
 // New 创建已登记完整业务路由的官方 Agent 插件，可交给嵌入式 Core 或组件运行时。

@@ -37,6 +37,21 @@ Agent 向 Core 逐次上报模型请求，包括重试、回退和中断。`llm.
 
 BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史，终态为 `silent`；异常空响应按 `failed` 处理。`Run` 不携带对话历史，跳过语义只适用于对话轮次；`Skip` 生效后同一 Patch 的其余字段不再校验。
 
+## 转写、合成、重排与决策
+
+下列服务均公开、可重入。Agent 先按 `llm_service_allowed_plugins` 检查 Core 认证的直接调用插件。`["*"]` 允许所有插件，空列表拒绝所有插件。未获准或缺少插件身份时返回 `PermissionDenied`。每次调用都要在 `Model` 填写模型配置名。留空、模型不存在或类型不符会返回 `InvalidArgument`。供应商调用失败返回 `Unavailable`。用量写入失败时，调用方仍可取得已生成的结果。
+
+| SDK 与服务地址 | 模型类型 | 输入与结果 |
+| --- | --- | --- |
+| `llm.Transcribe` · `@agent/llm.transcribe` | `speech_to_text` | `Audio` 须有令牌和 `audio/*` MIME，可带 `Filename`。SDK 向 Agent 授予读取权限，返回转写正文 `Text`。 |
+| `llm.Synthesize` · `@agent/llm.synthesize` | `text_to_speech` | 提供非空 `Text`。依次使用请求的 `Voice`、模型的 `voice`、协议默认声音。`Audio` 包含 `Token`、`MIME`、`Size`（字节）。 |
+| `llm.Rerank` · `@agent/llm.rerank` | `rerank` | `Query` 和 `Documents` 必填，每篇文档都要有正文。`Results` 按 `Score` 降序排列，`Index` 是原文档从 0 开始的下标。 |
+| `llm.Decide` · `@agent/llm.decide` | `decision` 或 `chat` | 提供一段 `Input` 和至少一道具名 `Questions`，每题填写 `Instructions`。`Answers` 与问题同键，拒答时 `Refused` 为真。上游报告输入用量时返回 `InputTokens`。 |
+
+合成音频只授权给直接调用插件。传入带会话的处理器上下文后，插件可用 `message.Voice(message.MediaSource{MediaRef: response.Audio.Token})` 在该会话发送，仍需正常发送权限。其他会话无权使用该令牌发送。无会话时仅可用 `media.Open` 读取。授权沿用上传令牌的到期时间，在接收插件会话结束时失效，无法再次转授。上传插件会话结束不会提前撤销授权。
+
+`yes_no` 返回肯定概率。`choice` 的 `Choices` 至少有两个具名选项，说明可留空。`score` 的 `Levels` 从低到高列出至少两个非空级别，分值从 0 开始。插件可用 `options_from.filter.type` 的 `"chat,decision"` 同时列出两类模型。[专用决策模型](providers.md)直接返回答案。对话模型使用所选模型的密钥轮换与重试，不切换到备用模型。**对话模型自行估计的概率未经校准。** Agent 将选项或级别概率归一化，单选取概率最高者，并列时取名称排序最前者，评分取加权平均。缺题、多题、键不匹配、概率超出 0～1 或分布总和为零均返回 `Unavailable`。
+
 ## 媒体、生成、向量与记忆
 
 在 `llm.Message.Media` 中按顺序传入 token 和 MIME。使用入站令牌或先用 `media.Upload` 上传，SDK 负责授权。图片排在同条消息的文本前。需要转述时，每张图片额外调用一次 `image_caption_model`；缺少转述模型或传入文件、视频、音频时返回 `FailedPrecondition`，错误包含模型和模态。

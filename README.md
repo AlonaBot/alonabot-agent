@@ -20,6 +20,7 @@ English · [简体中文](README.zh-CN.md)
 ## Features
 
 - **Multiple model providers** — Connect OpenAI, Anthropic, Gemini, DeepSeek, Ollama, and OpenAI-compatible services; configure retries and fallback chat models.
+- **[Model services for plugins](docs/reference/en/model-services.md)** — Generate text, embed inputs, transcribe or synthesize speech, rerank documents, and answer probability questions.
 - **Flexible conversations** — Use `/ask`, private chats, or group mentions and replies by default, with optional wake words; optionally keep separate group conversations per member.
 - **Personas and memory** — Choose a persona per configuration profile and maintain persistent chat notes and user profiles.
 - **Images and quoted context** — Read quoted and forwarded message chains, pass images to vision models, or configure image captioning for text-only models.
@@ -51,7 +52,7 @@ alonabot install --source AlonaBot/alonabot-agent --yes
 
 ## Configuration
 
-1. Open **Models** in WebUI and add a provider: enter its name, protocol, base URL, and API key. Ollama can run without an API key.
+1. Open **Models** in WebUI and add a provider: enter its name, protocol, base URL, and API key. Leave the API key list empty for endpoints that need no authentication.
 2. Add a chat model that references that provider. Set its model ID and add `image` to `input_modalities` if the model accepts images.
 3. Select the model's configured name as `chat_model` in the active configuration profile.
 4. Send `/ask Hello` in a chat connected to AlonaBot. Use `/new` (alias `/reset`) to clear the current conversation.
@@ -85,7 +86,7 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `image_caption_prompt` | Prompt for image captioning | Unspecified |
 | `mcp_servers` | MCP connections: command, args, and secret env for `stdio`; URL and secret headers for `streamable-http` | Unspecified; transport defaults to `stdio` |
 | `skills_dir` | Skills directory; relative paths use the plugin working directory. Reload skills after editing | `""` (directory loading disabled) |
-| `llm_service_allowed_plugins` | Plugins allowed to call the text generation service | `["*"]` |
+| `llm_service_allowed_plugins` | Plugins allowed to call model services | `["*"]` |
 
 Provider protocols: `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`.
 

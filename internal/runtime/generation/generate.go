@@ -85,7 +85,7 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 
 // AllowModelService 按 Core 认证的直接调用方校验模型服务准入。
 func (a *Service) AllowModelService(c *sdk.RPCContext) error {
-	return AllowPlugins(c.Caller(), a.Configuration.LLMServiceAllowedPlugins, "text generation access denied")
+	return AllowPlugins(c.Caller(), a.Configuration.LLMServiceAllowedPlugins, "model service access denied")
 }
 
 // Prepare 校验独立生成请求并选择聊天模型，构造应用请求钩子所需的 Provider 输入。

@@ -26,7 +26,7 @@ const (
 	ollamaAccept   = "application/x-ndjson"
 )
 
-// OllamaProvider 复用 Ollama 聊天与模型列表的连接，认证密钥可省略。
+// OllamaProvider 复用 Ollama 聊天与模型列表的连接。
 type OllamaProvider struct {
 	provider.Provider
 
@@ -35,7 +35,7 @@ type OllamaProvider struct {
 
 // NewOllamaProvider 构造 Ollama 策略，地址无效时返回校验错误。
 func NewOllamaProvider(connection provider.Connection, httpClient *http.Client) (*OllamaProvider, error) {
-	httpConnection, err := transport.NewConnection(connection, false, transport.BearerHeaders(connection.APIKey), httpClient)
+	httpConnection, err := transport.NewConnection(connection, transport.BearerHeaders(connection.APIKey), httpClient)
 	if err != nil {
 		return nil, err
 	}
@@ -246,4 +246,20 @@ func (s *ollamaStream) finish() (provider.Result, error) {
 	}
 
 	return s.result, nil
+}
+
+// Embed 按输入顺序返回 Ollama 向量及可选的提示词用量。
+func (c *OllamaProvider) Embed(ctx context.Context, model string, texts []string, dimensions int) ([][]float32, *provider.Usage, error) {
+	request := map[string]any{"model": model, "input": texts}
+	if dimensions != 0 {
+		request["dimensions"] = dimensions
+	}
+	var result struct {
+		Embeddings   [][]float32
+		PromptTokens *int `json:"prompt_eval_count"`
+	}
+	if err := c.connection.SingleJSON(ctx, "api/embed", request, &result); err != nil {
+		return nil, nil, err
+	}
+	return provider.OrderedEmbeddings(result.Embeddings, len(texts), result.PromptTokens)
 }

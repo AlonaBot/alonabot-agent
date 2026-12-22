@@ -37,6 +37,21 @@ Only the original plugin can access a retained turn. Other plugins receive `Perm
 
 When BeforeRun returns `RunPatch.Skip`, the turn calls no model and writes no chat history, ending as `silent`; an unexpected empty response is reported as `failed`. `Run` carries no chat history, so skipping applies to conversation turns only. Once `Skip` is set, the rest of that patch is no longer validated.
 
+## Transcription, synthesis, reranking and decisions
+
+These public, reentrant services check the direct calling plugin identified by Core against `llm_service_allowed_plugins`. `["*"]` allows all plugins. An empty list denies all. Missing or unauthorized plugin identities receive `PermissionDenied`. Each call requires a model configuration name in `Model`. An empty name, unknown model or incorrect type returns `InvalidArgument`. Provider failures return `Unavailable`. If usage recording fails, the caller still receives the generated result alongside the error.
+
+| SDK and service address | Model type | Input and result |
+| --- | --- | --- |
+| `llm.Transcribe` · `@agent/llm.transcribe` | `speech_to_text` | Supply `Audio` with a token, an `audio/*` MIME type and an optional `Filename`. The SDK grants the Agent read access. `Text` contains the transcript. |
+| `llm.Synthesize` · `@agent/llm.synthesize` | `text_to_speech` | Supply nonempty `Text`. The request's `Voice` takes precedence over the model's `voice`, then the protocol default. `Audio` contains `Token`, `MIME` and `Size` in bytes. |
+| `llm.Rerank` · `@agent/llm.rerank` | `rerank` | Supply a nonempty `Query` and at least one nonempty document in `Documents`. `Results` are sorted by descending `Score`. `Index` is the original zero-based document position. |
+| `llm.Decide` · `@agent/llm.decide` | `decision` or `chat` | Supply `Input` and at least one named question in `Questions`, each with `Instructions`. `Answers` uses the same keys. A refusal sets `Refused`. `InputTokens` is present when reported. |
+
+Only the direct caller receives the synthesized audio grant. Pass a handler context with a chat to send `message.Voice(message.MediaSource{MediaRef: response.Audio.Token})` to that chat only. Normal send permissions apply. Without a chat, the token grants read access only via `media.Open`. The grant expires with the original upload or when the recipient plugin session ends, whichever comes first. It survives the uploader's session ending and cannot be granted again.
+
+`yes_no` returns the probability of yes. `choice` requires at least two named `Choices` with optional descriptions. `score` requires at least two nonempty `Levels` ordered from lowest to highest, starting at zero. Set `options_from.filter.type` to `"chat,decision"` to list both model types. [Dedicated decision models](providers.md) supply answers directly. Chat models use the selected model's key rotation and retries without switching models. **Chat models estimate their own probabilities and these estimates are uncalibrated.** The Agent normalizes each distribution, chooses the most likely option with ties broken by ascending name, and computes scores as weighted averages. Missing or extra answers, mismatched keys, probabilities outside 0–1 and zero-sum distributions return `Unavailable`.
+
 ## Media, generation, embeddings and memory
 
 Pass ordered tokens and MIME types in `llm.Message.Media`. Use incoming tokens or upload with `media.Upload`; the SDK grants access. Images precede text in each message. Captioning adds one `image_caption_model` call per image. Missing required caption models and file, video or audio inputs return `FailedPrecondition` naming the model and modality.

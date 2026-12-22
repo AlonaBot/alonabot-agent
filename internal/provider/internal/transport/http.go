@@ -36,7 +36,7 @@ func connectionURL(raw string) (*url.URL, error) {
 	return baseURL, nil
 }
 
-// RequestOnce 执行一次带认证的 HTTP 请求，禁止重定向。收到响应后由调用方检查状态码并关闭响应体。
+// RequestOnce 用连接的请求头执行一次 HTTP 请求，禁止重定向。收到响应后由调用方检查状态码并关闭响应体。
 func (c *Connection) RequestOnce(ctx context.Context, method string, endpoint *url.URL, contentType string, body io.Reader) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), body)
 	if err != nil {
@@ -87,12 +87,9 @@ func (c *Connection) DecodeJSON(body io.Reader, result any) error {
 
 // SingleStatusError 读取非成功 HTTP 响应并返回脱敏后的上游说明。
 func (c *Connection) SingleStatusError(response *http.Response) error {
-	description, _ := c.ResponseDescription(response.Body) // 非 JSON 响应仍保留 HTTP 状态。
-	return fmt.Errorf("provider returned HTTP status %d%s", response.StatusCode, description)
+	description, err := c.ResponseDescription(response.Body)
+	return StatusError(response.StatusCode, response, description, err)
 }
-
-// ErrMissingModelOrKey 保留连接或模型缺少必填值时的错误。
-var ErrMissingModelOrKey = errors.New("provider model and API key are required")
 
 // JSON 表示 JSON 请求正文的媒体类型。
 const JSON = "application/json"
@@ -100,7 +97,7 @@ const JSON = "application/json"
 // SSE 表示流式 SSE 响应的媒体类型。
 const SSE = "text/event-stream"
 
-// Settings 保存供应商连接策略和当前密钥，构造后只读。
+// Settings 保存供应商连接策略和当前密钥，密钥为空时不发送认证头，构造后只读。
 type Settings struct {
 	BaseURL      string
 	APIKey       string
@@ -120,11 +117,8 @@ type Connection struct {
 	httpClient *http.Client
 }
 
-// NewConnection 校验连接凭据与地址，后续请求复用固定的连接配置。
-func NewConnection(settings Settings, requireKey bool, headers http.Header, httpClient *http.Client) (*Connection, error) {
-	if requireKey && settings.APIKey == "" {
-		return nil, ErrMissingModelOrKey
-	}
+// NewConnection 校验连接地址，后续请求复用固定的连接配置。
+func NewConnection(settings Settings, headers http.Header, httpClient *http.Client) (*Connection, error) {
 	address, err := connectionURL(settings.BaseURL)
 	if err != nil {
 		return nil, err
@@ -247,4 +241,36 @@ func (c *Connection) OpenStream(ctx context.Context, target *url.URL, accept str
 	}
 
 	return response.Body, nil
+}
+
+// PostJSON 编码单次请求，成功时由调用方读取并关闭正文。
+func (c *Connection) PostJSON(ctx context.Context, path string, request any) (*http.Response, error) {
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return nil, fmt.Errorf("encode provider request: %w", err)
+	}
+	return c.SingleRequest(ctx, path, JSON, bytes.NewReader(raw))
+}
+
+// SingleJSON 发起一次 JSON 模型请求并完整解码响应，失败时保留原始原因。
+func (c *Connection) SingleJSON(ctx context.Context, path string, request, result any) error {
+	response, err := c.PostJSON(ctx, path, request)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	return c.DecodeJSON(response.Body, result)
+}
+
+// SingleRequest 禁止重定向，成功时由调用方关闭正文。
+func (c *Connection) SingleRequest(ctx context.Context, path, contentType string, body io.Reader) (*http.Response, error) {
+	response, err := c.RequestOnce(ctx, http.MethodPost, c.Endpoint(path), contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	if FailedStatus(response.StatusCode) {
+		defer func() { _ = response.Body.Close() }()
+		return nil, c.SingleStatusError(response)
+	}
+	return response, nil
 }

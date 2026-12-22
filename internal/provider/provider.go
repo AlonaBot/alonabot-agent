@@ -135,9 +135,3 @@ type Result struct {
 	Total      *Usage     // 重试层逐项汇总同一请求中进入 HTTP 客户端的尝试，任一次缺报的计数项为 nil。
 	Usage      *Usage     // Provider 未返回用量时为 nil
 }
-
-// RankedText 关联重排结果的输入序号与上游相关性分数。
-type RankedText struct {
-	Index int
-	Score float64
-}
