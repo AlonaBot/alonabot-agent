@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"strings"
 	"unicode"
@@ -39,20 +38,12 @@ const (
 	profilePerChat = "per_chat"
 )
 
-// MemorySchema 是提供给模型的参数定义；SDK 推导的定义不含取值范围和字段说明，模型会填出无效的作用域。
-var MemorySchema = json.RawMessage(`{"type":"object","properties":{"operations":{"type":"array","minItems":1,"description":"Applied in order, all or none. One fact per entry.","items":{"type":"object","properties":{` +
-	`"op":{"type":"string","enum":["add","patch","remove"],"description":"add needs text; patch replaces old_text with text and is how a changed fact is updated; remove needs old_text."},` +
-	`"target":{"type":"string","enum":["user","memory"],"description":"user: facts about the current speaker. Depending on administrator settings, groups see all their facts or only those first saved in that chat. Their own private chat sees all facts. memory: arrangements and notes for this chat only."},` +
-	`"text":{"type":"string","description":"New entry text."},` +
-	`"old_text":{"type":"string","description":"Text that occurs in exactly one saved entry of the target."}` +
-	`},"required":["op","target"],"additionalProperties":false}}},"required":["operations"],"additionalProperties":false}`)
-
-// Operation 描述记忆工具和管理页共用的一项变更。
+// Operation 描述记忆工具和管理页共用的一项变更，jsonschema 与 enum 标签写入提供给模型的参数定义。
 type Operation struct {
-	Op      string `json:"op"`                 // add、patch、remove。
-	Target  string `json:"target"`             // memory、user。
-	Text    string `json:"text,omitempty"`     // add 与 patch 写入的新条目文本。
-	OldText string `json:"old_text,omitempty"` // patch 与 remove 用于定位条目的子串，须恰好包含在一个已有条目中。
+	Op      string `json:"op" enum:"add,patch,remove" jsonschema:"add needs text; patch replaces old_text with text and is how a changed fact is updated; remove needs old_text."`
+	Target  string `json:"target" enum:"user,memory" jsonschema:"user: facts about the current speaker. Depending on administrator settings, groups see all their facts or only those first saved in that chat. Their own private chat sees all facts. memory: arrangements and notes for this chat only."`
+	Text    string `json:"text,omitempty" jsonschema:"New entry text."`
+	OldText string `json:"old_text,omitempty" jsonschema:"Text that occurs in exactly one saved entry of the target."`
 }
 
 // MemoryRecord 把一个可信作用域的有序记忆条目保存在同一数据库行。

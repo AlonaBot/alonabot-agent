@@ -14,7 +14,7 @@ const memoryDescription = "Save durable facts for later conversations. It only w
 
 // memoryRequest 携带 memory 工具的操作列表，Operations 按顺序在同一事务中执行。
 type memoryRequest struct {
-	Operations []memory.Operation `json:"operations"`
+	Operations []memory.Operation `json:"operations" jsonschema:"Applied in order, all or none. One fact per entry."`
 }
 
 // memoryResponse 不含字段：memory 工具成功时不返回内容。
