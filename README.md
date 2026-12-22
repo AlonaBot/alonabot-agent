@@ -41,13 +41,13 @@ The WebUI Models page manages the providers and models used by Agent, with model
 For a separate installation, open **Plugins → Store** in WebUI and install **AlonaBot Agent**, or run this on the machine running Core:
 
 ```fish
-alonabot install alonabot-agent-official
+alonabot plugin install alonabot-agent-official
 ```
 
 The component ID comes from [plugin.yaml](plugin.yaml). The ID command installs the archive from the distribution's `packages/` directory. To install from GitHub Releases, use:
 
 ```fish
-alonabot install --source AlonaBot/alonabot-agent --yes
+alonabot plugin install --source AlonaBot/alonabot-agent --yes
 ```
 
 ## Configuration
