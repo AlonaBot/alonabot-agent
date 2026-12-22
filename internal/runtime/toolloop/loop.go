@@ -13,7 +13,6 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
-	"gorm.io/gorm"
 )
 
 // StepLimit 限定每轮认领的已知工具调用次数，未知工具不计入。
@@ -25,7 +24,6 @@ var ErrToolLimit = errors.New("tool call limit reached")
 
 // Loop 绑定一轮执行共用的模型、工具和投递回调。调用方负责在退出后保存记录。
 type Loop struct {
-	DB          *gorm.DB // DB 用于按实际请求的模型记录用量。
 	Stream      models.ConversationStream
 	Emit        func(agentmessaging.Delta) error // Emit 接收正文增量，收到 Flush 时等待本段投递完成。
 	Catalog     *agenttools.Catalog

@@ -1,10 +1,10 @@
-// Package models 管理模型目录、供应商连接、能力快照与用量。
+// Package models 管理模型目录、供应商连接、能力快照与执行记录上报。
 //
 // # 包的组成
 //
 // [Registry] 按配置顺序组织模型，[Registry.SyncCapabilities] 持久化并发布能力。
-// [Registry.RetryStream] 按模型和密钥执行重试与回退，[RecordUsage] 累加当日用量。
-// [Model] 调用单次模型能力，[Registry.Decide] 统一专用决策和对话估计的答案。
+// [Registry.RetryStream] 按模型和密钥执行重试与回退，每次尝试向 Core 上报用量。
+// [Registry] 按所选 [Model] 上报单次服务调用，[Registry.Decide] 统一专用决策和对话估计的答案。
 package models
 
 import (

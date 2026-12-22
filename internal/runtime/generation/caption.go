@@ -11,11 +11,10 @@ import (
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
-	"gorm.io/gorm"
 )
 
 // DescribeImage 请求单张图片转述，空响应和上游失败交给调用路径处理。
-func (a *Service) DescribeImage(c context.Context, db *gorm.DB, model *models.Model, image provider.Image) (string, error) {
+func (a *Service) DescribeImage(c context.Context, model *models.Model, image provider.Image) (string, error) {
 	request := provider.Request{Model: model.Model, MaxTokens: model.MaxOutputTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
 	var description strings.Builder
 	started := time.Now()
@@ -25,11 +24,6 @@ func (a *Service) DescribeImage(c context.Context, db *gorm.DB, model *models.Mo
 		description.WriteString(event.Text)
 		return c.Err()
 	})
-	if err == nil {
-		if usageErr := models.RecordUsage(c, db, model.Name, time.Now(), result.Usage); usageErr != nil {
-			slog.Warn("could not record model usage", "model", model.Name, "error", usageErr)
-		}
-	}
 	if err == nil && strings.TrimSpace(description.String()) == "" {
 		err = errors.New("provider returned no image description")
 	}

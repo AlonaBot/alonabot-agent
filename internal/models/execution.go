@@ -27,9 +27,14 @@ func snapshot(req provider.Request) string {
 			m.ToolCalls[j].Replay = nil
 		}
 	}
-	raw, err := json.Marshal(req)
+	return snapshotJSON(req)
+}
+
+// snapshotJSON 正文编码失败时仍上报请求状态和用量。
+func snapshotJSON(value any) string {
+	raw, err := json.Marshal(value)
 	if err != nil {
-		slog.Warn("Agent failed to encode the model request snapshot", "error", err)
+		slog.Warn("Agent failed to encode the model snapshot", "error", err)
 		return ""
 	}
 	return string(raw)
@@ -38,44 +43,72 @@ func snapshot(req provider.Request) string {
 // streamAttempt 转发正文和工具调用，记录首个事件的延迟、部分响应和本次用量，并更新请求累计用量。
 func (m *Model) streamAttempt(ctx context.Context, run *records.Run, target *Model, index int, reason string, current provider.Request, emit func(provider.Event) error, total *records.Totals) (provider.Result, error) {
 	// 1. 只统计进入 HTTP 客户端的尝试，未收到响应时状态码为零。
-	var wire records.HTTP
 	var text strings.Builder
-	start := time.Now()
-	a := &execution.Attempt{TargetProvider: target.Provider.Name, TargetModel: target.Name, Provider: m.Provider.Name, Model: m.Name, KeyID: fmt.Sprintf("key-%d", index+1), FallbackReason: reason}
-	id := rand.Text()
-	result, err := m.Provider.keys[index].strategy.Stream(wire.Context(ctx), current, func(event provider.Event) error {
-		if a.FirstDeltaMS == nil && (event.Text != "" || event.ToolCall != nil) {
-			a.FirstDeltaMS = new(time.Since(start).Milliseconds())
+	call := m.startRequest(target, index, reason)
+	result, err := m.Provider.keys[index].strategy.Stream(call.wire.Context(ctx), current, func(event provider.Event) error {
+		if call.attempt.FirstDeltaMS == nil && (event.Text != "" || event.ToolCall != nil) {
+			call.attempt.FirstDeltaMS = new(time.Since(call.start).Milliseconds())
 		}
 		text.WriteString(event.Text)
 		return emit(event)
 	})
-	if !wire.Sent {
+	if !call.wire.Sent {
 		return result, err
 	}
 
 	// 2. 先固定请求结束时间，再构造脱敏快照并同步上报。
+	report := call.report(result.Usage, err)
+	report.Body.Response, report.Body.Reasoning, report.Body.Request = text.String(), result.Reasoning, snapshot(current)
+	total.Add(report.Attempt)
+	result.Total = &provider.Usage{InputTokens: total.InputTokens, OutputTokens: total.OutputTokens, ReasoningTokens: total.ReasoningTokens, CacheReadTokens: total.CacheReadTokens, CacheWriteTokens: total.CacheWriteTokens}
+	run.Send(call.start, report)
+	return result, err
+}
+
+// requestRecord 跟随一次模型调用，逐条补发向量时保留最后一次 HTTP 状态。
+type requestRecord struct {
+	start    time.Time
+	wire     records.HTTP
+	attempt  execution.Attempt
+	cooldown bool
+}
+
+func (m *Model) startRequest(target *Model, index int, reason string) requestRecord {
+	return requestRecord{start: time.Now(), cooldown: m.Provider.cooldown, attempt: execution.Attempt{
+		TargetProvider: target.Provider.Name, TargetModel: target.Name, Provider: m.Provider.Name, Model: m.Name,
+		KeyID: fmt.Sprintf("key-%d", index+1), FallbackReason: reason,
+	}}
+}
+
+// report 在生成正文前固定耗时，保留失败请求已报告的用量。
+func (c *requestRecord) report(u *provider.Usage, err error) execution.Report {
 	end := time.Now()
+	a, wire, start := &c.attempt, c.wire, c.start
 	a.HTTPStatus = wire.Status
 	a.RateLimited = wire.Status == http.StatusTooManyRequests
-	body := &execution.Body{Response: text.String(), Reasoning: result.Reasoning, Request: snapshot(current)}
-	e := execution.Report{Stage: "model", ID: id, Status: records.Status(err), DurationMS: end.Sub(start).Milliseconds(), Attempt: a, Body: body}
+	body := &execution.Body{}
+	e := execution.Report{Stage: "model", ID: rand.Text(), Status: records.Status(err), DurationMS: end.Sub(start).Milliseconds(), Attempt: a, Body: body}
 	if err != nil {
 		failure := provider.ClassifyError(err)
 		e.ErrorCode = reasonCode(failure)
 		body.Error = err.Error()
-		if m.Provider.cooldown && failure.RetryAt.After(end) {
+		if c.cooldown && failure.RetryAt.After(end) {
 			a.CooldownMS = new(failure.RetryAt.Sub(end).Milliseconds())
 		}
 	}
-	if u := result.Usage; u != nil {
+	if u != nil {
 		a.InputTokens, a.OutputTokens = u.InputTokens, u.OutputTokens
 		a.ReasoningTokens, a.CacheReadTokens, a.CacheWriteTokens = u.ReasoningTokens, u.CacheReadTokens, u.CacheWriteTokens
 	}
-	total.Add(a)
-	result.Total = &provider.Usage{InputTokens: total.InputTokens, OutputTokens: total.OutputTokens, ReasoningTokens: total.ReasoningTokens, CacheReadTokens: total.CacheReadTokens, CacheWriteTokens: total.CacheWriteTokens}
-	run.Send(start, e)
-	return result, err
+	return e
+}
+
+// requestRun 沿用本轮记录，独立服务调用在父调用返回前完成上报。
+func (s *Registry) requestRun(ctx context.Context) *records.Run {
+	if run := records.From(ctx); run != nil {
+		return run
+	}
+	return records.New(ctx, "", "", s.Sanitize)
 }
 
 // reasonCode 将供应商限流分类映射为执行记录原因码。

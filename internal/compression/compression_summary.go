@@ -133,9 +133,6 @@ func (s *Context) summarize(model *models.Model, previous string, sources []prov
 				return "", fmt.Errorf("%w: summarize context with model %s: %w", errSummary, model.Name, err)
 			}
 
-			if err := models.RecordUsage(s.ctx, s.db, model.Name, time.Now(), result.Usage); err != nil {
-				return "", fmt.Errorf("%w: %w", models.ErrModelUsage, err)
-			}
 			s.agent.Calibrate(model, request, result.Usage)
 
 			if result.StopReason == provider.StopMaxTokens {
