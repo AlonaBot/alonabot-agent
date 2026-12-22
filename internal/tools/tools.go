@@ -154,11 +154,8 @@ func (a *Reporter) ListTools(c DiscoveryContext, target string, interactive bool
 		if tool.Policy == toolapi.PolicyConfirm {
 			policies[tool.Name] = tool.Policy
 		}
-		if tool.Name == agentmemory.MemoryTool {
-			if !c.Config().Bool("memory_enabled") {
-				continue
-			}
-			tool.InputSchema = agentmemory.MemorySchema
+		if tool.Name == agentmemory.MemoryTool && !c.Config().Bool("memory_enabled") {
+			continue
 		}
 		visibility := VisibilityDeferred
 		if tool.AlwaysVisible {
