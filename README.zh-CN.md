@@ -41,13 +41,13 @@ WebUI 的「模型」页管理 Agent 使用的提供商与模型，并提供模�
 单独安装时，在 WebUI **「插件 → 商店」**中找到 **AlonaBot Agent** 并一键安装，或在运行 Core 的机器上执行：
 
 ```fish
-alonabot install alonabot-agent-official
+alonabot plugin install alonabot-agent-official
 ```
 
 组件 ID 来自 [plugin.yaml](plugin.yaml)。上述 ID 命令从发行包的 `packages/` 目录安装归档；从 GitHub Release 安装可使用：
 
 ```fish
-alonabot install --source AlonaBot/alonabot-agent --yes
+alonabot plugin install --source AlonaBot/alonabot-agent --yes
 ```
 
 ## 配置
