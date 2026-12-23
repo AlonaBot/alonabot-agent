@@ -349,6 +349,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	var prefix []provider.Message
 	captionName := c.Config().String("image_caption_model")
 	captionModel := a.Models.Model(captionName)
+	h.ImagesRequired = len(incoming) > 0 && captionModel == nil
 
 	restore := a.imageRestorer(events.Context(c), captionModel, incoming, input.ImagePaths)
 	var attemptCaption *string
