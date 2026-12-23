@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
 	"gorm.io/gorm"
 )
 
@@ -19,6 +20,7 @@ type Admission struct {
 	Run         *Run
 	Input       *agentmessaging.TurnInput
 	predecessor <-chan struct{}
+	order       *dispatch.Position // 同一发起人的轮次按接纳顺序进入历史执行队列。
 }
 
 // Incoming 保存读取媒体前确定的会话代次、模型和触发信息。
@@ -70,6 +72,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 		target:       turnTarget{sid: c.Session(), instance: c.Instance(), adapterID: c.AdapterID(), historyKey: incoming.Session, Generation: incoming.ResetGeneration},
 		controlState: controlState{service: service, owner: c.User(), admitted: incoming.Arrived, phase: queued, vision: incoming.Model.AcceptsImages()},
 	}
+	run.deferred = incoming.Action == policyQueue
 	run.initializeTask(c.ProfileID(), incoming.Model)
 
 	// 放开历史锁前取得登记锁，确保重置能找到刚接纳的轮次。
@@ -94,7 +97,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 		}
 		return nil, c.Reply(c.T("agent.missed"))
 	}
-	if active != nil && active.target.Generation == incoming.ResetGeneration && active.accepts(incoming.Action, policy) {
+	if active != nil && active.target.Generation == incoming.ResetGeneration && active.accepts(incoming.Action, policy) && (incoming.Action != "" || !service.hasQueued(active)) {
 		err = active.offer(*input, policy, incoming.Arrived)
 		service.mutex.Unlock()
 		if err != nil {
@@ -121,13 +124,25 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 	if incoming.Action == policyQueue && (incoming.Expected.phase == collecting || incoming.Expected.phase == queued) {
 		admission.predecessor = incoming.Expected.done
 	}
+	admission.order = service.sessions.Register("\x01"+incoming.Session+"\x00"+run.owner, "")
 	service.runs[id] = run
 	service.mutex.Unlock()
 	return admission, nil
 }
 
+// hasQueued 在登记锁内检查同一发起人是否已有较晚的普通消息在排队，此时追补当前轮次会越过它。
+func (service *Service) hasQueued(active *Run) bool {
+	for _, r := range service.runs {
+		if r.live() && r.phase == queued && !r.deferred && r.owner == active.owner && r.target.historyKey == active.target.historyKey && r.target.sid == active.target.sid && r.target.instance == active.target.instance {
+			return true
+		}
+	}
+	return false
+}
+
 // Close 在执行退出后移除交互轮次，唤醒显式排队的后继。
 func (a *Admission) Close() {
+	a.order.Release()
 	run := a.Run
 	service := run.service
 	service.mutex.Lock()
@@ -168,6 +183,16 @@ func (a *Admission) Collect(ctx context.Context, c *sdk.ContinuationContext, exp
 		}
 	}
 	return true, nil
+}
+
+// Enter 等同一发起人先接纳的轮次入队后，再登记本轮并等待执行槽。成功后调用方负责释放。
+func (a *Admission) Enter(ctx context.Context) (func(), error) {
+	if _, err := a.order.Wait(ctx); err != nil {
+		return nil, err
+	}
+	position := a.Run.service.sessions.Register(a.Run.target.historyKey, a.Run.id)
+	a.order.Release()
+	return position.Wait(ctx)
 }
 
 // ID 返回本轮在队列、钩子和记录中共用的标识。

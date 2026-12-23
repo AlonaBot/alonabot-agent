@@ -26,6 +26,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
@@ -36,13 +37,15 @@ import (
 // RegisterConversation 登记按钮、ask 命令与自由对话入口，统一进入完整轮次编排。
 func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	p.OnButton(agentmessaging.AgentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
-		return a.converse(c, message.Chain{message.Text(label)}, true, "", nil)
+		return a.converse(c, nil, message.Chain{message.Text(label)}, true, "", nil)
 	})
 	p.Command("ask").Permission(permissionapi.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, args struct {
 		Text message.Chain `arg:"text"`
 	}) error {
 		c.StopPropagation()
-		return c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, args.Text, true, "", nil) })
+		return a.sessions.ContinueInput(c, func(c *sdk.ContinuationContext, position *dispatch.Position) error {
+			return a.converse(c, position, args.Text, true, "", nil)
+		})
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
@@ -56,7 +59,9 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 			})
 			return nil
 		}
-		if err := c.Continue(func(c *sdk.ContinuationContext) error { return a.converse(c, nil, false, "", nil) }); err != nil {
+		if err := a.sessions.ContinueInput(c, func(c *sdk.ContinuationContext, position *dispatch.Position) error {
+			return a.converse(c, position, nil, false, "", nil)
+		}); err != nil {
 			return err
 		}
 		c.StopPropagation()
@@ -71,12 +76,14 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 		if err != nil || r == nil {
 			return err
 		}
-		return c.Continue(func(parent *sdk.ContinuationContext) error { return a.converse(parent, nil, false, "", r) })
+		return a.sessions.ContinueInput(c, func(parent *sdk.ContinuationContext, position *dispatch.Position) error {
+			return a.converse(parent, position, nil, false, "", r)
+		})
 	})
 }
 
 // converse 运行交互轮次的钩子、压缩、工具与流式投递，按 reset 代次保存正文和安全调用记录。
-func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, explicit bool, action string, expected *turn.Run) (turnError error) {
+func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Position, chain message.Chain, explicit bool, action string, expected *turn.Run) (turnError error) {
 	arrived := time.Now()
 
 	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
@@ -118,7 +125,13 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	if err != nil {
 		return err
 	}
-	admit, err := a.sessions.AcquireInput(c, c.Session(), c.User())
+	var admit func()
+	if position == nil {
+		// 按钮由 SDK 直接启动延续，进入对话时才有机会排队。
+		admit, err = a.sessions.AcquireInput(c, c.Session(), c.User())
+	} else {
+		admit, err = position.Wait(c)
+	}
 	if err != nil {
 		return err
 	}
@@ -181,7 +194,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, chain message.Chain, expli
 	var candidate string
 	var silent bool
 	defer func() { events.Finish(candidate, silent, errors.Join(reported, turnError)) }()
-	release, err := a.sessions.AcquireTurn(ctx, session, id)
+	release, err := admission.Enter(ctx)
 	if err != nil {
 		return err
 	}

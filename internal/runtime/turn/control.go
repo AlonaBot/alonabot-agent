@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
 	"gorm.io/gorm"
 )
 
@@ -95,7 +96,7 @@ func (s *Service) control(c controlActor, action string) (*Run, int, bool, error
 }
 
 // RegisterControls 用同一条权限路径处理菜单、直接命令及执行前复核。
-func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.ContinuationContext, message.Chain, bool, string, *Run) error) {
+func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.ContinuationContext, *dispatch.Position, message.Chain, bool, string, *Run) error) {
 	for _, spec := range []struct{ name, description string }{
 		{"busy", "Show or set your busy policy"},
 		{policyQueue, "List your queue or add a follow-up"},
@@ -152,7 +153,9 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 				if action == policyQueue && len(chain) == 0 {
 					return c.Reply(c.T("agent.queue_count", "count", strconv.Itoa(n)))
 				}
-				return c.Continue(func(parent *sdk.ContinuationContext) error { return converse(parent, chain, true, action, r) })
+				return s.sessions.ContinueInput(c, func(parent *sdk.ContinuationContext, position *dispatch.Position) error {
+					return converse(parent, position, chain, true, action, r)
+				})
 			}
 			if action == policyQueue {
 				route.Handle(func(c *sdk.CommandContext, args struct {
