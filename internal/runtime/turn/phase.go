@@ -39,6 +39,7 @@ type controlState struct {
 	TaskState
 	owner            string
 	phase            string
+	deferred         bool // 由 /queue 明确推后，不影响后续消息追补当前轮次。
 	admitted         time.Time
 	started          time.Time
 	vision           bool
