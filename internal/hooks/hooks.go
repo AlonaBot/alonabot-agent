@@ -41,6 +41,7 @@ type Run struct {
 	Records           *records.Run                           // 本轮所有实际请求与投递的记录。
 	Prepared          func(*models.Model, provider.Request)  // 对话请求准备完成后同步实际模型与窗口估算。
 	RestoreImages     func(*models.Model, *provider.Message) // 对话请求替换后按实际尝试模型恢复本轮图片或转述。
+	ImagesRequired    bool                                   // 本轮带有图片且没有转述模型；主模型支持图片时，回退须跳过不支持图片的模型。
 	agent             *Dispatcher                            // agent 指向本轮使用的组件及配置。
 	Meta              hook.Meta                              // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
 	routes            []rpc.Descriptor                       // routes 保存开始时准入并排序的服务快照，整轮保持不变。
@@ -526,7 +527,11 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 		var text strings.Builder
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
-		stream := h.agent.Models.RetryStream(h.Records.Context(ctx), h.agent.Models.Model(view.Model), fallback, messages, reasoning, func(model *models.Model, current provider.Request) (provider.Request, error) {
+		chat, inputs := h.agent.Models.Model(view.Model), messages
+		if h.ImagesRequired && chat.AcceptsImages() {
+			inputs = []llm.Message{{Media: []llm.MediaPart{{MIME: "image/*"}}}}
+		}
+		stream := h.agent.Models.RetryStream(h.Records.Context(ctx), chat, fallback, inputs, reasoning, func(model *models.Model, current provider.Request) (provider.Request, error) {
 			// 回退模型可能缺少视觉能力，不向它提供查看入口。
 			if !model.AcceptsImages() {
 				current.Tools = slices.DeleteFunc(slices.Clone(current.Tools), func(t provider.Tool) bool { return t.Name == builtin.ViewImageToolName })
