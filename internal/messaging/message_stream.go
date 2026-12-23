@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/contracts/markdown"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 type bodyStream struct {
@@ -22,10 +25,24 @@ type bodyStream struct {
 	err        error
 }
 
-// StreamConversation 按工具边界结束当前 Stream，等待投递回执后继续执行工具。
+// StreamConversation 在工具执行前等待当前正文的投递回执。
 func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery func(agentapi.TurnDelivery)) error {
+	markdownSupported := !r.scheduled && slices.ContainsFunc(r.description.Formats, func(f message.MessageFormat) bool {
+		return f.Name == string(message.StandardMarkdown) && f.Status == message.SupportSupported
+	})
+	editable := markdownSupported && slices.ContainsFunc(r.conversation.Event().Capabilities, func(c message.Capability) bool {
+		return c.Name == adapterops.EditCapability && c.Supported
+	})
+	var buffered strings.Builder
+	var generation context.Context
 	var current *bodyStream
+
 	finish := func() error {
+		if buffered.Len() > 0 {
+			text := buffered.String()
+			buffered.Reset()
+			return r.sendBufferedBody(generation, text, delivery)
+		}
 		if current == nil {
 			return nil
 		}
@@ -34,7 +51,7 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 		close(body.chunks)
 		<-body.done
 		r.recordBody(body.results, body.err, delivery)
-		if body.err == nil && r.canEditMarkdown() {
+		if body.err == nil && editable {
 			r.renderBody(body)
 		}
 		return body.err
@@ -45,6 +62,15 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 		}
 		if delta.Text == "" {
 			return nil
+		}
+		// 无法编辑时 SDK 也要等到 EOF 才发送，此处保留整段以决定首发格式。
+		if markdownSupported && !editable {
+			if err := delta.Generation.Err(); err != nil {
+				return err
+			}
+			generation = delta.Generation
+			buffered.WriteString(delta.Text)
+			return r.context.Err()
 		}
 		if current == nil {
 			body := &bodyStream{generation: delta.Generation, chunks: make(chan string, 1), done: make(chan struct{})}
@@ -88,12 +114,77 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 	return errors.Join(err, finish())
 }
 
-func (r *Round) canEditMarkdown() bool {
-	return !r.scheduled && slices.ContainsFunc(r.conversation.Event().Capabilities, func(c message.Capability) bool {
-		return c.Name == adapterops.EditCapability && c.Supported
-	}) && slices.ContainsFunc(r.description.Formats, func(f message.MessageFormat) bool {
-		return f.Name == string(message.StandardMarkdown) && f.Status == message.SupportSupported
+// sendBufferedBody 在工具执行前同步投递整段正文，历史保留模型原文。
+func (r *Round) sendBufferedBody(generation context.Context, text string, report func(agentapi.TurnDelivery)) error {
+	// 1. 只有明确拒绝才可重发，其他结果即使伴随错误也按原回执上报。
+	if r.fitsMarkdown(text) && hasMarkdownEntities(text, "") && generation.Err() == nil && r.context.Err() == nil {
+		result, err := r.conversation.Send(message.Markdown(text), sendapi.Options{ReplyConfig: true})
+		if result == nil || result.Status != message.SendRejected {
+			delivery := SentDelivery(text, result, err)
+			report(delivery)
+			r.RecordBody(delivery)
+			return errors.Join(err, r.context.Err())
+		}
+		slog.Warn("Agent Markdown reply was rejected", "receipt", SendReceipt(result, err))
+	}
+
+	// 2. 由 SDK 按平台限额分段。中断时一并交回未发正文，供 Stream 记录投递状态。
+	results, err := r.conversation.Stream(func(context.Context) (string, error) {
+		if err := generation.Err(); err != nil {
+			return text, err
+		}
+		if err := r.context.Err(); err != nil {
+			return text, err
+		}
+		return text, io.EOF
 	})
+	// 父调用已取消时 SDK 会跳过读取回调，仍需上报已生成的正文。
+	if len(results) == 0 && r.conversation.Err() != nil {
+		results = []message.StreamMessage{{Text: text}}
+	}
+	r.recordBody(results, err, report)
+	return err
+}
+
+// fitsMarkdown 同时遵守 Stream 的发送限额和目标格式对原文的限额。
+func (r *Round) fitsMarkdown(text string) bool {
+	for _, c := range r.conversation.Event().Capabilities {
+		if c.Name == adapterops.SendCapability && c.Supported && exceedsTextLimit(text, c.TextLimit) {
+			return false
+		}
+	}
+	for _, f := range r.description.Formats {
+		if (f.Name == string(message.StandardText) || f.Name == string(message.StandardMarkdown)) && exceedsTextLimit(text, f.TextLimit) {
+			return false
+		}
+	}
+	return true
+}
+
+func exceedsTextLimit(text string, limit *message.TextLimit) bool {
+	if limit == nil {
+		return false
+	}
+	length := len(text)
+	switch limit.Unit {
+	case message.TextUnicodeCodePoints:
+		length = utf8.RuneCountInString(text)
+	case message.TextUTF16CodeUnits:
+		length = 0
+		for _, r := range text {
+			length += utf16.RuneLen(r)
+		}
+	}
+	return uint64(length) > limit.Max
+}
+
+func hasMarkdownEntities(text, ref string) bool {
+	rich, err := markdown.RichText(text)
+	if err != nil {
+		slog.Warn("Agent could not render streamed Markdown", "ref", ref, "error", err)
+		return false
+	}
+	return len(rich.Entities) > 0
 }
 
 // renderBody 只更新已确认消息的显示，编辑回执不参与正文历史和投递判定。
@@ -108,13 +199,7 @@ func (r *Round) renderBody(body *bodyStream) {
 		if part.Ref == "" || part.Unknown || part.Accepted != part.Text || continued {
 			continue
 		}
-		// 与 Core 使用同一解析器，只为实际生成的格式实体发起编辑。
-		rich, err := markdown.RichText(part.Text)
-		if err != nil {
-			slog.Warn("Agent could not render streamed Markdown", "ref", part.Ref, "error", err)
-			continue
-		}
-		if len(rich.Entities) == 0 {
+		if !hasMarkdownEntities(part.Text, part.Ref) {
 			continue
 		}
 		if body.generation.Err() != nil || r.context.Err() != nil {
