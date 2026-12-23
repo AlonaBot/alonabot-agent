@@ -115,7 +115,8 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	}
 
 	now := time.Now()
-	header := fmt.Sprintf("[Scheduled task session=%q time=%s]\n", task.Target.SID, now.Format(time.RFC3339))
+	scheduledAt := c.Event().Payload.(*message.ScheduledPayload).ScheduledAt.In(now.Location())
+	header := fmt.Sprintf("[Scheduled task session=%q time=%s scheduled_at=%s]\n", task.Target.SID, now.Format(time.RFC3339), scheduledAt.Format(time.RFC3339))
 	var usedModel string
 	defer func() {
 		if h.Skip {
