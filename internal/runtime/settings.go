@@ -55,7 +55,7 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	p.Command("provider").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)
 	p.Command("profile").Permission(permissionapi.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
 	p.Command("think").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
-	p.Command("new").Alias("reset").Alias("clear").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
+	p.Command("new").Alias("reset").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Clear this conversation").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		if !turn.ManagesHistory(c) {
 			return c.Reply(c.T("agent.missed"))
