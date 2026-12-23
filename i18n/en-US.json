@@ -284,7 +284,7 @@
       "hint": "Optional external skills directory in addition to the managed directory. Supports bidirectional editing and deletion on the Skills page; click Reload after manual edits."
     },
     "llm_service_allowed_plugins": {
-      "description": "Plugins allowed to call model services"
+      "description": "Plugins allowed to call model services or submit conversation input through RunTurn, FollowUp and Steer"
     },
     "proxy_url": {
       "description": "Default proxy URL",

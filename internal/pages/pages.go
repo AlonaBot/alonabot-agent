@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -131,7 +132,7 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 	case memoryRoute:
 		result, status, err = a.Memory.PageMemory(r)
 	case conversationRoute, conversationDisplayPath:
-		result, err = a.Memory.PageConversation(r)
+		result, err = a.Memory.PageConversation(r, a.ResetRuns)
 	case tasksRoute:
 		result, status, err = a.TaskRuns.PageTasks(r)
 	}
@@ -144,9 +145,10 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 
 // Router 将管理请求交给领域所有者，并提供同包内嵌资源。
 type Router struct {
-	TaskRuns *agenttasks.Runs
-	Memory   *memory.Store
-	Skills   *skills.Directory
-	Personas *personas.Store
-	MCP      *agentmcp.Connections
+	ResetRuns func(context.Context, string, uint64)
+	TaskRuns  *agenttasks.Runs
+	Memory    *memory.Store
+	Skills    *skills.Directory
+	Personas  *personas.Store
+	MCP       *agentmcp.Connections
 }

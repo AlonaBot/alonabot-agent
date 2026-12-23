@@ -14,12 +14,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 )
 
 // Transcribe 在准入和模型校验后读取调用方授权的完整音频。
 func (a *Engine) Transcribe(c *sdk.RPCContext, request llm.TranscribeRequest) (llm.TranscribeResponse, error) {
 	// 1. 校验输入与模型，避免无效请求读取媒体。
-	if err := a.generation().AllowModelService(c); err != nil {
+	if err := generation.AllowModelService(c, a.Configuration); err != nil {
 		return llm.TranscribeResponse{}, err
 	}
 	part := request.Audio
@@ -48,7 +49,7 @@ func (a *Engine) Transcribe(c *sdk.RPCContext, request llm.TranscribeRequest) (l
 // Synthesize 仅向直接调用插件授权，缺少会话时只允许读取。
 func (a *Engine) Synthesize(c *sdk.RPCContext, request llm.SynthesizeRequest) (llm.SynthesizeResponse, error) {
 	// 1. 校验调用权限和输入后合成音频。
-	if err := a.generation().AllowModelService(c); err != nil {
+	if err := generation.AllowModelService(c, a.Configuration); err != nil {
 		return llm.SynthesizeResponse{}, err
 	}
 	if strings.TrimSpace(request.Text) == "" {
@@ -81,7 +82,7 @@ func (a *Engine) Synthesize(c *sdk.RPCContext, request llm.SynthesizeRequest) (l
 
 // Rerank 要求每篇文档都有正文，保留原始序号供调用方关联。
 func (a *Engine) Rerank(c *sdk.RPCContext, request llm.RerankRequest) (llm.RerankResponse, error) {
-	if err := a.generation().AllowModelService(c); err != nil {
+	if err := generation.AllowModelService(c, a.Configuration); err != nil {
 		return llm.RerankResponse{}, err
 	}
 	if strings.TrimSpace(request.Query) == "" || len(request.Documents) == 0 {
@@ -101,7 +102,7 @@ func (a *Engine) Rerank(c *sdk.RPCContext, request llm.RerankRequest) (llm.Reran
 
 // Decide 在调用供应商前校验整组问题，仅允许决策模型和对话模型。
 func (a *Engine) Decide(c *sdk.RPCContext, request llm.DecideRequest) (llm.DecideResponse, error) {
-	if err := a.generation().AllowModelService(c); err != nil {
+	if err := generation.AllowModelService(c, a.Configuration); err != nil {
 		return llm.DecideResponse{}, err
 	}
 	if strings.TrimSpace(request.Input) == "" || len(request.Questions) == 0 {

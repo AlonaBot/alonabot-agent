@@ -28,6 +28,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 )
 
 // Outcome 汇总一轮后台对话的结论，终态与失败快照由轮次服务补齐。
@@ -228,6 +229,10 @@ func (s *Service) Stop(ctx context.Context) error {
 
 // Run 接受一轮新提交，登记后立即返回稳定 ID，由服务延续执行。
 func (s submission) Run(c *sdk.RPCContext, input agentapi.TurnSubmission) (agentapi.TurnReference, error) {
+	if err := generation.AllowModelService(c, s.configuration); err != nil {
+		return agentapi.TurnReference{}, err
+	}
+
 	// 1. 解析目标会话：缺省使用调用上下文继承的可信会话。
 	session := input.Session
 	if session == "" {
@@ -336,6 +341,9 @@ func (s *Service) Cancel(c *sdk.RPCContext, input agentapi.TurnReference) (agent
 
 // FollowUp 沿用原会话和历史键，以本次调用的身份提交新轮次。
 func (s submission) FollowUp(c *sdk.RPCContext, input agentapi.TurnAddition) (agentapi.TurnReference, error) {
+	if err := generation.AllowModelService(c, s.configuration); err != nil {
+		return agentapi.TurnReference{}, err
+	}
 	run, err := s.access(c, input.RunID)
 	if err != nil {
 		return agentapi.TurnReference{}, err
@@ -358,6 +366,9 @@ func (s submission) FollowUp(c *sdk.RPCContext, input agentapi.TurnAddition) (ag
 
 // Steer 给当前轮追加输入；已终止或正在收尾的轮次拒绝，接受的输入交给下一次模型请求。
 func (s *Service) Steer(c *sdk.RPCContext, input agentapi.TurnAddition) (agentapi.SteerReceipt, error) {
+	if err := generation.AllowModelService(c, s.configuration); err != nil {
+		return "", err
+	}
 	run, err := s.access(c, input.RunID)
 	if err != nil {
 		return "", err

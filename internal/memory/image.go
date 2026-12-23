@@ -250,7 +250,7 @@ func (a *Store) AppendImages(ctx context.Context, db *gorm.DB, session string, g
 	}
 
 	if appended {
-		// 管理员可能在生成期间清空正文和目录；仍持有会话锁时恢复目录。
+		// Core 已追加正文，即使图片保存失败也要登记会话目录。
 		if directoryError := db.WithContext(ctx).Save(&Record{Key: session}).Error; directoryError != nil {
 			err = errors.Join(err, fmt.Errorf("register conversation: %w", directoryError))
 		}

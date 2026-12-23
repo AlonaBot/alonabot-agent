@@ -843,7 +843,7 @@
   },
   "llm_service_allowed_plugins": {
     "type": "list",
-    "description": "Plugins allowed to call model services",
+    "description": "Plugins allowed to call model services or submit conversation input through RunTurn, FollowUp and Steer",
     "default": [
       "*"
     ]

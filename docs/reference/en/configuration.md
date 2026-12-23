@@ -13,7 +13,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `history_entries` | int | 20 | — | History entries |
 | `mcp_servers` | list | — | — | Legacy MCP servers (migrated to mcp.json) |
 | `skills_dir` | string | "" | — | Skills directory |
-| `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to call model services |
+| `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to call model services or submit conversation input through RunTurn, FollowUp and Steer |
 | `embedding_model` | string | — | — | Embedding model |
 | `memory_enabled` | bool | true | ✓ | Enable built-in memory |
 | `memory_profile_scope` | string | `global` | — | Administrator setting for speaker profiles. `global` shares entries across chats. `per_chat` limits groups to their own entries. The speaker’s private chat includes all entries. |

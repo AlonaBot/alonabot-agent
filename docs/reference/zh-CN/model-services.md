@@ -14,6 +14,8 @@
 
 ## 插件轮次与结果领取
 
+`RunTurn`、`FollowUp` 和 `Steer` 每次都按 `llm_service_allowed_plugins` 检查直接调用插件。名单外的插件收到 `PermissionDenied`。名单收紧后，原插件仍可查询自己的轮次、订阅事件、领取结果或取消轮次。
+
 `agent.RunTurn` 返回带 ID 的 `Turn`，Agent 自动投递回复。`Input` 放真实事件内容，`Instruction` 只在本轮生效且不记为成员发言，`Metadata` 只交给 BeforeRun 钩子。`Session` 默认取调用方会话。显式目标须与调用方在同一适配器实例，Agent 才能解析历史键。定时任务须指定目标；调用上下文缺少可信实例或平台时，即使指定了 `Session`，提交也会返回 `FailedPrecondition`。
 
 `RunTurn` 和 `FollowUp` 在提交时读取并保存已授权的图片。文件、视频和语音暂不支持，转发和引用快照中的这些片段也会使提交返回 `FailedPrecondition`，错误中包含片段路径和类型。`BeforeRequest` 替换消息后，Agent 按实际模型能力恢复图片或转述。调用链重入 Agent 时跳过钩子。
@@ -22,7 +24,7 @@
 
 同一历史键的对话、任务和插件轮次串行执行。`FollowUp` 先等原轮次结束，再申请会话执行槽。两段等待都计入本次延续的 `CONTINUATION_TIMEOUT`（默认 15 分钟），超时或延续被取消时轮次进入 `interrupted`，`Failure` 记录原因。达到 Core 的 `CONTINUATION_MAX`（默认 128）时，提交返回 `ResourceExhausted`，不生成可查询的轮次。
 
-`/new` 会取消旧任务并清空该历史的队列。出队、请求、工具调用、投递和写回均核对代次，已生效的操作仍保留。对保留中的旧句柄调用 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。
+在管理页清空会话或执行 `/new` 会取消该会话的在途和排队轮次，清除历史、图片和目录记录。清空定时任务会话后，本次运行停止投递，后续计划照常执行。出队、请求、工具调用、投递和写回均核对代次，已生效的操作仍保留。对保留中的旧句柄调用 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。
 
 轮次服务使用 `@agent/agent.turn.` 前缀：
 

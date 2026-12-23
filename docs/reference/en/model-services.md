@@ -14,6 +14,8 @@ Administrators can query Core’s `GET /api/v2/usage` for chat, speech recogniti
 
 ## Plugin turns and result collection
 
+`RunTurn`, `FollowUp` and `Steer` check the direct caller against `llm_service_allowed_plugins` on every call. Unlisted plugins receive `PermissionDenied`. A plugin removed from the list can still look up its own turns, check status, subscribe to events, collect results and cancel turns.
+
 `agent.RunTurn` returns a `Turn` handle with an ID. The Agent delivers replies automatically. Use `Input` for event content and `Instruction` for one-turn guidance that is never attributed to a chat member. Only BeforeRun hooks see `Metadata`. `Session` defaults to the caller’s chat. An explicit target must use the same adapter instance so the Agent can resolve the history key. Scheduled calls must specify a target; if the call lacks a trusted instance or platform, submission returns `FailedPrecondition` even with an explicit `Session`.
 
 `RunTurn` and `FollowUp` read and retain authorized images at submission. Files, videos and voice messages, including those in forwards and quote snapshots, cause submission to fail with `FailedPrecondition` and the segment path and type. When `BeforeRequest` replaces messages, the Agent restores images or captions according to the model used. Calls that reenter the Agent skip hooks.
@@ -22,7 +24,7 @@ Each turn queues and runs in its own Core service continuation with the submitti
 
 Chats, scheduled tasks and plugin turns run serially per history key. `FollowUp` waits for the original turn to end before requesting a conversation slot. Both waits count toward the new continuation’s `CONTINUATION_TIMEOUT` (15 minutes by default). Expiry or cancellation of the continuation ends the turn as `interrupted` with the reason in `Failure`. At `CONTINUATION_MAX` (128 by default), submission returns `ResourceExhausted` without registering a turn.
 
-`/new` cancels old turns and clears the queue for that history. Generation checks guard dequeue, requests, tools, delivery and writes. Prior effects remain. On a retained handle from before the reset, `FollowUp` returns `FailedPrecondition` and `Steer` returns `rejected`.
+Clearing a conversation on the admin page or running `/new` cancels active and queued turns and removes the history, images and directory entry. Clearing a scheduled task’s conversation stops delivery for the current run. Future runs stay scheduled. Generation checks guard dequeue, requests, tools, delivery and writes. Prior effects remain. On a retained handle from before the reset, `FollowUp` returns `FailedPrecondition` and `Steer` returns `rejected`.
 
 Turn services use the `@agent/agent.turn.` prefix:
 
