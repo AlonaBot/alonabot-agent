@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"

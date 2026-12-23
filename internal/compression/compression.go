@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	compactapi "github.com/AlonaBot/AlonaBot/sdk/agent/hook/compact"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
@@ -34,8 +35,8 @@ var ErrCompression = errors.New("context compression failed")
 
 // CompactHooks 在摘要前收集重点，在检查点发布后通知观察者。
 type CompactHooks interface {
-	BeforeCompact(context.Context, *hook.CompactInput) error
-	AfterCompact(context.Context, hook.CompactOutcome)
+	BeforeCompact(context.Context, *compactapi.Input) error
+	AfterCompact(context.Context, compactapi.Outcome)
 }
 
 // Context 保存一轮的原始历史与可压缩视图。Prepare 成功时替换视图，失败时沿用上一份视图。
@@ -47,7 +48,7 @@ type Context struct {
 	RetainTools            func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
 	DeferredNames          []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
 	Focus                  string
-	pending                []hook.CompactOutcome
+	pending                []compactapi.Outcome
 	agent                  *Coordinator
 	ctx                    context.Context
 	db                     *gorm.DB
@@ -416,13 +417,13 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 			return false, nil
 		}
 
-		input := hook.CompactInput{Mode: hook.CompactTrim, Focus: s.Focus}
+		input := compactapi.Input{Mode: compactapi.Trim, Focus: s.Focus}
 		if s.Policy.Mode == agentconfig.CompressionSummary {
-			input.Mode = hook.CompactSummary
+			input.Mode = compactapi.Summary
 		}
 		for _, entry := range history[:end] {
 			for _, message := range agentmemory.ReplayEntry(entry, nil, false) {
-				input.Records = append(input.Records, hook.CompactRecord{Speaker: entry.Speaker, Role: hook.Role(message.Role), Text: message.Content})
+				input.Records = append(input.Records, compactapi.Record{Speaker: entry.Speaker, Role: hook.Role(message.Role), Text: message.Content})
 			}
 		}
 		if err := s.Hooks.BeforeCompact(s.ctx, &input); err != nil {
@@ -451,7 +452,7 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 			}
 			s.Summary = summary
 		}
-		s.pending = append(s.pending, hook.CompactOutcome{Meta: input.Meta, Trigger: input.Trigger, Mode: input.Mode, Records: input.Records, Summary: s.Summary})
+		s.pending = append(s.pending, compactapi.Outcome{Meta: input.Meta, Trigger: input.Trigger, Mode: input.Mode, Records: input.Records, Summary: s.Summary})
 		s.covered = history[end-1].Seq
 		return true, nil
 	}

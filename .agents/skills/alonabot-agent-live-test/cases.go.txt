@@ -57,7 +57,7 @@ var cases = []scenario{
 		l.check(l.wait(l.send(private, lin, message.Chain{message.ForwardSegment{Items: []message.ForwardItem{item}}, message.Text("转发说几号？")})), "26")
 	}},
 	{"chat-history", 1, false, map[string]any{"group_context": true}, func(l *lab) {
-		l.api("PUT", "/api/v2/profiles/default/history", `{"enabled":true,"days":30}`, nil)
+		l.api("PUT", "/api/v3/profiles/default/history", `{"enabled":true,"days":30}`, nil)
 		if l.ask(group, lin, "周六去香山") != "" || l.ask(group, zhou, "我带相机") != "" {
 			l.Error("unexpected reply")
 		}

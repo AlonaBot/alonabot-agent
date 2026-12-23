@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -35,7 +35,7 @@ type Round struct {
 	SendError      error      // 富消息工具向模型返回结构化回执，轮次另保留原始投递错误。
 	OnConfirmation func(bool) // 本地路径强制确认的开始与结束。
 	ToolCalls      []agentmemory.ToolCallRecord
-	OnDelivery     func(agentapi.TurnDelivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
+	OnDelivery     func(turnapi.Delivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
 
 	context                BackgroundCall
 	conversation           *sdk.ContinuationContext // 仅定时任务为 nil，服务延续没有入站事件。
@@ -56,18 +56,18 @@ func NewMessageRound(c BackgroundCall, target Target, conversation *sdk.Continua
 	r := &Round{context: c, conversation: conversation, target: target, scheduled: conversation == nil || conversation.Event() == nil, attachments: attachments}
 	var err error
 	if conversation == nil {
-		r.description, err = sendapi.GetMessageFormats(c, target.SID)
+		r.description, err = sendapi.MessageFormats(c, target.SID)
 	} else {
 		if !r.scheduled {
 			r.accountID = conversation.Event().AccountID
 		}
-		r.description, err = conversation.GetMessageFormats(target.SID)
+		r.description, err = conversation.MessageFormats(target.SID)
 	}
 	return r, err
 }
 
 // Formats 返回本轮目标声明的标准格式，调用方只读。
-func (r *Round) Formats() []message.MessageFormat { return r.description.Formats }
+func (r *Round) Formats() []message.Format { return r.description.Formats }
 
 // AddAttachments 合并追加输入中已授权的媒体引用。
 func (r *Round) AddAttachments(attachments map[string]message.MediaSource) {
@@ -92,7 +92,7 @@ func IsMediaFormat(name string) bool {
 }
 
 // MessageSources 将目标媒体声明与当前身份、附件相交，保留未知来源的明确状态。
-func (r *Round) MessageSources(format message.MessageFormat) ([]string, bool) {
+func (r *Round) MessageSources(format message.Format) ([]string, bool) {
 	unknown := IsMediaFormat(format.Name) && len(format.Sources) == 0
 	available := map[string]bool{}
 	for _, name := range format.Sources {
@@ -129,7 +129,7 @@ func MessageJSON(value any) string {
 
 // FindFormats 按用途检索扩展格式，游标表示匹配结果中的从零开始偏移。
 func (r *Round) FindFormats(query string, cursor *string) (string, error) {
-	matches := []message.MessageFormat{}
+	matches := []message.Format{}
 	query = strings.ToLower(query)
 	for _, format := range r.description.Extensions {
 		if strings.Contains(strings.ToLower(format.Name), query) || strings.Contains(strings.ToLower(format.Description), query) {
@@ -165,7 +165,7 @@ func (r *Round) FindFormats(query string, cursor *string) (string, error) {
 // DescribeFormat 返回指定格式的声明版本和组合规则，记录本轮查看过的扩展。
 func (r *Round) DescribeFormat(name string, version *uint32, combineWith []string) (string, error) {
 	formats := []map[string]any{}
-	var inspected []message.MessageFormat
+	var inspected []message.Format
 	for _, format := range r.description.Formats {
 		if format.Name == name && (version == nil || format.Version == *version) {
 			formats = append(formats, r.agentFormat(format, false))
@@ -197,7 +197,7 @@ func (r *Round) DescribeFormat(name string, version *uint32, combineWith []strin
 }
 
 // agentFormat 生成面向模型的格式视图，保留限额、示例、来源和组合所需字段。
-func (r *Round) agentFormat(format message.MessageFormat, extension bool) map[string]any {
+func (r *Round) agentFormat(format message.Format, extension bool) map[string]any {
 	sources, unknown := r.MessageSources(format)
 	if extension && len(format.ExampleJSON) > 0 {
 		format.ExampleJSON, _ = json.Marshal(map[string]any{"parts": []any{map[string]any{"type": format.Name, "version": format.Version, "payload": format.ExampleJSON}}})

@@ -10,7 +10,7 @@ import (
 )
 
 // ModelsServiceName 保留模型选项服务的公开名称。
-const ModelsServiceName = "llm.models"
+const ModelsServiceName = "ai.models"
 
 // Models 按名称、类别及已选值分页返回模型选项。
 func (a *Registry) Models(_ context.Context, q options.Query) (options.Page, error) {

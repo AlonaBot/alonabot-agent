@@ -14,7 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
 	agent "github.com/AlonaBot/alonabot-agent"
 	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
 )
@@ -66,7 +66,7 @@ func TestAgentHooks(t *testing.T) {
 		if _, ok := in.Injection("alonabot-agent-official", "memory"); !ok {
 			return hook.RequestPatch{}, fmt.Errorf("agent memory injection is missing")
 		}
-		vectors, err := modelservicecaller.Embed(c, llm.EmbedRequest{Inputs: []string{"semantic query"}})
+		vectors, err := modelservicecaller.Embed(c, embedapi.Request{Inputs: []string{"semantic query"}})
 		if err != nil {
 			return hook.RequestPatch{}, err
 		}

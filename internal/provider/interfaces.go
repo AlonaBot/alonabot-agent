@@ -3,7 +3,8 @@ package provider
 import (
 	"context"
 
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/rerank"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
 
@@ -39,10 +40,10 @@ type Embedder interface {
 
 // Reranker 返回指定模型按相关性排序的输入序号与分数，以及可选用量。
 type Reranker interface {
-	Rerank(ctx context.Context, model, query string, texts []string) ([]llm.RankedDocument, *Usage, error)
+	Rerank(ctx context.Context, model, query string, texts []string) ([]rerank.RankedDocument, *Usage, error)
 }
 
 // Decider 按问题名返回同一段输入的答案与可选用量。
 type Decider interface {
-	Decide(ctx context.Context, model, input string, questions map[string]llm.Question) (map[string]llm.Answer, *Usage, error)
+	Decide(ctx context.Context, model, input string, questions map[string]decide.Question) (map[string]decide.Answer, *Usage, error)
 }

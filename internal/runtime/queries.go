@@ -19,14 +19,14 @@ import (
 
 // registerQueries 仅在目录查询时按本人任务过滤状态命令。
 func (a *Engine) registerQueries(p *sdk.Plugin) {
-	p.Command(turn.StatusCommand).Permission(permission.User).Description("Show your current task and context usage").Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
+	p.Command(turn.StatusCommand).Permission(permission.User).Description("Show your current task and context usage").Menu().AvailableWhen(func(c *sdk.CheckContext) (bool, error) {
 		if c.Caller() == "" {
 			return true, nil
 		}
 		state, _, _, err := a.Turns.OwnTask(c)
 		return state.Task.RunID != "", err
 	}).Handle(a.status)
-	p.Command("usage").Permission(permission.User).Description("Show your model usage").Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) { return config.UsageEnabled(c.Config()), nil }).Handle(usage)
+	p.Command("usage").Permission(permission.User).Description("Show your model usage").Menu().AvailableWhen(func(c *sdk.CheckContext) (bool, error) { return config.UsageEnabled(c.Config()), nil }).Handle(usage)
 }
 
 // status 复核本人任务；尚未准备请求时按目标模型估算可重放历史。

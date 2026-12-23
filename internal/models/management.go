@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -233,7 +233,7 @@ func probeModel(ctx context.Context, selected *Model, strategy provider.Provider
 		_, _, err := strategy.(provider.Reranker).Rerank(ctx, selected.Model, "weather", []string{"It is sunny today.", "The book is on the table."})
 		return err
 	case config.ModelDecision:
-		_, _, err := strategy.(provider.Decider).Decide(ctx, selected.Model, "The sky is blue.", map[string]llm.Question{"blue": {Type: llm.QuestionYesNo, Instructions: "Is the sky blue?"}})
+		_, _, err := strategy.(provider.Decider).Decide(ctx, selected.Model, "The sky is blue.", map[string]decide.Question{"blue": {Type: decide.QuestionYesNo, Instructions: "Is the sky blue?"}})
 		return err
 	default:
 		return errors.New("unsupported model type")

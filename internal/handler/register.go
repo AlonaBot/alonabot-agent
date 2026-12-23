@@ -8,9 +8,14 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
+	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/rerank"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/speech"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/rpc"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 	"github.com/AlonaBot/alonabot-agent/internal/compression"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
@@ -118,24 +123,24 @@ func Register(p *sdk.Plugin) {
 	engine.RegisterCommands(p)
 	engine.RegisterConversation(p)
 	engine.RegisterTurns(p)
-	p.HTTP(http.MethodPost, "/models/discover").Handle(http.HandlerFunc(registry.DiscoverModels))
-	p.HTTP(http.MethodGet, "/models/capabilities").Handle(http.HandlerFunc(registry.Capabilities))
-	p.HTTP(http.MethodPost, "/models/capabilities/sync").Handle(http.HandlerFunc(registry.SyncCapabilities))
-	p.HTTP(http.MethodGet, "/models/catalog/search").Handle(http.HandlerFunc(registry.SearchCatalog))
-	p.HTTP(http.MethodPost, "/models/test").Handle(http.HandlerFunc(registry.TestModel))
-	p.HTTP(http.MethodPost, "/providers/keys/test").Handle(http.HandlerFunc(registry.TestProviderKeys))
+	p.HTTP(http.MethodPost, "/models/discover").Permission(request.WebUI).Handle(http.HandlerFunc(registry.DiscoverModels))
+	p.HTTP(http.MethodGet, "/models/capabilities").Permission(request.WebUI).Handle(http.HandlerFunc(registry.Capabilities))
+	p.HTTP(http.MethodPost, "/models/capabilities/sync").Permission(request.WebUI).Handle(http.HandlerFunc(registry.SyncCapabilities))
+	p.HTTP(http.MethodGet, "/models/catalog/search").Permission(request.WebUI).Handle(http.HandlerFunc(registry.SearchCatalog))
+	p.HTTP(http.MethodPost, "/models/test").Permission(request.WebUI).Handle(http.HandlerFunc(registry.TestModel))
+	p.HTTP(http.MethodPost, "/providers/keys/test").Permission(request.WebUI).Handle(http.HandlerFunc(registry.TestProviderKeys))
 	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
 	builtin.RegisterMemory(p)
-	p.RPC(agent.RunService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Run)
-	p.RPCStream(agent.RunStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.RunStream)
-	p.RPC(agent.ContextService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Context)
-	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Generate)
-	p.RPCStream(llm.GenerateStreamService).Access(rpc.AccessPublic).Reentrant().Handle(engine.GenerateStream)
-	p.RPC(llm.EmbedService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Embed)
-	p.RPC(llm.TranscribeService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Transcribe)
-	p.RPC(llm.SynthesizeService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Synthesize)
-	p.RPC(llm.RerankService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Rerank)
-	p.RPC(llm.DecideService).Access(rpc.AccessPublic).Reentrant().Handle(engine.Decide)
+	p.RPC(agent.RunService).Permission(caller.Any).Reentrant().Handle(engine.Run)
+	p.RPCStream(agent.RunStreamService).Permission(caller.Any).Reentrant().Handle(engine.RunStream)
+	p.RPC(agent.ContextService).Permission(caller.Any).Reentrant().Handle(engine.Context)
+	p.RPC(llm.GenerateService).Permission(caller.Any).Reentrant().Handle(engine.Generate)
+	p.RPCStream(llm.GenerateStreamService).Permission(caller.Any).Reentrant().Handle(engine.GenerateStream)
+	p.RPC(embedapi.Service).Permission(caller.Any).Reentrant().Handle(engine.Embed)
+	p.RPC(speech.TranscribeService).Permission(caller.Any).Reentrant().Handle(engine.Transcribe)
+	p.RPC(speech.SynthesizeService).Permission(caller.Any).Reentrant().Handle(engine.Synthesize)
+	p.RPC(rerank.Service).Permission(caller.Any).Reentrant().Handle(engine.Rerank)
+	p.RPC(decide.Service).Permission(caller.Any).Reentrant().Handle(engine.Decide)
 	p.ConfigOptions(models.ModelsServiceName, registry.Models)
 	p.ConfigOptions("personas", personaStore.PersonaOptions)
 	router.RegisterPages(p)

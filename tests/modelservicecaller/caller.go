@@ -7,9 +7,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
+	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 )
@@ -27,8 +30,8 @@ func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.AgentHookContext, hook
 }
 
 // Embed 通过 SDK 向量服务转发请求并保留完整响应与错误。
-func Embed(ctx context.Context, request llm.EmbedRequest) (llm.EmbedResponse, error) {
-	return llm.Embed(ctx, request)
+func Embed(ctx context.Context, request embedapi.Request) (embedapi.Response, error) {
+	return embedapi.Text(ctx, request)
 }
 
 // GenerateStream 通过 SDK 流式生成服务转发请求，并把实际增量交给调用方。
@@ -49,37 +52,28 @@ type inspectResponse struct{}
 
 // RegisterInspectionTool 为集成测试公开默认允许的检查工具，返回包含夹具失败原因的 FailedPrecondition。
 func RegisterInspectionTool(p *sdk.Plugin) {
-	p.Tool("inspect").Description("Inspect the current fixture state.").Access(tool.AccessPublic).DefaultPolicy(tool.DefaultAllow).Handle(func(_ *sdk.ToolContext, _ inspectRequest) (inspectResponse, error) {
+	p.Tool("inspect").Description("Inspect the current fixture state.").Permission(caller.Any).DefaultPolicy(tool.DefaultAllow).Handle(func(_ *sdk.ToolContext, _ inspectRequest) (inspectResponse, error) {
 		return inspectResponse{}, errcode.FailedPrecondition.New("fixture inspection failed")
 	})
 }
 
-// RegisterTurnHooks 在普通源码登记轮次钩子与观察者，使 SDK 生成所需的 RPC Schema。
-func RegisterTurnHooks(p *sdk.Plugin, beforeRun func(*sdk.AgentHookContext, hook.RunInput) (hook.RunPatch, error), afterRun func(*sdk.AgentHookContext, hook.RunOutcome) error) {
+// RegisterBeforeRun 在普通源码登记轮次钩子，供 SDK 生成请求和补丁 Schema。
+func RegisterBeforeRun(p *sdk.Plugin, beforeRun func(*sdk.AgentHookContext, hook.RunInput) (hook.RunPatch, error)) {
 	p.AgentHook(hook.BeforeRun, "turn").Handle(beforeRun)
-	p.AgentObserver(hook.AfterRun, "turn_capture").Handle(afterRun)
 }
 
-// RunTurn 通过 SDK 提交一轮 Agent 对话并保留轮次句柄。
-func RunTurn(ctx context.Context, request agent.TurnRequest) (agent.Turn, error) {
-	return agent.RunTurn(ctx, request)
+// Run 通过 SDK 提交一轮 Agent 对话并保留轮次句柄。
+func Run(ctx context.Context, request turnapi.Request) (turnapi.Handle, error) {
+	return turnapi.Run(ctx, request)
 }
 
-// RunAgent 通过 SDK 调用独立 Run 服务并保留结果与错误。
-func RunAgent(ctx context.Context, request agent.RunRequest) (agent.RunResult, error) {
-	return agent.Run(ctx, request)
-}
-
-// GetTurn 通过 SDK 重新关联已保留的轮次句柄。
-func GetTurn(ctx context.Context, id string) (agent.Turn, error) { return agent.GetTurn(ctx, id) }
+// Get 通过 SDK 重新关联已保留的轮次句柄。
+func Get(ctx context.Context, id string) (turnapi.Handle, error) { return turnapi.Get(ctx, id) }
 
 // 轮次句柄的方法调用不产生可扫描的构造器，这里声明本轮用到的服务，
 // 使普通 Go 构建也能为调用方生成所需 Schema；实际调用仍走 SDK 句柄。
 var (
-	_ = rpc.JSON[agent.TurnReference, agent.TurnStatus]("@agent/agent.turn.status")
-	_ = rpc.JSON[agent.TurnReference, agent.TurnResult]("@agent/agent.turn.result")
-	_ = rpc.JSON[agent.TurnReference, agent.TurnStatus]("@agent/agent.turn.cancel")
-	_ = rpc.StreamJSON[agent.TurnReference, agent.TurnEvent, agent.TurnStatus]("@agent/agent.turn.events")
-	_ = rpc.JSON[agent.RunRequest, agent.RunResult]("@agent/agent.run")
-	_ = rpc.JSON[agent.TurnAddition, agent.SteerReceipt]("@agent/agent.turn.steer")
+	_ = rpc.JSON[turnapi.Reference, turnapi.Result]("@agent/agent.turn.result")
+	_ = rpc.JSON[turnapi.Reference, turnapi.Status]("@agent/agent.turn.cancel")
+	_ = rpc.StreamJSON[turnapi.Reference, turnapi.Event, turnapi.Status]("@agent/agent.turn.events")
 )

@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	platformapi "github.com/AlonaBot/AlonaBot/sdk/platform"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 )
 
@@ -97,7 +98,7 @@ func ResolveTelegramTaskSID(ctx *sdk.TaskContext, sid string) (string, error) {
 }
 
 // telegramTaskTarget 发现候选会话的已授权动作并绑定该实例代次。
-func telegramTaskTarget(ctx *sdk.TaskContext, sid string) (*sdk.AdapterClient, *sdk.AdapterDiscovery, error) {
+func telegramTaskTarget(ctx *sdk.TaskContext, sid string) (*platformapi.Client, *platformapi.Catalog, error) {
 	client, err := ctx.AdapterFor(sid)
 	if err != nil {
 		return nil, nil, err

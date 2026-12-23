@@ -9,7 +9,7 @@
 | `handler` | 装配、迁移、生命周期和 SDK 注册。保留已发布迁移编号及全部已发布表名。 |
 | `runtime` | `Engine` 编排交互对话、定时任务、插件轮次和独立 Run，处理斜杠命令、上下文读取与模型服务准入、输入校验和选型。转写读取授权音频，合成只向直接调用插件授权，发送范围限当前会话。 |
 | `runtime/dispatch` | `Queues` 按发起人串行接收输入，按历史键分配执行槽，维护队列顺序与等待者唤醒。 |
-| `runtime/turn` | `Service` 登记交互和插件轮次，管理控制、订阅、结果领取和过期。`Admission` 收集输入并等待前驱，`Run` 在生成、工具和投递边界接收追补。 |
+| `runtime/turn` | `Service` 登记交互和插件轮次，管理控制、订阅、结果读取和过期。`Admission` 收集输入并等待前驱，`Run` 在生成、工具和投递边界接收追补。 |
 | `runtime/generation` | `Service` 处理插件普通与流式生成，共用准入、请求准备、媒体转述和模型回退，流式输出响应下游取消。 |
 | `runtime/toolloop` | `Loop.Run` 推进模型请求，等待正文回执后按序执行工具，将结果和图片送入下一次请求。 |
 | `config` | 迁移旧配置，读取并校验全局配置与模型引用，解析 Profile 压缩策略。 |
@@ -35,7 +35,7 @@
 
 除根入口和 `tests/` 外，上述包均位于 `internal/`。
 
-`RunTurn`、`FollowUp` 和 `Steer` 共用模型服务准入，查询、订阅、领取与取消只核对轮次所有权。`turn` 包的 `submission.Run` 与 `submission.FollowUp` 在 RPC 内校验输入、读取图片、捕获 `Reentrant()`，仅在 `Continue` 成功后登记轮次。文件、视频和语音（含转发和引用快照内的片段）在提交时以 `FailedPrecondition` 拒绝。Core 校验响应后启动延续。`FollowUp` 复用原会话与历史键，权限取自本次延续，先等前驱 `done` 再申请会话槽。会话排队、记忆、工具目录、策略、授权、确认与模型请求共用延续派生的可取消上下文。等待前驱和会话空位都消耗自身延续期限，超时记录等待原因并标记中断。主动取消优先于中断。
+`turn.Run`、`FollowUp` 和 `Steer` 共用模型服务准入，查询、订阅、读取与取消只核对轮次所有权。`turn` 包的 `submission.Run` 与 `submission.FollowUp` 在 RPC 内校验输入、读取图片、捕获 `Reentrant()`，仅在 `Continue` 成功后登记轮次。文件、视频和语音（含转发和引用快照内的片段）在提交时以 `FailedPrecondition` 拒绝。Core 校验响应后启动延续。`FollowUp` 复用原会话与历史键，权限取自本次延续，先等前驱 `done` 再申请会话槽。会话排队、记忆、工具目录、策略、授权、确认与模型请求共用延续派生的可取消上下文。等待前驱和会话空位都消耗自身延续期限，超时记录等待原因并标记中断。主动取消优先于中断。
 
 服务延续的 `Event()` 为空。格式查询与显式发送使用延续方法携带父调用，禁止本地路径，追补附件按授权来源加入本轮目录。Core 保留插件链、Scopes、SendForbidden、Profile、Actor、默认目标和会话类型；确认沿用原 Actor 和默认目标。跨会话发送遵守会话准入，但实例许可和工具访问按当前 Agent 组件检查，未另查提交插件的许可。重入时跳过钩子。`BeforeRun` 的 `Skip` 使本轮静默结束且不写历史。`BeforeRequest` 替换消息后，插件轮次与交互对话共用 `imageRestorer`，按实际模型恢复图片或缓存的转述。
 
@@ -43,11 +43,11 @@
 
 `toolloop.Loop.Run` 持有整轮消息、工具计数和已加载目录。每次请求前按顺序追加转向；最后一段投递后，`turn.Run.BeginModel` 在锁内取走迟到输入或关闭接收。正文和富消息经 `Round.OnDelivery` 直接记录投递尝试并发布 `sent`。轮次历史只记平台接受的内容，无 ID 也保留；部分成功按物理回执筛选完整片段。
 
-`turn.Service.mutex` 保护轮次所有权、转向队列、事件序号、终态发布和一次性领取。插件轮次登记时启动 `expiry`，保留期内延续未开始则由 `abandon` 标记中断；回调开始后停止该计时器。`execute` 在退出时统一调用 `finish`，遇到 panic 也保留部分结果并向 SDK 返回 `Internal`。`finish` 在关闭 `done` 前固定 `ended` 事件并重新启动保留计时，原插件成功领取 `Result` 或经过 `turn_result_retention_seconds`（默认 3600 秒）即删除，以先到者为准。取消等待和 `Events` 不领取结果。删除后插件按 ID 查询返回 `NotFound`。
+`turn.Service.mutex` 保护轮次所有权、转向队列、事件序号、终态发布和过期移除。插件轮次登记时启动 `startTimer`，保留期内延续未开始则由 `abandon` 标记中断；回调开始后停止该计时器。`execute` 在退出时统一调用 `finish`，遇到 panic 也保留部分结果并向 SDK 返回 `Internal`。`finish` 在关闭 `done` 前固定 `ended` 事件并启动结果保留计时。原插件可重复读取 `Result`，经过 `turn_result_retention_seconds`（默认 3600 秒）后删除轮次。删除后插件按 ID 查询返回 `NotFound`。
 
 `/status` 从登记锁内的本人快照读取阶段和后续排队数。`hooks.Run` 在每次请求准备完成后通知轮次更新实际模型、思考等级与输入估算。`/usage` 由 Profile 的 `usage_enabled` 控制，向 `core.agent.usage` 只传时间区间，实例和用户由 Core 从父调用确定。
 
-Core 通过私有 `agent.tasks.list` 读取跨会话快照，按历史键从 1 编排队位置，摘要只含阶段。`agent.tasks.cancel` 复用 `/stop` 的取消流程。交互轮次退出或插件领取结果后，登记表仅额外保留结束 ID 一个结果保留期，供管理端区分 `already_finished` 与 `not_found`。
+Core 通过私有 `agent.tasks.list` 读取跨会话快照，按历史键从 1 编排队位置，摘要只含阶段。`agent.tasks.cancel` 复用 `/stop` 的取消流程。交互轮次退出后，登记表仅额外保留结束 ID 一个结果保留期，供管理端区分 `already_finished` 与 `not_found`。
 
 普通交互对话的正文发送器由轮次拥有。缓冲 channel 向 SDK Stream 交付增量；关闭当前段并等待回执后再执行工具。执行入口按顺序收集 `ToolCallRecord`，附到本轮最后一个 assistant 条目；普通对话的纯工具轮次也产生条目；插件轮次也保留纯工具操作，省去 `SendMessage` 的候选参数。后续请求将工具安全摘要和 `SendMessage` 的格式摘要、投递回执放入独立的 `user` 角色系统记录，助手正文只保留实际回复，协议私有重放载荷留在当前轮次。
 

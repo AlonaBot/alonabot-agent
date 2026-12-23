@@ -276,6 +276,7 @@ func TestToolSearch(t *testing.T) {
 				}
 				request.Host = client.Host
 				request.Header.Set("Authorization", "Bearer "+client.Token)
+				request.Header.Set("X-Alonabot-Page-Component", "alonabot-agent-official")
 				response, err := http.DefaultClient.Do(request)
 				if err != nil {
 					t.Fatal(err)

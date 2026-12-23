@@ -13,7 +13,10 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/agent/turn"
+	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agent "github.com/AlonaBot/alonabot-agent"
 	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
@@ -75,8 +78,41 @@ func TestModelServices(t *testing.T) {
 
 	// 2. 独立调用方通过 SDK 发起模型服务调用，核对交付与最终结果。
 	caller := modelservicecaller.New()
+	modelservicecaller.RegisterBeforeRun(caller, func(_ *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
+		return hook.RunPatch{Skip: in.Metadata["mode"] == "silent"}, nil
+	})
+	caller.Command("retained").Handle(func(c *sdk.CommandContext) (message.Content, error) {
+		handle, err := modelservicecaller.Run(c, turn.Request{Input: message.Chain{message.Text("quiet")}, Metadata: map[string]string{"mode": "silent"}})
+		if err != nil {
+			return nil, err
+		}
+		first, err := handle.Result(c)
+		if err != nil {
+			return nil, err
+		}
+		restored, err := modelservicecaller.Get(c, handle.ID())
+		if err != nil {
+			return nil, err
+		}
+		status, err := restored.Events(c, func(turn.Event) error { return fmt.Errorf("unexpected replay") })
+		if err != nil {
+			return nil, err
+		}
+		cancelled, err := restored.Cancel(c)
+		if err != nil {
+			return nil, err
+		}
+		second, err := restored.Result(c)
+		if err != nil {
+			return nil, err
+		}
+		if status != turn.Silent || cancelled != status || first.Status != status || !reflect.DeepEqual(first, second) {
+			return nil, fmt.Errorf("events=%s cancel=%s results=%+v, %+v", status, cancelled, first, second)
+		}
+		return message.Text("turn retained"), nil
+	})
 	caller.Command("modelservices").Handle(func(c *sdk.CommandContext) (message.Content, error) {
-		embedded, err := modelservicecaller.Embed(c, llm.EmbedRequest{Inputs: []string{"first", "second"}})
+		embedded, err := modelservicecaller.Embed(c, embedapi.Request{Inputs: []string{"first", "second"}})
 		if err != nil {
 			return nil, err
 		}
@@ -114,6 +150,7 @@ func TestModelServices(t *testing.T) {
 	user := plugintest.User{ID: "owner"}
 	h.Text(plugintest.Private(user.ID), user, "/modelservices").RequireReply(t, "model services passed")
 	requireModelUsage(t, h, from, "vectors", 1, 2)
+	h.Text(plugintest.Private(user.ID), user, "/retained").RequireReply(t, "turn retained")
 
 	// 3. 配置文件关闭内置记忆后，真实对话工具目录中没有 Memory。
 	reply := h.Text(plugintest.Private(user.ID), user, "/ask hello")

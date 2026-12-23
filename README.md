@@ -20,7 +20,7 @@ English · [简体中文](README.zh-CN.md)
 ## Features
 
 - **Multiple model providers** — Connect OpenAI, Anthropic, Gemini, DeepSeek, Ollama, and OpenAI-compatible services; configure retries and fallback chat models.
-- **[Model services for plugins](docs/reference/en/model-services.md)** — Generate text, embed inputs, transcribe or synthesize speech, rerank documents, and answer probability questions.
+- **[Model services for plugins](docs/reference/en/model-services.md)** — Use the `sdk/ai` packages to generate text, embed inputs, transcribe or synthesize speech, rerank documents, and answer probability questions.
 - **Flexible conversations** — Use `/ask`, private chats, or group mentions and replies by default, with optional wake words; optionally keep separate group conversations per member.
 - **Personas and memory** — Choose a persona per configuration profile and maintain persistent chat notes and user profiles.
 - **Images and quoted context** — Read quoted and forwarded message chains, pass images to vision models, or configure image captioning for text-only models.

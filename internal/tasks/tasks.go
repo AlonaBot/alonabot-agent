@@ -20,8 +20,8 @@ const (
 
 var (
 	// AgentTask 固定后台 Agent 任务的声明与业务载荷。
-	AgentTask    = taskapi.Task[ScheduledPrompt](agentTaskName)
-	rawAgentTask = taskapi.Task[taskPayload](agentTaskName)
+	AgentTask    = taskapi.New[ScheduledPrompt](agentTaskName)
+	rawAgentTask = taskapi.New[taskPayload](agentTaskName)
 )
 
 type taskPayload map[string]json.RawMessage

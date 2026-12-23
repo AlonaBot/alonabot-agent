@@ -82,7 +82,7 @@ end
 alonabot check .
 ```
 
-The WebUI fetches management-page HTML, injects its chosen shared scripts and styles, and loads it into a sandboxed iframe. The Agent provides page HTML, `assets/pages.js`, `assets/pages.css`, and business endpoints, using `window.AlonaBot` for shared APIs. Pages identify their original path through `document.baseURI`. Deploy a WebUI supporting page assembly before these pages.
+Core serves the static entries declared in `plugin.yaml` from `internal/pages/assets`. WebUI passes the selected page ID to `pages.js` through `data-page`. Check relative assets and `window.AlonaBot` requests in the WebUI sandbox.
 
 This repository has no `go:generate` entry; edit the owned resources directly.
 

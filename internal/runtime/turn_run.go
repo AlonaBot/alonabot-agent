@@ -9,9 +9,10 @@ import (
 
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
@@ -108,7 +109,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		plainText += turnInstructionHeader + execution.Instruction
 	}
 
-	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	request.Input.Messages[0].Media = execution.Input.Media
 	if err := h.BeforeRun(c, &request); err != nil {
 		return err
@@ -120,7 +121,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	}
 
 	selected = a.Models.Model(request.Input.Model)
-	prompt = request.Input.System
+	runInput := request.Input
 	var turnMessages []provider.Message
 	for _, m := range request.Input.Messages {
 		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
@@ -190,7 +191,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		userIndex = i
 		turnMessages[i].Content = public + header + turnMessages[i].Content
 		plainText = public + header + plainText
-		if h.RunRequestPatched && len(incoming) > 0 {
+		if h.MessagesPatched && len(incoming) > 0 {
 			plainText = turnMessages[i].Content
 		}
 		break
@@ -234,14 +235,14 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	currentMessages := func(request provider.Request) []provider.Message {
 		// 钩子看到图片占位文本；消息未被钩子替换时，各模型尝试再按实际能力附原图或转述。
 		viewTurn := agentcompression.CloneMessages(turnMessages)
-		if !h.RunRequestPatched && userIndex >= 0 {
+		if !h.MessagesPatched && userIndex >= 0 {
 			viewTurn[userIndex].Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), execution.Input.ImagePaths, make([]bool, len(incoming)))
 		}
 		return append(viewTurn, request.Messages...)
 	}
 	prepare := func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		suffix := agentcompression.CloneMessages(turnMessages)
-		if userIndex >= 0 && (!h.RunRequestPatched || len(incoming) > 0) {
+		if userIndex >= 0 && (!h.MessagesPatched || len(incoming) > 0) {
 			current := provider.Message{Role: provider.RoleUser, Content: plainText}
 			h.RestoreImages(model, &current)
 			if model.AcceptsImages() {
@@ -261,7 +262,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		}
 		attempt := c
 		attempt.Context = execution.Run.Generation()
-		model, result, err := h.HookStream(attempt, selected, prompt, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
+		model, result, err := h.HookStream(attempt, selected, runInput, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			if attemptCaption != nil {
@@ -278,14 +279,14 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 
 	// 6. 正文累积到工具边界或轮次结束时，按目标限额分块投递并记录回执。
 	var assistant strings.Builder
-	publish := func(event agentapi.TurnEvent) {
+	publish := func(event turnapi.Event) {
 		event.RequestID = h.Meta.RequestID
 		execution.Publish(event)
 	}
-	round.OnDelivery = func(delivery agentapi.TurnDelivery) {
+	round.OnDelivery = func(delivery turnapi.Delivery) {
 		h.Delivery(delivery)
 		execution.Progress(outcome.Snapshot(h))
-		publish(agentapi.TurnEvent{Kind: agentapi.TurnSent, Delivery: &delivery})
+		publish(turnapi.Event{Kind: turnapi.Sent, Delivery: &delivery})
 	}
 	discardDraft := func(remaining string) {
 		// OnResponse 已记录完整步骤，只从汇总中移除追补作废的后缀。
@@ -307,8 +308,8 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 			return err
 		}
 
-		publish(agentapi.TurnEvent{Kind: agentapi.TurnOutputReady, Text: text})
-		var deliveries []agentapi.TurnDelivery
+		publish(turnapi.Event{Kind: turnapi.OutputReady, Text: text})
+		var deliveries []turnapi.Delivery
 		defer func() { round.RecordBody(deliveries...) }()
 		for _, chunk := range chunks {
 			if !execution.Run.BeginDelivery() {
@@ -337,7 +338,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 				return err
 			}
 		}
-		publish(agentapi.TurnEvent{RunEvent: event})
+		publish(turnapi.Event{RunEvent: event})
 		return nil
 	}
 	emit := func(delta agentmessaging.Delta) error {
@@ -345,7 +346,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 			return flush()
 		}
 		assistant.WriteString(delta.Text)
-		publish(agentapi.TurnEvent{Kind: agentapi.TextDelta, Text: delta.Text})
+		publish(turnapi.Event{Kind: agentapi.TextDelta, Text: delta.Text})
 		return nil
 	}
 	loop := toolloop.Loop{

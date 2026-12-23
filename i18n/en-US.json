@@ -235,7 +235,7 @@
   },
   "config": {
     "default_persona": {"description":"Default persona"},
-    "turn_result_retention_seconds": {"description":"Turn result retention (seconds)","hint":"Use a positive integer. Reading the terminal result removes the turn immediately."},
+    "turn_result_retention_seconds": {"description":"Turn result retention (seconds)","hint":"Use a positive integer. Results can be read repeatedly until this period expires after the turn ends."},
     "history_entries": {"description":"History entries"},
     "mcp_servers": {
       "description": "Legacy MCP servers (migrated to mcp.json)",
@@ -284,7 +284,7 @@
       "hint": "Optional external skills directory in addition to the managed directory. Supports bidirectional editing and deletion on the Skills page; click Reload after manual edits."
     },
     "llm_service_allowed_plugins": {
-      "description": "Plugins allowed to call model services or submit conversation input through RunTurn, FollowUp and Steer"
+      "description": "Plugins allowed to call model services or submit conversation input through turn.Run, FollowUp and Steer"
     },
     "proxy_url": {
       "description": "Default proxy URL",
@@ -788,10 +788,10 @@
     }
   },
   "pages": {
-    "/pages/personas": "Personas",
-    "/pages/mcp": "MCP",
-    "/pages/skills": "Skills",
-    "/pages/memory": "Memory",
-    "/pages/tasks": "User tasks"
+    "personas": "Personas",
+    "mcp": "MCP",
+    "skills": "Skills",
+    "memory": "Memory",
+    "tasks": "User tasks"
   }
 }

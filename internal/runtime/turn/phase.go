@@ -54,7 +54,7 @@ type controlState struct {
 	voidDone         chan error
 	regenerations    int
 	steers           []messaging.TurnInput
-	consumed         []messaging.TurnInput
+	historyInputs    []messaging.TurnInput
 	unknown          bool
 	historyStart     int // historyStart 固定本次生成前的回执边界，仅执行协程读写。
 	round            *messaging.Round
@@ -168,7 +168,7 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 	for _, input := range inputs {
 		builtin.AddAttachments(r.round, catalog, input.Attachments)
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images})
-		r.consumed = append(r.consumed, input)
+		r.historyInputs = append(r.historyInputs, input)
 	}
 	r.historyStart = len(r.round.History)
 	return true
@@ -261,7 +261,7 @@ func (r *Run) EndTool() (bool, error) {
 
 // retainInputs 把收尾时保留的补充要求及图片随本轮原始输入保存。
 func (r *Run) retainInputs(user *memory.Entry, images *[]provider.Image) {
-	for _, input := range r.consumed {
+	for _, input := range r.historyInputs {
 		user.Content += "\n" + input.Text
 		user.References = append(user.References, input.References...)
 		user.ImagePaths = append(user.ImagePaths, input.ImagePaths...)

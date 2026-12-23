@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 // SentDelivery 记录一次完整发送；平台未全部接受时不推断送达的子串。
-func SentDelivery(text string, result *message.SendResult, err error) agentapi.TurnDelivery {
+func SentDelivery(text string, result *message.SendResult, err error) turnapi.Delivery {
 	if result == nil {
 		return newDelivery(text, "", false, nil, err)
 	}
@@ -22,8 +23,8 @@ func SentDelivery(text string, result *message.SendResult, err error) agentapi.T
 }
 
 // newDelivery 汇总尝试正文、确认正文和回执；err 保存没有对应回执的失败。
-func newDelivery(text, accepted string, unknown bool, receipts []Receipt, err error) agentapi.TurnDelivery {
-	delivery := agentapi.TurnDelivery{Text: text, Accepted: accepted, Unknown: unknown}
+func newDelivery(text, accepted string, unknown bool, receipts []Receipt, err error) turnapi.Delivery {
+	delivery := turnapi.Delivery{Text: text, Accepted: accepted, Unknown: unknown}
 	var failures []string
 	for _, receipt := range receipts {
 		if receipt.Error != "" {

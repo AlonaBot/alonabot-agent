@@ -3,7 +3,7 @@ package messaging
 import (
 	"context"
 
-	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/i18n"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -11,7 +11,7 @@ import (
 )
 
 // RecordBody 把逐条正文投递写入聊天历史，只保存平台确认的内容并标明未完整送达的状态。
-func (r *Round) RecordBody(deliveries ...agentapi.TurnDelivery) {
+func (r *Round) RecordBody(deliveries ...turnapi.Delivery) {
 	entry := memory.Entry{Role: provider.RoleAssistant}
 	for _, delivery := range deliveries {
 		entry.Content += delivery.Accepted
