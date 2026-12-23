@@ -222,6 +222,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 
 	// 5. 每次模型尝试按实际模型能力附原图、转述或占位，钩子视图只携带媒体描述。
 	captionModel := a.Models.Model(c.Config().String("image_caption_model"))
+	h.ImagesRequired = len(incoming) > 0 && captionModel == nil
 	restore := a.imageRestorer(h.Records.Context(c), captionModel, incoming, execution.Input.ImagePaths)
 	var attemptCaption *string
 	compression.Compressing = execution.Run.Compressing
