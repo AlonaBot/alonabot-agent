@@ -9,12 +9,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 )
 
 // Embed 校验调用方与向量模型后批量生成同序向量。
 func (a *Engine) Embed(c *sdk.RPCContext, request llm.EmbedRequest) (llm.EmbedResponse, error) {
 	// 1. 在 Provider 请求前完成调用方、输入与模型来源校验。
-	if err := a.generation().AllowModelService(c); err != nil {
+	if err := generation.AllowModelService(c, a.Configuration); err != nil {
 		return llm.EmbedResponse{}, err
 	}
 	if len(request.Inputs) == 0 {

@@ -50,7 +50,7 @@ func Register(p *sdk.Plugin) {
 	coordinator := &compression.Coordinator{Configuration: configuration, Models: registry, Memory: store}
 	dispatcher := &hooks.Dispatcher{Configuration: configuration, Models: registry}
 	engine := &runtime.Engine{Configuration: configuration, Models: registry, Memory: store, Skills: directory, Personas: personaStore, Hooks: dispatcher, Compression: coordinator, Operations: operations}
-	router := &pages.Router{TaskRuns: &engine.TaskRuns, Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
+	router := &pages.Router{ResetRuns: engine.Turns.ResetRuns, TaskRuns: &engine.TaskRuns, Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
 
 	// 2. 保留已发布迁移编号与数据库表名。
 	gormdb.Migrations(p, []gormdb.Migration{

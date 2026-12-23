@@ -720,7 +720,7 @@
       "description": "历史条数"
     },
     "llm_service_allowed_plugins": {
-      "description": "允许调用模型服务的插件"
+      "description": "允许调用模型服务或通过 RunTurn、FollowUp、Steer 提交对话输入的插件"
     },
     "embedding_model": {
       "description": "嵌入模型"

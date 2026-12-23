@@ -35,11 +35,11 @@
 
 除根入口和 `tests/` 外，上述包均位于 `internal/`。
 
-`turn` 包的 `submission.Run` 与 `submission.FollowUp` 在 RPC 内校验输入、读取图片、捕获 `Reentrant()`，仅在 `Continue` 成功后登记轮次。文件、视频和语音（含转发和引用快照内的片段）在提交时以 `FailedPrecondition` 拒绝。Core 校验响应后启动延续。`FollowUp` 复用原会话与历史键，权限取自本次延续，先等前驱 `done` 再申请会话槽。会话排队、记忆、工具目录、策略、授权、确认与模型请求共用延续派生的可取消上下文。等待前驱和会话空位都消耗自身延续期限，超时记录等待原因并标记中断。主动取消优先于中断。
+`RunTurn`、`FollowUp` 和 `Steer` 共用模型服务准入，查询、订阅、领取与取消只核对轮次所有权。`turn` 包的 `submission.Run` 与 `submission.FollowUp` 在 RPC 内校验输入、读取图片、捕获 `Reentrant()`，仅在 `Continue` 成功后登记轮次。文件、视频和语音（含转发和引用快照内的片段）在提交时以 `FailedPrecondition` 拒绝。Core 校验响应后启动延续。`FollowUp` 复用原会话与历史键，权限取自本次延续，先等前驱 `done` 再申请会话槽。会话排队、记忆、工具目录、策略、授权、确认与模型请求共用延续派生的可取消上下文。等待前驱和会话空位都消耗自身延续期限，超时记录等待原因并标记中断。主动取消优先于中断。
 
 服务延续的 `Event()` 为空。格式查询与显式发送使用延续方法携带父调用，禁止本地路径，追补附件按授权来源加入本轮目录。Core 保留插件链、Scopes、SendForbidden、Profile、Actor、默认目标和会话类型；确认沿用原 Actor 和默认目标。跨会话发送遵守会话准入，但实例许可和工具访问按当前 Agent 组件检查，未另查提交插件的许可。重入时跳过钩子。`BeforeRun` 的 `Skip` 使本轮静默结束且不写历史。`BeforeRequest` 替换消息后，插件轮次与交互对话共用 `imageRestorer`，按实际模型恢复图片或缓存的转述。
 
-提交绑定 `Settings.ResetGeneration`。`/new` 取消旧代次任务与队列，旧代次的 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。出队时先核对代次，`BeforeRun` 放行后才持锁复核并读取历史、聊天笔记和可见的发言人档案。请求模型、执行每个工具及发送前均复核代次；`turn.Call.SendTo` 持会话锁完成核对与投递，压缩检查点发布和 `AppendImages` 写入时也复核原代次，失效时轮次报告 `FailedPrecondition`。
+提交绑定 `Settings.ResetGeneration`。管理页清空会话与 `/new` 共用 `ResetConversation`，取消旧代次任务与队列，旧代次的 `FollowUp` 返回 `FailedPrecondition`，`Steer` 返回 `rejected`。出队时先核对代次，`BeforeRun` 放行后才持锁复核并读取历史、聊天笔记和可见的发言人档案。请求模型、执行每个工具及发送前均复核代次；`turn.Call.SendTo` 持会话锁完成核对与投递，压缩检查点发布和 `AppendImages` 写入时也复核原代次，失效时轮次报告 `FailedPrecondition`。
 
 `toolloop.Loop.Run` 持有整轮消息、工具计数和已加载目录。每次请求前按顺序追加转向；最后一段投递后，`turn.Run.BeginModel` 在锁内取走迟到输入或关闭接收。正文和富消息经 `Round.OnDelivery` 直接记录投递尝试并发布 `sent`。轮次历史只记平台接受的内容，无 ID 也保留；部分成功按物理回执筛选完整片段。
 

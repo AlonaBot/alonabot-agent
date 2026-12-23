@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
@@ -117,7 +116,7 @@ func (a *Store) SetReasoningLevel(c context.Context, session, model, level strin
 }
 
 // ResetConversation 在会话锁内递增代次并清空 Core 历史、目录与图片，阻止旧轮次重新追加。
-func (a *Store) ResetConversation(c *sdk.CommandContext, session string, cancelOld func(context.Context, string, uint64)) error {
+func (a *Store) ResetConversation(c context.Context, session string, cancelOld func(context.Context, string, uint64)) error {
 	lock := a.SessionLock(session)
 	lock.Lock()
 	defer lock.Unlock()
@@ -132,7 +131,7 @@ func (a *Store) ResetConversation(c *sdk.CommandContext, session string, cancelO
 	}
 	cancelOld(c, session, generation)
 	if err := conversationapi.Clear(c, session); err != nil {
-		return err
+		return fmt.Errorf("clear conversation: %w", err)
 	}
 	db, err := gormdb.Open(c)
 	if err != nil {

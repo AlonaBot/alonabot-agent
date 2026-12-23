@@ -13,7 +13,7 @@
 | `runtime/dispatch` | 叶子包 |
 | `runtime/generation` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records` |
 | `runtime/toolloop` | `hooks`、`memory`、`messaging`、`models`、`provider`、`runtime/turn`、`tools`、`tools/builtin` |
-| `runtime/turn` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`runtime/dispatch`、`tools`、`tools/builtin` |
+| `runtime/turn` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`runtime/dispatch`、`runtime/generation`、`tools`、`tools/builtin` |
 | `pages` | `httpapi`、`mcp`、`memory`、`personas`、`skills`、`tasks` |
 | `hooks` | `compression`、`config`、`memory`、`models`、`provider`、`records`、`tools`、`tools/builtin` |
 | `compression` | `config`、`memory`、`models`、`provider` |

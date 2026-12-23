@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -111,24 +112,14 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 }
 
 // PageConversation 分页返回 Core 保存的原始条目 JSON，或串行清空指定会话。
-func (a *Store) PageConversation(r *http.Request) (any, error) {
+func (a *Store) PageConversation(r *http.Request, cancelOld func(context.Context, string, uint64)) (any, error) {
 	query := r.URL.Query()
 	key := query.Get("key")
 	if r.Method == http.MethodDelete {
 		if strings.TrimSpace(key) == "" {
 			return nil, errcode.InvalidArgument.New("key is required")
 		}
-		db, err := gormdb.Open(r.Context())
-		if err != nil {
-			return nil, err
-		}
-		lock := a.SessionLock(key)
-		lock.Lock()
-		defer lock.Unlock()
-		if err := conversationapi.Clear(r.Context(), key); err != nil {
-			return nil, fmt.Errorf("clear conversation: %w", err)
-		}
-		if err := db.WithContext(r.Context()).Delete(&Record{Key: key}).Error; err != nil {
+		if err := a.ResetConversation(r.Context(), key, cancelOld); err != nil {
 			return nil, err
 		}
 		return struct{}{}, nil
