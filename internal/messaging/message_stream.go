@@ -4,16 +4,22 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"slices"
+	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
+	"github.com/AlonaBot/AlonaBot/contracts/markdown"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 type bodyStream struct {
-	chunks  chan string
-	done    chan struct{}
-	results []message.StreamMessage
-	err     error
+	generation context.Context
+	chunks     chan string
+	done       chan struct{}
+	results    []message.StreamMessage
+	err        error
 }
 
 // StreamConversation 按工具边界结束当前 Stream，等待投递回执后继续执行工具。
@@ -28,6 +34,9 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 		close(body.chunks)
 		<-body.done
 		r.recordBody(body.results, body.err, delivery)
+		if body.err == nil && r.canEditMarkdown() {
+			r.renderBody(body)
+		}
 		return body.err
 	}
 	emit := func(delta Delta) error {
@@ -38,20 +47,19 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 			return nil
 		}
 		if current == nil {
-			generation := delta.Generation
-			body := &bodyStream{chunks: make(chan string, 1), done: make(chan struct{})}
+			body := &bodyStream{generation: delta.Generation, chunks: make(chan string, 1), done: make(chan struct{})}
 			current = body
 			// 每段只有 Stream 读取协程；关闭 chunks 结束正文，done 发布完整回执。
 			go func() {
 				body.results, body.err = r.conversation.Stream(func(ctx context.Context) (string, error) {
-					if err := generation.Err(); err != nil {
+					if err := body.generation.Err(); err != nil {
 						return "", err
 					}
 					select {
-					case <-generation.Done():
-						return "", generation.Err()
+					case <-body.generation.Done():
+						return "", body.generation.Err()
 					case text, ok := <-body.chunks:
-						if err := generation.Err(); err != nil {
+						if err := body.generation.Err(); err != nil {
 							return "", err
 						}
 						if !ok {
@@ -78,6 +86,45 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 	}
 	err := run(emit)
 	return errors.Join(err, finish())
+}
+
+func (r *Round) canEditMarkdown() bool {
+	return !r.scheduled && slices.ContainsFunc(r.conversation.Event().Capabilities, func(c message.Capability) bool {
+		return c.Name == adapterops.EditCapability && c.Supported
+	}) && slices.ContainsFunc(r.description.Formats, func(f message.MessageFormat) bool {
+		return f.Name == string(message.StandardMarkdown) && f.Status == message.SupportSupported
+	})
+}
+
+// renderBody 只更新已确认消息的显示，编辑回执不参与正文历史和投递判定。
+func (r *Round) renderBody(body *bodyStream) {
+	inCode := false
+	for _, part := range body.results {
+		// 从代码块中间开始的消息缺少开围栏，单独解析会误删代码里的格式符，保留原文。
+		continued := inCode
+		if strings.Count(part.Text, "```")%2 == 1 {
+			inCode = !inCode
+		}
+		if part.Ref == "" || part.Unknown || part.Accepted != part.Text || continued {
+			continue
+		}
+		// 与 Core 使用同一解析器，只为实际生成的格式实体发起编辑。
+		rich, err := markdown.RichText(part.Text)
+		if err != nil {
+			slog.Warn("Agent could not render streamed Markdown", "ref", part.Ref, "error", err)
+			continue
+		}
+		if len(rich.Entities) == 0 {
+			continue
+		}
+		if body.generation.Err() != nil || r.context.Err() != nil {
+			return
+		}
+		result, err := r.conversation.Edit(part.Ref, message.Markdown(part.Text))
+		if err != nil || result.Status != message.SendAccepted {
+			slog.Warn("Agent could not confirm the streamed Markdown edit", "ref", part.Ref, "receipt", SendReceipt(result, err))
+		}
+	}
 }
 
 // recordBody 逐条报告平台消息的投递记录，并合并为一条历史。
