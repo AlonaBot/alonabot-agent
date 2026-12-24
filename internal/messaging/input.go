@@ -175,7 +175,7 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 			input.Media[len(input.Media)-1].MIME = image.MediaType
 		}
 		input.ImagePaths = append(input.ImagePaths, at)
-		fmt.Fprintf(&input.text, "\n[image: %s%s]\n", at, input.localPath(c, value.Source, "image."+strings.TrimPrefix(image.MediaType, "image/")))
+		fmt.Fprintf(&input.text, "\n[image: %s%s]\n", at, input.localPath(c, value.Source, ""))
 	case message.ForwardSegment:
 		for index, item := range value.Items {
 			path := fmt.Sprintf("%s.nodes[%d]", at, index)
