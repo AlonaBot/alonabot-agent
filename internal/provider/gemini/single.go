@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/decision"
 )
 
 // Embed 按输入顺序返回向量。单条输入走 embedContent，多条走批量接口；部分中转没有批量接口（HTTP 404），此时改为逐条请求。
@@ -202,4 +204,26 @@ func (c *GeminiProvider) audioParts(ctx context.Context, model string, parts []m
 		return nil, usage, fmt.Errorf("provider stopped audio generation%s", c.connection.ErrorMessage(candidate.FinishReason))
 	}
 	return candidate.Content.Parts, usage, nil
+}
+
+// Decide 提交一组文字问题，答案校验失败时仍返回上游报告的用量。
+func (c *GeminiProvider) Decide(ctx context.Context, model, input string, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
+	request := map[string]any{"model": model, "input": input, "questions": decision.Questions(questions, false)}
+	var result struct {
+		Answers decision.Answers
+		Usage   struct {
+			Input  *int `json:"total_input_tokens"`
+			Output *int `json:"total_output_tokens"`
+		}
+	}
+	err := c.connection.SingleJSON(ctx, "decisions", request, &result)
+	var usage *provider.Usage
+	if result.Usage.Input != nil || result.Usage.Output != nil {
+		usage = &provider.Usage{InputTokens: result.Usage.Input, OutputTokens: result.Usage.Output}
+	}
+	if err != nil {
+		return nil, usage, err
+	}
+	answers, err := result.Answers.Parse(questions)
+	return answers, usage, err
 }

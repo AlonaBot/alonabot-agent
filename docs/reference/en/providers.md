@@ -10,7 +10,11 @@ Global `cooldown_enabled` defaults to true. Each provider's `cooldown` can `inhe
 
 When all keys are cooling down or retryable failures exhaust the budget, Agent tries `fallback_chat_models` in order, using each model's own budget and context window. It skips models whose `input_modalities` do not cover the request's media. Delivery of text or a tool call stops automatic replay. For `llm.Generate`, `agent.Run` and their streaming variants, leaving `Model` empty enables fallback. An explicit `Model` requires `Fallback: true` to enable it.
 
-Discovering models for a configured provider syncs its capabilities. Use `POST /models/capabilities/sync` to sync all models and `GET /models/capabilities` to inspect effective values and sources. Manual settings take precedence over provider declarations, then models.dev. For ambiguous matches, use `GET /models/catalog/search?q=model` to find a full ID, set `catalog_entry`, and sync again.
+Agent stores the models.dev catalog and its ETag together in `models.dev.json.gz` in the plugin data directory. On activation, Agent downloads the catalog only if the local copy is missing or damaged. Opening the model list checks for updates in the background. A manual sync (`POST /models/capabilities/sync`) checks for updates before matching all configured models. If an update fails, Agent keeps using the local copy. `GET /models/catalog/search?q=model` searches the local copy. If no usable copy exists, search waits for a download and shares any download already in progress. To resolve an ambiguous match, set `catalog_entry` to a full ID from the results and sync again.
+
+To suggest a model type, Agent compares the full model ID with catalog IDs and `canonical_model_id` values, then tries the last path segment. Matching ignores case. Providers that omit the type are skipped. If the remaining providers disagree, no type is available, or the catalog is still downloading, Agent infers the type from the name. When the first download finishes, the WebUI appends newly matching models without moving the ones already shown.
+
+On activation, Agent syncs capabilities in the background for new models and models without a valid sync record. Opening a configured provider’s model list also refreshes its capabilities. You can use a model immediately after saving. Subsequent requests pick up the synced values as they become available. `GET /models/capabilities` shows effective values and their sources. Manual settings take precedence over provider declarations, followed by models.dev.
 
 - `context_window` and `max_output_tokens` default to `0` for automatic resolution. An unknown window uses the history entry count. An unknown output limit uses 2048 tokens. Set `max_output_tokens: 2048` to pin that limit. Migration removes `max_tokens`, copying its value only when it differs from 2048 and the new key is absent.
 - `tool_call` and `structured_output` are for display only. The default `auto` uses synced values. Choose `supported` or `unsupported` to override them.
@@ -28,7 +32,7 @@ Set `models[].type` to a task the model supports. Every protocol supports `chat`
 | --- | --- |
 | `openai`, `openai-responses` | `embedding` → `embeddings`, `speech_to_text` → `audio/transcriptions`, `text_to_speech` → `audio/speech`, `rerank` → `rerank`, `decision` → `decisions` |
 | `openai-compatible` | Same embedding, speech and reranking paths as above, `decision` → `systemone` |
-| `gemini-generate-content` | `embedding` → `models/{id}:embedContent` for a single input and `models/{id}:batchEmbedContents` for several (falls back to one request per input on HTTP 404), `speech_to_text` and `text_to_speech` → `models/{id}:generateContent` |
+| `gemini-generate-content` | `embedding` → `models/{id}:embedContent` for a single input and `models/{id}:batchEmbedContents` for several (falls back to one request per input on HTTP 404), `speech_to_text` and `text_to_speech` → `models/{id}:generateContent`, `decision` → `decisions` |
 | `ollama-chat` | `embedding` → `api/embed` |
 | `anthropic-messages` | Chat only |
 
@@ -40,5 +44,6 @@ Add a `decision` model to answer yes/no questions, choose a category or score th
 
 - **System One** uses `openai-compatible`. Set `base_url` to `https://api.typesafe.ai/v1` for TypeSafe or `https://openrouter.ai/api/v1` for OpenRouter. For a model such as `jev-latest`, Agent sends `state` and a `questions` object keyed by name to `systemone`. Yes/no questions use `noul`. Choices and score levels use `criteria`.
 - **OpenAI Decisions** uses `openai` or `openai-responses`. Agent sends `input` and an array of named `questions` to `decisions`. Yes/no questions use `predicate`. Choice and score questions use `choices` and `levels`, respectively. Answers must echo the names in request order.
+- **Gemini Decisions** uses `gemini-generate-content`. Set `base_url` to `https://generativelanguage.googleapis.com/v1beta` and choose a model such as `gemini-decision-2`. Agent posts the text in `input` and a `questions` object to `decisions`. Gemini accepts question names of up to 64 characters using only `[A-Za-z0-9_-]`.
 
-Both formats allow a refusal for an individual question. A choice reports the most likely option. A score is the probability-weighted mean of levels numbered from zero. If a plugin uses a chat model to estimate probabilities, those estimates are self-reported and uncalibrated.
+System One and OpenAI Decisions allow individual refusals. Gemini returns HTTP 400 if its safety policy blocks the input. A choice reports the most likely option. A score is the probability-weighted mean of levels numbered from zero. If a plugin uses a chat model to estimate probabilities, those estimates are self-reported and uncalibrated.

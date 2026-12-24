@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync"
@@ -27,7 +26,7 @@ func TestModelServices(t *testing.T) {
 	// 1. 脚本化 Provider 返回乱序向量及两段文本，并捕获对话工具。
 	var mu sync.Mutex
 	var tools json.RawMessage // 由 Provider Handler 写入，主测试读取时持锁。
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 		if _, present := r.Header["Authorization"]; present {
 			t.Error("keyless request sent an authorization header")
 		}
@@ -61,7 +60,7 @@ func TestModelServices(t *testing.T) {
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
 		}
 		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	}))
+	})
 	defer upstream.Close()
 	p := agent.New()
 	configuration, err := json.Marshal(map[string]any{

@@ -2,7 +2,8 @@
 //
 // # 包的组成
 //
-// [Registry] 按配置顺序组织模型，[Registry.SyncCapabilities] 持久化并发布能力。
+// [Registry] 按配置顺序组织模型，[Registry.Activate] 补齐能力，[Registry.SyncCapabilities] 手动更新。
+// [Registry.DiscoverModels] 与 [Registry.SearchCatalog] 共用本地压缩目录。
 // [Registry.RetryStream] 按模型和密钥执行重试与回退，每次尝试向 Core 上报用量。
 // [Registry] 按所选 [Model] 上报单次服务调用，[Registry.Decide] 统一专用决策和对话估计的答案。
 package models

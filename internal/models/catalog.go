@@ -1,10 +1,8 @@
 package models
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -30,8 +28,9 @@ type catalogModel struct {
 	Canonical  string `json:"canonical_model_id"`
 	Limit      struct{ Context, Output int }
 	Modalities struct{ Input []string }
-	Tool       *bool `json:"tool_call"`
-	Structured *bool `json:"structured_output"`
+	Tool       *bool  `json:"tool_call"`
+	Structured *bool  `json:"structured_output"`
+	Type       string `json:"type"`
 }
 
 type catalogEntry struct {
@@ -104,34 +103,6 @@ func scanCatalog(r io.Reader, visit func(catalogVendor) bool) error {
 	return nil
 }
 
-// fetchCatalog 用根代理拉取公共目录；304 时保留对应模型的已存匹配。
-func (a *Registry) fetchCatalog(ctx context.Context, tag string, visit func(catalogVendor) bool) (string, bool, error) {
-	client := newProviderClient(provider.Connection{ProxyURL: a.proxyURL})
-	defer client.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, catalogURL, nil)
-	if err != nil {
-		return "", false, err
-	}
-	if tag != "" {
-		req.Header.Set("If-None-Match", tag)
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return "", false, fmt.Errorf("models.dev: %s", modelProbeError(err, "Catalog request"))
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode == http.StatusNotModified && tag != "" {
-		return tag, true, nil
-	}
-	if res.StatusCode != http.StatusOK {
-		return "", false, fmt.Errorf("models.dev: HTTP %d", res.StatusCode)
-	}
-	if err := scanCatalog(res.Body, visit); err != nil {
-		return "", false, fmt.Errorf("decode models.dev: %w", err)
-	}
-	return res.Header.Get("ETag"), false, nil
-}
-
 // entry 将供应商内的模型键转换为可手工指定的完整路径。
 func (v catalogVendor) entry(id string) catalogEntry {
 	m := v.Models[id]
@@ -142,7 +113,26 @@ func (v catalogVendor) entry(id string) catalogEntry {
 func (a *Registry) SearchCatalog(w http.ResponseWriter, r *http.Request) {
 	q := normalize(r.URL.Query().Get("q"))
 	entries := []catalogEntry{}
-	_, _, err := a.fetchCatalog(r.Context(), "", func(v catalogVendor) bool {
+	select {
+	case <-r.Context().Done():
+		return
+	case <-a.capabilities.ready:
+	}
+	file := a.capabilities.readCatalog()
+	if file == nil {
+		d := a.updateCatalog(nil)
+		select {
+		case <-r.Context().Done():
+			return
+		case <-d.done:
+			file = d.file
+		}
+		if file == nil {
+			agenthttpapi.WriteModelError(w, http.StatusBadGateway, d.err.Error())
+			return
+		}
+	}
+	err := file.scan(func(v catalogVendor) bool {
 		for _, id := range slices.Sorted(maps.Keys(v.Models)) {
 			e := v.entry(id)
 			if strings.Contains(normalize(e.ID), q) || strings.Contains(normalize(e.Name), q) || strings.Contains(normalize(e.Canonical), q) {
@@ -263,6 +253,8 @@ func (x *matcher) resolve() catalogMatch {
 			return choose(e, method)
 		}
 	}
-	result.Candidates = slices.Sorted(maps.Keys(candidates))
+	if len(candidates) > 0 {
+		result.Candidates = slices.Sorted(maps.Keys(candidates))
+	}
 	return result
 }

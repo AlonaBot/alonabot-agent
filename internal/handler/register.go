@@ -115,10 +115,12 @@ func Register(p *sdk.Plugin) {
 		return nil
 	})
 	p.OnActivated(func(ctx context.Context) {
+		registry.Activate(ctx)
 		engine.Turns.Recover(ctx)
 		operations.PublishOperations(ctx)
 	})
 	p.OnStop(func(ctx context.Context) error {
+		registry.Stop()
 		return errors.Join(engine.Turns.Stop(ctx), connections.CloseMCP(ctx))
 	})
 

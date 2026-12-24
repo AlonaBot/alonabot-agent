@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +20,7 @@ import (
 func TestScheduledReminderTime(t *testing.T) {
 	// TriggerTask 以 Core 测试时钟作为计划时间，Agent 仍使用主机时钟。
 	planned := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 		var request struct{ Messages []struct{ Content string } }
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -38,7 +37,7 @@ func TestScheduledReminderTime(t *testing.T) {
 		if _, err := fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"); err != nil {
 			t.Error(err)
 		}
-	}))
+	})
 	defer upstream.Close()
 	p := agent.New()
 	p.Command("remind").Handle(func(c *sdk.CommandContext) error {

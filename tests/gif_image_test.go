@@ -12,7 +12,6 @@ import (
 	"image/gif"
 	"image/png"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -71,7 +70,7 @@ func TestGIFImages(t *testing.T) {
 			// 2. 脚本化上游捕获真实协议图片，分别响应视觉、转述和文本模型。
 			var mu sync.Mutex
 			var requests []gifModelRequest
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 				var request gifModelRequest
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 					t.Error(err)
@@ -89,7 +88,7 @@ func TestGIFImages(t *testing.T) {
 				if _, err := fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", reply); err != nil {
 					t.Error(err)
 				}
-			}))
+			})
 			defer upstream.Close()
 			p := agent.New()
 			if test.legacy {
