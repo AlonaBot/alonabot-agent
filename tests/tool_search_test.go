@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
+	"github.com/AlonaBot/AlonaBot/sdk/conversation"
 	agent "github.com/AlonaBot/alonabot-agent"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
@@ -241,6 +243,16 @@ func TestToolSearch(t *testing.T) {
 
 			// 2. 默认搜索模式通过省略配置启用，关闭模式显式覆盖。
 			p := agent.New()
+			p.HTTP(http.MethodGet, "/test/history").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				stored, _, _, err := conversation.List(r.Context(), r.URL.Query().Get("key"), 0)
+				entries := make([]json.RawMessage, 0, len(stored))
+				for _, item := range stored {
+					entries = append(entries, item.Entry)
+				}
+				if err := errors.Join(err, json.NewEncoder(w).Encode(entries)); err != nil {
+					t.Error(err)
+				}
+			}))
 			caller := modelservicecaller.New()
 			modelservicecaller.RegisterInspectionTool(caller)
 
@@ -267,7 +279,7 @@ func TestToolSearch(t *testing.T) {
 			}
 			harness.Text(chat, user, "/ask next turn").RequireReply(t, "done")
 
-			// 3. 通过真实管理接口读取原始持久条目，核对 tool_calls 序列化与脱敏。
+			// 3. 经测试入口读取 Core 保存的原始条目，核对 tool_calls 序列化与脱敏。
 			client := harness.DebugClient()
 			get := func(path string) []byte {
 				t.Helper()
@@ -289,36 +301,29 @@ func TestToolSearch(t *testing.T) {
 				}
 				return raw
 			}
-			const historyPath = "/plugins/alonabot-agent-official/pages/conversations"
-			var directory struct {
-				Conversations []struct {
-					Key string `json:"key"`
-				} `json:"conversations"`
+			var directory []struct {
+				Key string `json:"key"`
 			}
-			if err := json.Unmarshal(get(historyPath), &directory); err != nil {
+			if err := json.Unmarshal(get("/api/v3/plugins/alonabot-agent-official/conversations"), &directory); err != nil {
 				t.Fatal(err)
 			}
-			if len(directory.Conversations) != 1 {
+			if len(directory) != 1 {
 				t.Fatalf("directory=%+v", directory)
 			}
-			raw := get(historyPath + "?key=" + url.QueryEscape(directory.Conversations[0].Key))
+			raw := get("/plugins/alonabot-agent-official/test/history?key=" + url.QueryEscape(directory[0].Key))
 			if strings.Contains(string(raw), "Reply to the current speaker") {
 				t.Error("speaker reminder persisted in history")
 			}
 			if !strings.Contains(string(raw), `"tool_calls"`) || strings.Contains(string(raw), secret) {
 				t.Fatalf("persisted tool history=%s", raw)
 			}
-			var history struct {
-				Entries []struct {
-					Entry memory.Entry `json:"entry"`
-				} `json:"entries"`
-			}
+			var history []memory.Entry
 			if err := json.Unmarshal(raw, &history); err != nil {
 				t.Fatal(err)
 			}
 			var records []memory.ToolCallRecord
-			for _, entry := range history.Entries {
-				records = append(records, entry.Entry.ToolCalls...)
+			for _, entry := range history {
+				records = append(records, entry.ToolCalls...)
 			}
 
 			if len(records) != 9 || records[6].Name != "Memory" || records[7].Name != echo || records[8].Status != "error" {
@@ -331,6 +336,12 @@ func TestToolSearch(t *testing.T) {
 			}
 			if requests.Load() != 9 || mcpCalls.Load() != 1 {
 				t.Fatalf("requests=%d MCP calls=%d", requests.Load(), mcpCalls.Load())
+			}
+
+			// 4. 管理后台清除对话后，Core 不再保留该会话的条目。
+			manage(t, harness, http.MethodDelete, "/plugins/alonabot-agent-official/pages/api/conversation?key="+url.QueryEscape(directory[0].Key), nil)
+			if rest := get("/api/v3/plugins/alonabot-agent-official/conversations"); strings.TrimSpace(string(rest)) != "[]" {
+				t.Fatalf("conversation survived clearing: %s", rest)
 			}
 		})
 	}

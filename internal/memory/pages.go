@@ -2,25 +2,13 @@ package memory
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
-	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 )
-
-// Record 登记本插件写入的完整会话键，正文和 tool_calls 保存在 Core 条目中。
-type Record struct {
-	Key string `gorm:"primaryKey;autoIncrement:false" json:"key"`
-}
-
-// TableName 保留已发布的数据库表名，使包和类型重命名继续读取原有记录。
-func (Record) TableName() string { return "conversation_record" }
 
 // PageMemory 按管理页输入读取、替换或删除记忆，写入仍遵循既有条目与长度校验。
 func (a *Store) PageMemory(r *http.Request) (any, int, error) {
@@ -111,80 +99,11 @@ func (a *Store) PageMemory(r *http.Request) (any, int, error) {
 	return record, http.StatusOK, err
 }
 
-// PageConversation 分页返回 Core 保存的原始条目 JSON，或串行清空指定会话。
+// PageConversation 串行清空指定会话的历史与图片，并停止仍在生成的旧轮次。
 func (a *Store) PageConversation(r *http.Request, cancelOld func(context.Context, string, uint64)) (any, error) {
-	query := r.URL.Query()
-	key := query.Get("key")
-	if r.Method == http.MethodDelete {
-		if strings.TrimSpace(key) == "" {
-			return nil, errcode.InvalidArgument.New("key is required")
-		}
-		if err := a.ResetConversation(r.Context(), key, cancelOld); err != nil {
-			return nil, err
-		}
-		return struct{}{}, nil
+	key := r.URL.Query().Get("key")
+	if strings.TrimSpace(key) == "" {
+		return nil, errcode.InvalidArgument.New("key is required")
 	}
-	if key == "" {
-		db, err := gormdb.Open(r.Context())
-		if err != nil {
-			return nil, err
-		}
-		records := []Record{}
-		if err := db.WithContext(r.Context()).Order("key").Find(&records).Error; err != nil {
-			return nil, err
-		}
-		existing := make([]Record, 0, len(records))
-		for _, record := range records {
-			exists, err := func() (bool, error) {
-				// 与会话追加和 reset 串行，空目录清理不会删掉刚登记的新会话。
-				lock := a.SessionLock(record.Key)
-				lock.Lock()
-				defer lock.Unlock()
-				entries, _, _, err := conversationapi.List(r.Context(), record.Key, 0)
-				if err != nil {
-					return false, fmt.Errorf("check conversation directory: %w", err)
-				}
-				if len(entries) == 0 {
-					return false, db.WithContext(r.Context()).Delete(&record).Error
-				}
-				return true, nil
-			}()
-			if err != nil {
-				return nil, err
-			}
-			if exists {
-				existing = append(existing, record)
-			}
-		}
-
-		records = existing
-		return struct {
-			Conversations []Record `json:"conversations"`
-		}{records}, err
-	}
-	var from uint64
-	if raw := query.Get("from_seq"); raw != "" {
-		var err error
-		from, err = strconv.ParseUint(raw, 10, 64)
-		if err != nil {
-			return nil, errcode.InvalidArgument.New("from_seq must be an unsigned integer")
-		}
-	}
-	entries, next, more, err := conversationapi.List(r.Context(), key, from)
-	if err != nil {
-		return nil, fmt.Errorf("list conversation: %w", err)
-	}
-	type entry struct {
-		Seq   uint64          `json:"seq"`
-		Entry json.RawMessage `json:"entry"`
-	}
-	listed := make([]entry, 0, len(entries))
-	for _, stored := range entries {
-		listed = append(listed, entry{stored.Seq, stored.Entry})
-	}
-	return struct {
-		Entries []entry `json:"entries"`
-		NextSeq uint64  `json:"next_seq"`
-		More    bool    `json:"more"`
-	}{listed, next, more}, nil
+	return struct{}{}, a.ResetConversation(r.Context(), key, cancelOld)
 }

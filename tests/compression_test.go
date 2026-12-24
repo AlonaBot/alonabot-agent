@@ -89,7 +89,7 @@ func TestContextCompression(t *testing.T) {
 		h.Text(chat, owner, fmt.Sprintf("/ask marker-%d %s", i, strings.Repeat("important detail ", 1500))).RequireReply(t, "answer")
 	}
 
-	// 2. 下一轮从 Core 重建压缩视图；原始正文与检查点都能通过 Agent 的真实页面接口读取。
+	// 2. 下一轮从 Core 重建压缩视图；原始正文与检查点都留在 Core 历史中。
 	h.Text(chat, owner, "/ask continue").RequireReply(t, "answer")
 	mu.Lock()
 	last, err := json.Marshal(requests[len(requests)-1]["messages"])
@@ -115,35 +115,13 @@ func TestContextCompression(t *testing.T) {
 	if smallCalls < 2 || !focused || !strings.Contains(string(last), "Earlier conversation summary") {
 		t.Fatalf("summary not reused: calls=%d focused=%v messages=%s", smallCalls, focused, last)
 	}
-	const historyPath = "/plugins/alonabot-agent-official/pages/api/conversation"
-	var directory struct {
-		Conversations []struct {
-			Key string `json:"key"`
-		} `json:"conversations"`
+	var directory []struct {
+		Entries int `json:"entries"`
 	}
-	getManagement(t, h, historyPath, &directory)
-	if len(directory.Conversations) != 1 {
-		t.Fatalf("conversation directory = %+v", directory)
-	}
-	var history struct {
-		Entries []struct {
-			Entry struct {
-				Role     string
-				Category string `json:"kind,omitempty"`
-				Content  string
-			}
-		} `json:"entries"`
-	}
-	getManagement(t, h, historyPath+"?key="+url.QueryEscape(directory.Conversations[0].Key), &history)
-	foundOriginal, checkpoints := false, 0
-	for _, entry := range history.Entries {
-		foundOriginal = foundOriginal || entry.Entry.Content == original
-		if entry.Entry.Category == "context_compaction" {
-			checkpoints++
-		}
-	}
-	if !foundOriginal || checkpoints < 2 {
-		t.Fatalf("stored history lost original or checkpoints: original=%v checkpoints=%d", foundOriginal, checkpoints)
+	getManagement(t, h, "/api/v3/plugins/alonabot-agent-official/conversations", &directory)
+	// 11 轮问答各两条，压缩只追加检查点，不删原文。
+	if len(directory) != 1 || directory[0].Entries < 11*2+2 {
+		t.Fatalf("stored history lost original or checkpoints: %+v", directory)
 	}
 	requireModelUsage(t, h, from, "small", smallCalls, expectedSmallInputTokens)
 
