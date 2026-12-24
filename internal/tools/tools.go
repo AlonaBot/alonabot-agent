@@ -417,7 +417,7 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 		} else {
 			var invoked toolapi.Result
 			invoked, failure = toolapi.Invoke(ctx, t.original, arguments)
-			result, deliveries = invoked.Raw, invoked.Deliveries
+			result, deliveries = invoked.Content, invoked.Deliveries
 		}
 		if t.confirm {
 			status := approvalStatus(failure)
