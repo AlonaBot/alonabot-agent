@@ -22,20 +22,16 @@ const (
 
 // parseSkill 校验单个 YAML frontmatter 与名称、描述约束，保留完整技能正文。
 func parseSkill(content []byte) (Skill, error) {
-	// 1. 分隔符必须独占一行；正文保留分隔符之后的原文。
-	frontmatter, ok := bytes.CutPrefix(content, []byte(skillDelimiter))
-	if !ok {
-		return Skill{}, fmt.Errorf("missing frontmatter")
-	}
-	end := bytes.Index(frontmatter, []byte("\n"+skillDelimiter))
-	if end < 0 {
-		return Skill{}, fmt.Errorf("missing closing frontmatter delimiter")
+	// 1. 分隔符必须独占一行；Windows 换行统一为 LF，正文保留分隔符之后的内容。
+	frontmatter, body, err := splitFrontmatter(bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n")))
+	if err != nil {
+		return Skill{}, err
 	}
 	var metadata struct {
 		Name        yaml.Node `yaml:"name"`
 		Description yaml.Node `yaml:"description"`
 	}
-	decoder := yaml.NewDecoder(bytes.NewReader(frontmatter[:end+1]))
+	decoder := yaml.NewDecoder(bytes.NewReader(frontmatter))
 	if err := decoder.Decode(&metadata); err != nil {
 		return Skill{}, fmt.Errorf("decode frontmatter: %w", err)
 	}
@@ -59,7 +55,20 @@ func parseSkill(content []byte) (Skill, error) {
 	if descriptionNode.Tag != yamlStringTag || strings.TrimSpace(description) == "" || utf8.RuneCountInString(description) > skillDescriptionLimit {
 		return Skill{}, fmt.Errorf("description must contain 1 to %d characters", skillDescriptionLimit)
 	}
-	return Skill{name: name, description: description, body: string(frontmatter[end+1+len(skillDelimiter):])}, nil
+	return Skill{name: name, description: description, body: string(body)}, nil
+}
+
+// splitFrontmatter 分开 YAML 头和正文，缺少任一分隔行时返回错误。
+func splitFrontmatter(content []byte) (frontmatter, body []byte, err error) {
+	rest, ok := bytes.CutPrefix(content, []byte(skillDelimiter))
+	if !ok {
+		return nil, nil, fmt.Errorf("missing frontmatter")
+	}
+	end := bytes.Index(rest, []byte("\n"+skillDelimiter))
+	if end < 0 {
+		return nil, nil, fmt.Errorf("missing closing frontmatter delimiter")
+	}
+	return rest[:end+1], rest[end+1+len(skillDelimiter):], nil
 }
 
 // resolveSkillAlias 展开 YAML 别名以保留原值的字符串类型校验。
@@ -83,27 +92,31 @@ func validSkillName(name string) bool {
 	return true
 }
 
-// buildSkillMarkdown 构造标准 frontmatter 与正文，复用技能解析入口完成全部内容校验。
-func buildSkillMarkdown(name, description, body string) ([]byte, error) {
-	name = strings.TrimSpace(name)
-	description = strings.TrimSpace(description)
-
-	header, err := yaml.Marshal(struct {
-		Name        string `yaml:"name"`
-		Description string `yaml:"description"`
-	}{Name: name, Description: description})
+// buildSkillMarkdown 为 Markdown 补上技能名和简介；自带的文件头保留其余字段。
+// 没有写简介时取正文第一段的首行，全是标题时取第一个标题。
+func buildSkillMarkdown(name, markdown string) ([]byte, error) {
+	markdown = strings.ReplaceAll(markdown, "\r\n", "\n")
+	var header struct {
+		Name        string         `yaml:"name"`
+		Description string         `yaml:"description"`
+		Other       map[string]any `yaml:",inline"`
+	}
+	body := markdown
+	if frontmatter, rest, err := splitFrontmatter([]byte(markdown)); err == nil {
+		if err := yaml.Unmarshal(frontmatter, &header); err != nil {
+			return nil, errcode.InvalidArgument.New("decode frontmatter: " + err.Error())
+		}
+		body = string(rest)
+	}
+	header.Name = name
+	if strings.TrimSpace(header.Description) == "" {
+		header.Description = summarize(body)
+	}
+	encoded, err := yaml.Marshal(header)
 	if err != nil {
 		return nil, err
 	}
-	var out bytes.Buffer
-	out.WriteString(skillDelimiter)
-	out.Write(header)
-	if len(header) > 0 && header[len(header)-1] != '\n' {
-		out.WriteByte('\n')
-	}
-	out.WriteString(skillDelimiter)
-	out.WriteString(body)
-	content := out.Bytes()
+	content := []byte(skillDelimiter + string(encoded) + skillDelimiter + body)
 	if len(content) > skillFileLimit {
 		return nil, errcode.InvalidArgument.New(fmt.Sprintf("skill exceeds %d bytes", skillFileLimit))
 	}
@@ -111,4 +124,24 @@ func buildSkillMarkdown(name, description, body string) ([]byte, error) {
 		return nil, errcode.InvalidArgument.New(err.Error())
 	}
 	return content, nil
+}
+
+// summarize 取第一行非标题文字作为简介，超过简介长度上限的部分只留在正文中。
+func summarize(body string) string {
+	heading := ""
+	for line := range strings.Lines(body) {
+		line = strings.TrimSpace(line)
+		title := strings.TrimSpace(strings.TrimLeft(line, "#"))
+		if title == "" {
+			continue
+		}
+		if title == line {
+			runes := []rune(line)
+			return string(runes[:min(len(runes), skillDescriptionLimit)])
+		}
+		if heading == "" {
+			heading = title
+		}
+	}
+	return heading
 }

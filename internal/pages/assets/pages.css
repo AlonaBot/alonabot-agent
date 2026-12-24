@@ -20,14 +20,53 @@ body {
 button {
   border-radius: var(--ab-radius);
 }
-select {
-  appearance: none;
-  padding-right: 34px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808a9c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 16px;
+
+/* 选择框 */
+.picker {
+  position: relative;
+}
+.picker > input {
+  padding-right: 36px;
   text-overflow: ellipsis;
+}
+.picker > input:read-only {
+  cursor: pointer;
+}
+.picker > .icon {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ab-text-muted);
+  pointer-events: none;
+}
+.picker-list {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--ab-line);
+  border-radius: var(--ab-radius);
+  background: var(--ab-surface);
+  color: var(--ab-text);
+  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--ab-text) 24%, transparent);
+}
+.picker-option {
+  padding: 7px 10px;
+  border-radius: var(--ab-radius-sm);
+  font-size: 14px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.picker-option:hover,
+.picker-option.active {
+  background: var(--ab-surface-2);
+}
+.picker-option[aria-selected="true"] {
+  background: var(--ab-accent-soft);
+  color: var(--ab-accent);
 }
 
 /* 顶部分段标签与工具栏 */
@@ -90,10 +129,12 @@ select {
   padding-left: 36px;
   border-radius: var(--ab-radius);
 }
-.toolbar select {
+.toolbar .picker {
   flex: 0 1 220px;
   min-width: 0;
-  width: auto;
+}
+.toolbar .picker > input {
+  width: 100%;
   border-radius: var(--ab-radius);
 }
 .toolbar-actions {
@@ -249,6 +290,69 @@ select {
   gap: 6px 14px;
   margin: 0;
   font-size: 13px;
+}
+.record-foot:has(.details) {
+  align-items: flex-end;
+}
+.task-view {
+  display: grid;
+  gap: 16px;
+}
+.task-prompt {
+  margin: 0;
+  padding: 12px 14px;
+  max-height: 40vh;
+  overflow: auto;
+  border-radius: var(--ab-radius);
+  background: var(--ab-surface-2);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.schedule-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 0 14px;
+}
+.schedule-grid > .field {
+  margin: 0 0 14px;
+}
+.schedule-grid > .field:has(.weekdays) {
+  grid-column: 1 / -1;
+}
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.weekdays label {
+  position: relative;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--ab-line);
+  border-radius: var(--ab-radius);
+  cursor: pointer;
+}
+.weekdays input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.weekdays label:has(:checked) {
+  color: var(--ab-accent);
+  border-color: var(--ab-accent);
+  background: var(--ab-accent-soft);
+}
+.weekdays label:has(:focus-visible) {
+  outline: 2px solid var(--ab-accent);
+  outline-offset: 2px;
 }
 .details dt {
   color: var(--ab-text-muted);
@@ -536,9 +640,104 @@ dialog h2 {
   margin: 14px 0;
 }
 .field input,
-.field textarea,
-.field select {
+.field textarea {
   width: 100%;
+}
+.field-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.field-head label {
+  margin: 0;
+}
+.tip-box {
+  display: inline-flex;
+}
+.icon-button.tip {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+}
+.tip .icon {
+  width: 14px;
+  height: 14px;
+}
+.tip-text {
+  position: fixed;
+  margin: 0;
+  max-width: 280px;
+  padding: 8px 12px;
+  border: 1px solid var(--ab-line);
+  border-radius: var(--ab-radius-sm);
+  background: var(--ab-surface);
+  color: var(--ab-text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--ab-text) 24%, transparent);
+}
+.import-skills {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 16px;
+}
+.import-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.import-bar > .search,
+.import-bar > input {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: none;
+}
+.import-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--ab-line);
+  border-radius: var(--ab-radius-sm);
+}
+.import-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.import-row + .import-row {
+  border-top: 1px solid var(--ab-line);
+}
+.import-row > input {
+  flex: none;
+  width: auto;
+}
+.import-row > span {
+  min-width: 0;
+  display: grid;
+}
+.import-row > span > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-row strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.import-row:has(:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+.import-empty {
+  margin: 0;
+  padding: 24px;
+  text-align: center;
 }
 .field input[type="number"] {
   max-width: 200px;
@@ -970,9 +1169,218 @@ dialog h2 {
   font-style: italic;
 }
 
+/* Markdown 字段、技能开关与文件管理器 */
+dialog.dialog-wide {
+  width: min(960px, calc(100% - 32px));
+}
+.dialog-wide ab-markdown-editor > .ab-input,
+.dialog-wide ab-markdown-editor > ab-markdown {
+  height: min(420px, 45vh);
+}
+ab-markdown-editor > .ab-input {
+  font-family: var(--ab-font-mono);
+  font-size: 13px;
+}
+ab-markdown-editor > ab-markdown {
+  overflow: auto;
+  padding: 4px 14px;
+  border: 1px solid var(--ab-line);
+  border-radius: var(--ab-radius-sm);
+}
+ab-markdown > :first-child {
+  margin-top: 8px;
+}
+ab-markdown h1 { font-size: 20px; }
+ab-markdown h2 { font-size: 17px; margin: 20px 0 10px; }
+ab-markdown h3 { font-size: 15px; }
+ab-markdown pre {
+  padding: 10px 12px;
+  border-radius: var(--ab-radius-sm);
+  background: var(--ab-surface-2);
+}
+.ab-editor-tools button {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.switch {
+  appearance: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--ab-line);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+.switch:checked {
+  background: var(--ab-accent);
+}
+.switch:checked::after {
+  transform: translateX(16px);
+}
+.switch:focus-visible {
+  outline: 2px solid var(--ab-accent);
+  outline-offset: 2px;
+}
+.record.off .identity,
+.record.off .icon-tile,
+.record.off .summary {
+  opacity: 0.55;
+}
+.discard {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 1;
+}
+.discard > span {
+  margin-right: auto;
+}
+.dialog-actions:has(.discard) > :not(.discard) {
+  display: none;
+}
+dialog.dialog-files {
+  width: min(1120px, calc(100% - 32px));
+  height: min(800px, 88vh);
+  max-height: min(800px, 88vh);
+}
+.file-manager {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(180px, 26%, 260px) minmax(0, 1fr);
+  gap: 16px;
+  padding-bottom: 16px;
+}
+.file-manager > .skeleton-list,
+.file-manager > .empty {
+  grid-column: 1 / -1;
+}
+.file-tree,
+.file-pane,
+.file-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+.file-tree {
+  padding-right: 12px;
+  border-right: 1px solid var(--ab-line);
+}
+.file-tree .search {
+  flex: none;
+  max-width: none;
+}
+.file-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.file-row {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 8px 6px calc(8px + var(--depth) * 16px);
+  border-color: transparent;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+}
+.file-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-row .icon {
+  color: var(--ab-text-muted);
+}
+.file-row[aria-current],
+.file-row[aria-current] .icon {
+  background: var(--ab-accent-soft);
+  color: var(--ab-accent);
+}
+.file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+}
+.file-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-head .file-back {
+  display: none;
+}
+.file-body {
+  flex: 1;
+}
+.file-body > .file-text {
+  flex: 1;
+  resize: none;
+  font-size: 13px;
+  white-space: pre;
+  overflow: auto;
+}
+.file-body > ab-markdown-editor {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.file-body > ab-markdown-editor > .ab-input {
+  height: 100%;
+  resize: none;
+}
+.file-notice {
+  margin: auto;
+}
+.dialog-files .file-status {
+  margin-right: auto;
+}
+@media (max-width: 639px) {
+  .file-manager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .file-tree {
+    padding-right: 0;
+    border-right: 0;
+  }
+  .file-manager.viewing > .file-tree,
+  .file-manager:not(.viewing) > .file-pane {
+    display: none;
+  }
+  .file-head .file-back {
+    display: inline-flex;
+  }
+  .dialog-files:has(.file-manager:not(.viewing)) .dialog-actions > .ab-btn-primary {
+    display: none;
+  }
+}
+
 @media (max-width: 599px) {
   .search,
-  .toolbar select {
+  .toolbar .picker {
     flex-basis: 100%;
     max-width: none;
   }

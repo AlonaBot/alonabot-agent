@@ -20,7 +20,7 @@
 | `messaging` | 入站引用与转发展开、目标声明、消息格式查询与发送、分段正文流、完整投递回执及近期归档窗口与投影（公开群聊前文或本机器人账号出站记录）。 |
 | `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属、最近使用的模型、思考等级选择和 reset 代次，媒体读取与历史重放共用图片校验。 |
 | `compression` | `Coordinator` 拥有并发 EMA 状态；`Context` 拥有单轮窗口视图、裁剪、摘要及检查点发布。 |
-| `skills` | `Directory` 拥有编辑锁与目录快照；技能由 `catalog.go` 合并目录、`document.go` 校验正文；`files.go` 和 `archive.go` 负责落盘，`directory.go` 发布快照，`page.go` 提供管理页面，`tool.go` 生成技能提示并从快照读取正文。 |
+| `skills` | `Directory` 拥有编辑锁与目录快照；技能由 `catalog.go` 读取目录、`document.go` 校验正文；`files.go` 和 `archive.go` 负责落盘，`importing.go` 查找并链接本机技能，`directory.go` 发布快照，`state.go` 保存技能页的停用设置，`resources.go` 限定在技能目录内读写附属文件并组装脚本命令，`page.go` 提供管理页面，`tool.go` 生成技能提示和正文。 |
 | `mcp` | `Connections` 拥有文件管理锁与连接快照锁；`Peer` 的门禁保护连接、发现、重连和关闭。 |
 | `tasks` | 任务调度、载荷、旧目标解码及管理接口；工具与页面共用触发规则校验，后台轮次由 runtime 执行。 |
 | `personas` | 人格存储、基础人格快照锁及 Core Profile 引用维护。 |

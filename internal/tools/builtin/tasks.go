@@ -18,7 +18,7 @@ func addTaskTools(ctx tools.DiscoveryContext, actor tasks.Actor, catalog *tools.
 	catalog.AddLocal(tools.NewLocal(scheduleTaskOperation, provider.Tool{
 		Name:        "ScheduleTask",
 		Description: "Schedule a future agent turn for this chat. Requires an interactive Core Admin. Provide prompt and exactly one trigger: at (RFC 3339), interval_seconds (at least 60), or cron (five fields). Set timezone only with cron.",
-		InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the configured Agent timezone, or UTC when none is configured."}},"required":["prompt"],"additionalProperties":false}`),
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Short title shown in the task list, in the user's language."},"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least 60 seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":60}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the configured Agent timezone, or UTC when none is configured."}},"required":["prompt"],"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (string, error) {
 		return scheduleTask(approve, ctx, actor, ctx.Config().String("timezone"), args)
 	}))
@@ -50,6 +50,7 @@ func scheduleTask(approve tools.Approval, c context.Context, actor tasks.Actor, 
 
 	// 1. 在调用 Core 前验证输入组合与 Agent 的间隔下限。
 	var input struct {
+		Name     string `json:"name"`
 		Prompt   string `json:"prompt"`
 		At       string `json:"at"`
 		Interval int64  `json:"interval_seconds"`
@@ -86,7 +87,7 @@ func scheduleTask(approve tools.Approval, c context.Context, actor tasks.Actor, 
 	if err := approve(tools.ConfirmSummary(summary+"\nprompt: "+input.Prompt), toolapi.Write, false); err != nil {
 		return "", err
 	}
-	key, err := tasks.Schedule(c, actor, trigger, input.Prompt)
+	key, err := tasks.Schedule(c, actor, trigger, strings.TrimSpace(input.Name), input.Prompt)
 	if err != nil {
 		return "", err
 	}

@@ -24,7 +24,7 @@ English · [简体中文](README.zh-CN.md)
 - **Flexible conversations** — Use `/ask`, private chats, or group mentions and replies by default, with optional wake words; optionally keep separate group conversations per member.
 - **Personas and memory** — Choose a persona per configuration profile and maintain persistent chat memory and user memory.
 - **Images and quoted context** — Read quoted and forwarded message chains, pass images to vision models, or configure image captioning for text-only models.
-- **Tools, MCP, and skills** — Call plugin tools, connect `stdio` or `streamable-http` MCP servers, and load Markdown skills with a manual reload after edits.
+- **Tools, MCP, and skills** — Call plugin tools, connect `stdio` or `streamable-http` MCP servers, and load skills with supporting files and scripts.
 - **Scheduled tasks** — Core administrators can ask the agent to schedule one-shot, interval, or cron tasks, then view and cancel them in WebUI.
 - **WebUI management** — Manage personas, MCP servers, skills, and memory; discover and test models and view token usage.
 
@@ -85,7 +85,6 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `image_caption_model` | Image-capable chat model for captioning images for text-only models; leave empty to keep placeholders | Unspecified |
 | `image_caption_prompt` | Prompt for image captioning | Unspecified |
 | `mcp_servers` | MCP connections: command, args, and secret env for `stdio`; URL and secret headers for `streamable-http` | Unspecified; transport defaults to `stdio` |
-| `skills_dir` | Skills directory; relative paths use the plugin working directory. Reload skills after editing | `""` (directory loading disabled) |
 | `llm_service_allowed_plugins` | Plugins allowed to call model services | `["*"]` |
 
 Provider protocols: `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`.

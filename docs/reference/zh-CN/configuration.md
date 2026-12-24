@@ -12,7 +12,7 @@
 | `turn_result_retention_seconds` | int | 3600 | — | 轮次结果保留时间（秒） |
 | `history_entries` | int | 20 | — | 历史条数 |
 | `mcp_servers` | list | — | — | 旧版 MCP 服务器（迁移至 mcp.json） |
-| `skills_dir` | string | "" | — | 外部技能目录 |
+| `skills` | dict | `{}` | ✓ | 技能名到是否启用的映射，未列出的技能启用。在 WebUI「配置文件 → AI → 技能」中设置，参见[技能格式](skills.md) |
 | `llm_service_allowed_plugins` | list | ["*"] | — | 允许调用模型服务或通过 turn.Run、FollowUp、Steer 提交对话输入的插件 |
 | `embedding_model` | string | — | — | 嵌入模型 |
 | `memory_enabled` | bool | true | ✓ | 启用内置记忆 |

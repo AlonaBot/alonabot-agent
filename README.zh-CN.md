@@ -24,7 +24,7 @@
 - **灵活对话**：通过 `/ask` 提问，默认支持私聊与群聊提及或回复，可另行开启唤醒词触发，并按群成员分开保存会话。
 - **人设与记忆**：按配置文件选择人设，持久保存会话记忆与用户记忆。
 - **图片与引用理解**：读取引用和合并转发消息链，为识图模型传入图片，或为纯文本模型配置图像转述。
-- **工具、MCP 与技能**：调用插件工具，连接 `stdio` 或 `streamable-http` MCP 服务，加载 Markdown 技能，修改后可手动重新读取。
+- **工具、MCP 与技能**：调用插件工具，连接 `stdio` 或 `streamable-http` MCP 服务，加载带附属文件和脚本的技能。
 - **定时任务**：Core 管理员可在对话中让 Agent 创建单次、固定间隔或 cron 任务，并在 WebUI 查看和取消。
 - **WebUI 管理**：管理人设、MCP、技能和记忆，发现与测试模型，查看 token 用量。
 
@@ -85,7 +85,6 @@ alonabot plugin install --source AlonaBot/alonabot-agent --yes
 | `image_caption_model` | 为纯文本模型转述图片的识图对话模型；留空保留图片占位 | 未指定 |
 | `image_caption_prompt` | 图像转述提示词 | 未指定 |
 | `mcp_servers` | MCP 连接：`stdio` 配置命令、参数与秘密环境变量；`streamable-http` 配置 URL 与秘密请求头 | 未指定；传输方式默认 `stdio` |
-| `skills_dir` | 技能目录，相对路径基于插件工作目录；修改文件后重新读取技能 | `""`（关闭目录加载） |
 | `llm_service_allowed_plugins` | 允许调用模型服务的插件 | `["*"]` |
 
 提供商协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 和 `ollama-chat`。

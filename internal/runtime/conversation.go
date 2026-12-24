@@ -263,7 +263,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		return err
 	}
 
-	skills, _ := a.Skills.SkillSnapshotFor(c)
+	skills := a.Skills.Available(c)
 	skillText := ""
 	if len(skills) > 0 {
 		skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))

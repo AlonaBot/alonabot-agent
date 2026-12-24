@@ -12,7 +12,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `turn_result_retention_seconds` | int | 3600 | — | Turn result retention (seconds) |
 | `history_entries` | int | 20 | — | History entries |
 | `mcp_servers` | list | — | — | Legacy MCP servers (migrated to mcp.json) |
-| `skills_dir` | string | "" | — | Skills directory |
+| `skills` | dict | `{}` | ✓ | Map from skill name to whether it is on. Skills not listed are on. Set it in **Profiles → AI → Skills**; see [Skill format](skills.md) |
 | `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to call model services or submit conversation input through turn.Run, FollowUp and Steer |
 | `embedding_model` | string | — | — | Embedding model |
 | `memory_enabled` | bool | true | ✓ | Enable built-in memory |

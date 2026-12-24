@@ -2,7 +2,7 @@
 
 [简体中文](../zh-CN/skills.md) · [Index](README.md)
 
-Save this as handover/SKILL.md under skills_dir.
+Save this as `~/skills/handover/SKILL.md`.
 
 ~~~markdown
 ---
@@ -12,4 +12,4 @@ description: Summarize a shift change
 List open tasks, owners and deadlines.
 ~~~
 
-Reload skills, request a shift summary and check that Skill reads handover. See [format](../../reference/en/skills.md).
+On the Skills page, click Import local skills, find `~/skills`, and import it. Then request a shift summary and check that Skill reads handover. See [format](../../reference/en/skills.md).

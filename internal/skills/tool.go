@@ -17,12 +17,34 @@ func SkillPrompt(skills []Skill, header string) string {
 	return prompt.String()
 }
 
-// Load 按名称读取本轮快照中的技能正文，目录中没有该名称时返回未找到错误。
-func Load(available []Skill, name string) (string, error) {
+// Find 按名称读取本轮快照中的技能，目录中没有该名称时返回未找到错误。
+func Find(available []Skill, name string) (Skill, error) {
 	for _, entry := range available {
 		if entry.name == name {
-			return entry.body, nil
+			return entry, nil
 		}
 	}
-	return "", errcode.NotFound.New("unknown skill")
+	return Skill{}, errcode.NotFound.New("unknown skill")
+}
+
+// Instructions 返回技能正文和附属文件清单；directory 为真时附上技能目录，供能运行 Shell 的对话使用。
+func (s Skill) Instructions(directory bool) (string, error) {
+	files, err := s.Files()
+	if err != nil {
+		return "", err
+	}
+	var result strings.Builder
+	result.WriteString(s.body)
+	if directory {
+		result.WriteString("\n\nSkill directory: " + s.root)
+	}
+	header := "\n\nFiles in this skill. Pass a path to this tool to read a file, or set run to execute a script:"
+	for _, file := range files {
+		if file.Path == skillFileName || file.Outside {
+			continue
+		}
+		result.WriteString(header + "\n" + file.Path)
+		header = ""
+	}
+	return result.String(), nil
 }
