@@ -4,6 +4,8 @@
 
 插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/ai.generate`）、`llm.GenerateStream`（`@agent/ai.generate.stream`）和 `embed.Text`（`@agent/ai.embed`）。这些服务支持可重入调用；Agent 任务使用开放给 Agent 的工具，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
 
+钩子拦截和未知工具仍会产生 `ToolStarted`、`ToolFinished` 和失败步骤。因次数上限、重复检测或连续失败而跳过的调用只记录 `skipped`。总结请求失败时，运行错误保留停止原因和总结错误。
+
 管理端可通过 Core 的 `GET /api/v1/usage` 查询对话、语音识别、语音合成、向量、重排和决策用量。对话的重试、回退和中断按实际请求计数，使用对话模型做决策时沿用对话记录。Gemini 批量向量接口返回 404 后，逐条请求合计为一次调用，累加已报告的输入用量。模型测试和发送前的校验失败不计入统计。
 
 `llm.Response` 与 `agent.RunResult` 分别汇总本次生成和整轮运行的用量。`InputTokens` 已含 `CacheReadTokens` 和 `CacheWriteTokens`，`OutputTokens` 已含 `ReasoningTokens`。每项单独汇总：任一请求缺报该项时返回 `nil`，明确报告的 `0` 会保留。例如，首次请求限流且未返回用量，即使回退成功，合计也留空；可在 Core 执行记录中查看成功请求的用量。
@@ -29,7 +31,7 @@
 轮次服务使用 `@agent/agent.turn.` 前缀：
 
 - `Status` 查询 `queued`、`running` 或终态 `completed`、`silent`、`failed`、`cancelled`、`interrupted`。`Events` 只订阅实时增量、工具、`output_ready`、`sent` 和 `ended`，不回放事件。正文和富消息的每次投递尝试都产生 `sent`，`ended` 沿用同一轮的事件序号递增。
-- `Steer` 按序接收文本、引用快照、有权读取的图片和附件，返回 `accepted` 或 `rejected`。不支持图片时返回原因。与平台追补共用调度：取消未输出的生成、作废等待中的确认、保留执行中的工具结果并按调用 ID 跳过剩余操作。每条追补只消费一次，沿用 RunID、已加载目录和整轮 20 次工具调用预算。
+- `Steer` 按序接收文本、引用快照、有权读取的图片和附件，返回 `accepted` 或 `rejected`。不支持图片时返回原因。与平台追补共用调度：取消未输出的生成、作废等待中的确认、保留执行中的工具结果并按调用 ID 跳过剩余操作。每条追补只消费一次，沿用 RunID、已加载目录和本轮 `tool_call_limit` 预算。
 - `Cancel` 在每次投递前检查取消状态。已发出的平台请求无法中途撤回；取消在当前请求返回后生效，已确认的部分投递结果和已生效的操作仍保留。主动取消优先于中断。`Events` 和 `Cancel` 均返回 `(turn.Status, error)`。
 - `Result` 等待并读取终态结果，包含候选输出、实际模型、用量、步骤和分段投递回执。保留期内，读取结果后仍可调用 `FollowUp` 取得新 ID。
 

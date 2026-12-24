@@ -1,13 +1,17 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 
+	"github.com/AlonaBot/AlonaBot/sdk/i18n"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
@@ -49,5 +53,17 @@ func finishRound(h *hooks.Run, round *messaging.Round, err error) (bool, string,
 		return delivered, failedTurnNote, err
 	default:
 		return delivered, "", nil
+	}
+}
+
+// toolStopNotice 使已投递总结的轮次也能单独说明停止原因。
+func toolStopNotice(ctx context.Context, err error, limit int64) string {
+	switch {
+	case errors.Is(err, toolloop.ErrToolFailures):
+		return i18n.T(ctx, "agent.tool_failures")
+	case errors.Is(err, toolloop.ErrToolLimit):
+		return i18n.T(ctx, "agent.tool_limit", "limit", strconv.FormatInt(limit, 10))
+	default:
+		return ""
 	}
 }

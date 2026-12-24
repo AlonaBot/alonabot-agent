@@ -59,6 +59,7 @@
     "agent.reload_interrupted": "Agent 重载中断了本轮任务。",
     "agent.scheduled_failed": "定时任务 {task} 执行失败。",
     "agent.partial_actions": "部分操作可能已经执行。",
+    "agent.tool_failures": "工具调用连续失败或因重复被跳过 8 次，本轮已停止。",
     "agent.tool_limit": "本轮工具调用已达上限（{limit} 次），你可以继续发送消息接着处理。",
     "agent.tools_error": "工具服务暂时不可用，请稍后再试。",
     "agent.no_model": "当前未启用对话模型。",
@@ -834,6 +835,14 @@
           "hint": "keep 保留 JPEG、PNG；GIF 首帧和 WebP 有透明时转 PNG，否则转 JPEG。"
         }
       }
+    },
+    "tool_call_limit": {
+      "description": "每轮工具调用上限",
+      "hint": "0 表示不限，追补共用。"
+    },
+    "command_timeout_seconds": {
+      "description": "命令超时（秒）",
+      "hint": "适用于 Shell 和技能脚本，0 表示不限。"
     },
     "tool_search": {
       "description": "工具搜索",
