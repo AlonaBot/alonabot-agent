@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
@@ -21,7 +22,8 @@ func (a *Service) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func
 	// 1. 与 generate 共用 Prepare，完成准入、模型选择和请求组装。
 	run := records.New(c, "", "", a.Models.Sanitize)
 	run.Event("run", "running")
-	defer func() { run.Finish(response.Text, false, generationError) }()
+	var filtered bool
+	defer func() { run.Finish(response.Text, filtered, generationError) }()
 	selected, request, err := a.Prepare(c, input)
 	if err != nil {
 		return llm.Response{}, err
@@ -44,8 +46,8 @@ func (a *Service) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func
 
 	// 3. 仅累积已交付增量；回调失败取消上游并保留交付错误。
 	stream := a.generateStream(ctx, c, selected, input)
-	actual, result, err := stream(request, func(event provider.Event) error {
-		if event.ToolCall != nil {
+	actual, result, err := h.RewriteStream(ctx, selected.Name, stream)(request, func(event provider.Event) error {
+		if event.Text == "" {
 			return nil
 		}
 		if err := emit(llm.Delta{RequestID: requestID, Sequence: sequence, Text: event.Text}); err != nil {
@@ -58,10 +60,13 @@ func (a *Service) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func
 		return nil
 	})
 
+	filtered = h.EndReason == hooks.Filtered
+
 	// 4. 以已交付文本构造响应，合并 Provider 与交付错误并记录结果。
 	selected = a.Models.Model(actual)
 	response = h.GenerateResponse(actual, delivered.String(), result.StopReason)
-	if err != nil && deliveryError == nil {
+	var hookFailure *hooks.Failure
+	if err != nil && deliveryError == nil && !errors.As(err, &hookFailure) {
 		err = fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
 	err = errors.Join(err, deliveryError)

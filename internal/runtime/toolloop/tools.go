@@ -11,85 +11,104 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
-// executeTools 逐个执行调用副本。无转向控制时，每次调用前由投递方清空正文缓冲。
-func (l *Loop) executeTools(ctx context.Context, calls []provider.ToolCall) ([]provider.ToolResult, error) {
+// executeTools 仅在整批成功且一致请求结束时收尾。强制拦截后补齐未执行的结果供追补重放。
+func (l *Loop) executeTools(ctx context.Context, calls []provider.ToolCall) ([]provider.ToolResult, bool, error) {
 	results := make([]provider.ToolResult, 0, len(calls))
+	unanimous, stop := true, false
 	for _, call := range calls {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		if stop {
+			results = append(results, provider.ToolResult{ToolCallID: call.ID, Content: "Tool skipped because a hook stopped the batch"})
+			continue
 		}
 		if l.Turn == nil {
 			if err := l.Emit(agentmessaging.Delta{Flush: true}); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
-		content, err := l.invoke(ctx, call)
+		content, terminate, blocked, err := l.invoke(ctx, call)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
+		stop = blocked && terminate
+		unanimous = unanimous && terminate
 		results = append(results, provider.ToolResult{ToolCallID: call.ID, Content: content})
 	}
-	return results, nil
+	return results, stop || unanimous, nil
 }
 
-// invoke 处理一次调用的准入、执行与完成通知。认领前因追补跳过的调用不计数。
-// 已认领的工具即使在等待确认时被追补作废，仍占用次数。
-func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, error) {
-	// 1. 检查执行上限，让待处理的追补仍能跳过本次操作。
+// invoke 在认领前改写调用副本，认领后即使被拦截或确认作废也占用次数。
+func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, bool, bool, error) {
+	// 1. 已有追补直接跳过，钩子期间到达的输入由 BeginTool 再检查。
 	tool, exists := l.Catalog.ToolForCall(&call, l.Hooks.RequestTools)
-	if l.steps == StepLimit && (l.Turn == nil || !l.Turn.Pending()) {
-		return "", ErrToolLimit
+	if l.Turn != nil && l.Turn.Pending() {
+		return skippedOperation, false, false, nil
 	}
-	if l.Turn != nil && !l.Turn.BeginTool(ctx, l.Catalog.Policy(tool.FullName()) == toolapi.PolicyConfirm) {
-		return skippedOperation, nil
+	if l.steps == StepLimit {
+		return "", false, false, ErrToolLimit
+	}
+	outcome := &agentapi.ToolResult{Call: agentapi.ToolCall{Name: tool.FullName(), CallID: call.ID, Arguments: call.Arguments}}
+	var denial, err error
+	var stop bool
+	if exists {
+		denial, stop, err = l.Hooks.BeforeToolCall(ctx, &outcome.Call)
+		if err != nil {
+			return "", false, false, err
+		}
+	}
+	if l.Turn != nil && !l.Turn.BeginTool(ctx, denial == nil && l.Catalog.Policy(tool.FullName()) == toolapi.PolicyConfirm) {
+		return skippedOperation, false, false, nil
 	}
 	if exists {
 		l.steps++
 	}
 
-	// 2. 发布开始事件后才执行工具，发布失败也要退出确认阶段。
-	var outcome *agentapi.ToolResult
-	if l.Publish != nil || l.Turn != nil {
-		outcome = &agentapi.ToolResult{Call: agentapi.ToolCall{Name: tool.FullName(), CallID: call.ID, Arguments: call.Arguments}}
-	}
+	// 2. 开始事件和执行共用最终参数，发布失败也要退出确认阶段。
 	if l.Publish != nil {
 		if err := l.Publish(agentapi.RunEvent{Kind: agentapi.ToolStarted, Call: &outcome.Call}); err != nil {
 			if l.Turn != nil {
 				_, cleanup := l.Turn.EndTool()
-				return "", errors.Join(err, cleanup)
+				err = errors.Join(err, cleanup)
 			}
-			return "", err
+			return "", false, false, err
 		}
 	}
-	content, record, deliveries := tool.Invoke(l.Hooks.Records.Context(ctx), call.Arguments, outcome)
+	record, deliveries, terminate := tool.Invoke(l.Hooks.Records.Context(ctx), outcome, denial)
 	l.Hooks.ToolDeliveries = append(l.Hooks.ToolDeliveries, deliveries...)
-	var err error
 	if l.Turn != nil {
-		content, err = l.endTool(ctx, content, &record, outcome)
+		outcome.Text, err = l.endTool(ctx, outcome.Text, &record, outcome)
 	}
-	*l.Records = append(*l.Records, record)
-	if err != nil {
-		return "", err
+	// 没有订阅方的入口沿用以文字填充的原始结果。
+	if l.Turn == nil && l.Publish == nil && len(outcome.Raw) == 0 {
+		outcome.Raw, _ = json.Marshal(outcome.Text) // 字符串编码不会失败。
 	}
 	if exists && record.Status == "ok" {
 		l.Catalog.RecordUse(record.OriginalName)
 	}
 
-	// 3. 先写入 AfterRun 可见的步骤并发布完成事件，再检查父调用取消。
-	if outcome == nil {
-		outcome = runToolResult(call, content)
-	} else {
-		outcome.Text = content
-	}
-	l.Hooks.Result.Steps = append(l.Hooks.Result.Steps, agentapi.RunStep{Kind: agentapi.ToolStep, RequestID: l.Hooks.Meta.RequestID, Tool: outcome})
-	if l.Publish != nil {
-		if err := l.Publish(agentapi.RunEvent{Kind: agentapi.ToolFinished, Result: outcome}); err != nil {
-			return "", err
+	// 3. 过滤完成后才保存摘要，过滤失败仍发布已执行的步骤和回执。
+	if exists && denial == nil && record.Status != "skipped" {
+		changed, hookErr := l.Hooks.AfterToolCall(ctx, outcome)
+		// 搜索成功时历史只留固定摘要，不保存第三方工具定义。
+		if changed && (record.OriginalName != agenttools.SearchToolsName || record.Status != "ok") {
+			record.ResultSummary = tool.ResultSummary(outcome.Text)
+		}
+		err = errors.Join(err, hookErr)
+		if hookErr != nil {
+			record.ResultSummary = "Tool result withheld because AfterToolCall failed"
 		}
 	}
-	return content, ctx.Err()
+	*l.Records = append(*l.Records, record)
+	l.Hooks.Result.Steps = append(l.Hooks.Result.Steps, agentapi.RunStep{Kind: agentapi.ToolStep, RequestID: l.Hooks.Meta.RequestID, Tool: outcome})
+	if l.Publish != nil {
+		err = errors.Join(err, l.Publish(agentapi.RunEvent{Kind: agentapi.ToolFinished, Result: outcome}))
+	}
+	return outcome.Text, stop || terminate && record.Status == "ok", denial != nil, errors.Join(err, ctx.Err())
 }
 
 // endTool 等待确认撤销结束，区分追补跳过、明确取消和执行结果未知。
@@ -109,10 +128,4 @@ func (l *Loop) endTool(ctx context.Context, content string, record *agentmemory.
 		}
 	}
 	return content, voidError
-}
-
-// runToolResult 将完整参数与工具结果交给轮次钩子观察，保留当前调用关联。
-func runToolResult(call provider.ToolCall, content string) *agentapi.ToolResult {
-	raw, _ := json.Marshal(content) // 字符串编码不会失败。
-	return &agentapi.ToolResult{Call: agentapi.ToolCall{Name: call.Name, CallID: call.ID, Arguments: call.Arguments}, Raw: raw, Text: content}
 }

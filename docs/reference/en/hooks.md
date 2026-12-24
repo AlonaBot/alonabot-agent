@@ -6,9 +6,9 @@
 
 Automatic compaction (`auto`) and `/compact` (`manual`, Session only, no RunID) follow `hook_allowed_plugins`. Each batch calls `compact.Before` synchronously. Summary priorities follow `compression_prompt`, user focus, then plugin-labeled contributions visible to later hooks. `trim` ignores priorities; `summary` uses them. `compact.After` runs synchronously after publication and before sending the request, with an empty summary for trimming. A reset or superseding checkpoint suppresses notification.
 
-Both stages receive speaker, role and text with media placeholders and concise tool summaries. A smaller fallback window can trigger another batch with distinct records, while `BeforeRequest` runs once per request. In-turn tool summaries skip compaction hooks. Internal summary requests skip `BeforeRequest` and `OnResponse`.
+Both stages receive speaker, role and text with media placeholders and concise tool summaries. A smaller fallback window can trigger another batch with distinct records, while `BeforeRequest` runs once per request. In-turn tool summaries skip compaction hooks. Internal summary requests skip `BeforeRequest`, `OnResponse` and the modifying hooks.
 
-Installed plugins can take part in `BeforeRun`, `BeforeRequest`, `OnResponse`, and `AfterRun` for conversations and scheduled Agent tasks. `hook_allowed_plugins` lists the admitted plugins and defaults to `["*"]`, which admits all of them. List specific plugin IDs to restrict access, or clear the list to turn AI hooks off. Services are discovered once per run and ordered by priority, plugin ID, and route ID. Independent `ai.generate` and `ai.generate.stream` calls run only BeforeRequest and OnResponse. Reentrant calls into Agent skip hooks.
+Installed plugins can take part in `BeforeRun`, `BeforeRequest`, `OnResponse`, and `AfterRun` for conversations and scheduled Agent tasks. `hook_allowed_plugins` lists the admitted plugins and defaults to `["*"]`, which admits all of them. List specific plugin IDs to restrict access, or clear the list to turn AI hooks off. Services are discovered once per run and ordered by priority, plugin ID, and route ID. Independent `ai.generate` and `ai.generate.stream` calls run only `BeforeRequest`, `OnResponse` and the matching [text rewriting hook](#modifying-hooks). Reentrant calls into Agent skip hooks.
 
 The system prompt keeps the persona, `skills`, runtime instructions and plugin injections. `alonabot-agent-official` places `memory` (chat memory), `profile` (user memory visible for the current speaker) and `datetime` (date, time, weekday and time zone) after the current input and before tool exchanges. Chat memory and user memory are labeled by source as reference material. These request-only sections are read once per turn and reused across retries and tool calls. Agent sections use Request scope and an empty RouteID. Disabling `memory_enabled` omits `memory` and `profile`. A chat without chat memory has an empty `memory` section. Empty skills and user memory are omitted. Compression counts the persona and Agent sections as fixed content.
 
@@ -21,3 +21,24 @@ Anthropic Messages requests enable automatic caching with top-level `cache_contr
 Hooks read the original persona through `RequestView.Persona` and named sections through `Injection(pluginID, key)`. `RequestPatch.Persona` replaces only the current request's persona. Plugins can update their own injections. Run injections last for the run; Request injections last for one request and override matching Run keys for that request. Injections and patches stay in runtime state; history retains the original user input. Retries and fallback models reuse the patched request, with one BeforeRequest and one OnResponse per model request.
 
 A required modifying hook failure ends the operation; conversation replies include its error code. Optional hooks log and skip Unavailable, DeadlineExceeded, and NotFound failures; other failures end the operation. Observer failures log warnings and allow subsequent observers to run. AfterRun receives inputs, ordered model and tool steps, delivery text and message references, and the history-write outcome. An interactive conversation reset through `/new` reports cancellation while retaining delivery facts.
+
+## Modifying hooks
+
+| Hook | When it runs | What it can change |
+| --- | --- | --- |
+| `RewriteStream` | Before text delivery in conversations, plugin turns, scheduled tasks, `agent.Run` and `ai.generate.stream` | Text |
+| `RewriteResponse` | After `ai.generate` succeeds, before `OnResponse` | Text |
+| `BeforeToolCall` | Before argument validation, tool policy, user confirmation and execution | Arguments, or block the call |
+| `AfterToolCall` | After a tool succeeds or fails, before the model receives the result | Text shown to the model and the history summary |
+
+The admission, ordering and failure rules above apply to all four hooks. Internal requests such as summaries and image descriptions skip them.
+
+For each request, `RewriteStream` receives one `Start`, any number of `Delta` calls and one `End`. On failure, cancellation or interruption by follow-up input, hooks that have not received `End` receive one `Abort` instead. The Agent stores `State` per hook and request. To handle a word split across chunks, keep the trailing fragment in `State` and emit it at `End`. Text from `End` arrives before any tool runs. Model retries and fallbacks happen before rewriting, so output is never repeated. History, later requests and `OnResponse` use the rewritten text, while execution traces keep the original. Removing all text ends the turn silently without an empty-reply notice. Each chunk adds one cross-process call per hook.
+
+`BeforeToolCall` covers plugin tools, MCP, built-in tools and platform actions. `CallDeferred` triggers it for the actual target. Each hook reads arguments edited by the previous one, and the result still goes through the usual validation, policy and confirmation. The first `Block` wins. The model receives `PERMISSION_DENIED` with `Reason`, and the call counts toward the per-turn tool limit. With `Terminate`, the remaining calls in the batch are skipped and no further model request is made, unless follow-up input is pending.
+
+`AfterToolCall` replaces only `Text`. `Raw`, `Failure`, delivery receipts, images and execution traces stay unchanged (`Raw` may be empty for built-in and MCP tools), and blocked or skipped calls do not trigger it. If the hook fails, the turn ends and history keeps a short note instead of the unfiltered result. Tool definitions returned by `ToolSearch` come from the trusted catalog. To hide a tool, narrow `Tools` in `BeforeRun`.
+
+## Ending the turn from a tool
+
+A tool that has already delivered its result to the user, such as one that posts a picture, can call `ToolContext.Terminate()` on success to save a model request. Query tools should let the model interpret the result. Every call in the batch must succeed and request termination, and pending follow-up input is still processed. Ending this way shows no empty-reply notice. History records when nothing was delivered.

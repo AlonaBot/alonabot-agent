@@ -52,6 +52,7 @@ func (l Loop) Run(ctx context.Context, request provider.Request) error {
 		}
 
 		// 2. 生成回复，支持转向的轮次在回执收齐后才确定可重放的正文。
+		l.Hooks.EndReason = ""
 		reply, err := l.generate(ctx, request)
 		if err != nil {
 			return err
@@ -68,11 +69,18 @@ func (l Loop) Run(ctx context.Context, request provider.Request) error {
 		}
 
 		// 3. 保留模型原始调用，将整批工具结果和图片作为下一次请求的用户消息。
-		results, err := l.executeTools(ctx, reply.ToolCalls)
+		results, terminate, err := l.executeTools(ctx, reply.ToolCalls)
 		if err != nil {
 			return err
 		}
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, ToolResults: results, Images: l.Catalog.ResultImages})
 		l.Catalog.ResultImages = nil
+		if terminate {
+			l.Hooks.EndReason = agenthooks.ToolEnded
+			closing = true
+			if l.Turn == nil {
+				return nil
+			}
+		}
 	}
 }

@@ -34,7 +34,12 @@ func finishRound(h *hooks.Run, round *messaging.Round, err error) (bool, string,
 	if !delivered {
 		err = errors.Join(err, round.SendError)
 	}
+	if delivered || err != nil {
+		h.EndReason = ""
+	}
 	switch {
+	case h.EndReason != "":
+		return false, h.EndReason, nil
 	case err == nil && !delivered:
 		slog.Warn("Agent received no reply from the model and delivered no content", "run", h.Meta.RunID, "tool_calls", len(round.ToolCalls))
 		return false, "The model returned no reply", errEmptyReply

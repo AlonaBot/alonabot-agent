@@ -219,7 +219,10 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	events.Event("run", "running")
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false, events)
 	h.SkipSupported = true
-	defer func() { h.AfterRun(c, errors.Join(reported, turnError)); candidate, silent = h.Result.Text, h.Skip }()
+	defer func() {
+		h.AfterRun(c, errors.Join(reported, turnError))
+		candidate, silent = h.Result.Text, h.Skip || h.EndReason == agenthooks.Filtered
+	}()
 	started = true
 	var usedModel string
 	defer func() {

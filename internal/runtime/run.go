@@ -26,7 +26,8 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	// 1. 复用模型服务准入与默认模型，记录原始用户输入的公开描述。
 	events := records.New(c, "", "", a.Models.Sanitize)
 	events.Event("run", "running")
-	defer func() { events.Finish(result.Text, false, runError) }()
+	var filtered bool
+	defer func() { events.Finish(result.Text, filtered && result.Text == "", runError) }()
 	generator := a.generation()
 	selected, _, err := generator.Prepare(c, input.Input)
 	if err != nil {
@@ -95,6 +96,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		Emit: emitDelta, Records: &records, Publish: publish,
 	}
 	err = loop.Run(c, request)
+	filtered = h.EndReason == hooks.Filtered
 	return result, err
 }
 

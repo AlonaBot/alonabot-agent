@@ -20,7 +20,7 @@ With `member_sessions` enabled, each member has separate history (including summ
 
 ## When a task stops or returns no reply
 
-If the model returns an empty response and nothing was delivered during the turn, the Agent sends a notice. You won’t get this notice after a progress update or a `SendMessage` delivery, after a plugin tool posts to the current chat, or when a plugin requests silence. You still get it if the plugin’s message failed, has an unknown outcome or went to another chat. An internal error before the first reply triggers a short failure message. If it says some actions may already have been performed, check the results before starting the task again.
+If the model returns an empty response and nothing was delivered during the turn, the Agent sends a notice. You won’t get this notice after a progress update or a `SendMessage` delivery, after a plugin tool posts to the current chat, when a tool or hook ends the turn, or when a plugin requests silence. You still get it if the plugin’s message failed, has an unknown outcome or went to another chat. An internal error before the first reply triggers a short failure message. If it says some actions may already have been performed, check the results before starting the task again.
 
 After `/stop`, you can still refer to your request in a follow-up. History distinguishes a user stop, a plugin cancellation, a failed model request and an empty response. It includes only confirmed output. `/new` clears the conversation and discards any later results from older turns.
 
