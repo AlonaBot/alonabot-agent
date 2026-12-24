@@ -180,8 +180,8 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 	return messages
 }
 
-// AppendImages 核对重置代次后追加 Core 历史，再保存图片并登记会话。调用方须全程持有会话锁，并传入收尾上下文。
-// 布尔值表示 Core 历史是否已追加。追加成功后若本地事务或目录登记失败，同时返回 true 和错误。
+// AppendImages 核对重置代次后追加 Core 历史，再保存图片。调用方须全程持有会话锁，并传入收尾上下文。
+// 布尔值表示 Core 历史是否已追加。追加成功后若本地事务失败，同时返回 true 和错误。
 func (a *Store) AppendImages(ctx context.Context, db *gorm.DB, session string, generation uint64, user Entry, assistants []Entry, images []provider.Image) (bool, error) {
 	var appended bool
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -247,13 +247,6 @@ func (a *Store) AppendImages(ctx context.Context, db *gorm.DB, session string, g
 	})
 	if err != nil && appended {
 		slog.Warn("image persistence failed after conversation append", "session", session, "error", err)
-	}
-
-	if appended {
-		// Core 已追加正文，即使图片保存失败也要登记会话目录。
-		if directoryError := db.WithContext(ctx).Save(&Record{Key: session}).Error; directoryError != nil {
-			err = errors.Join(err, fmt.Errorf("register conversation: %w", directoryError))
-		}
 	}
 	return appended, err
 }

@@ -60,7 +60,7 @@ func Register(p *sdk.Plugin) {
 	// 2. 保留已发布迁移编号与数据库表名。
 	gormdb.Migrations(p, []gormdb.Migration{
 		{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &personas.Persona{}, &memory.Record{})
+			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &personas.Persona{})
 		}},
 		{ID: 2, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&memory.MemoryRecord{})
@@ -86,7 +86,10 @@ func Register(p *sdk.Plugin) {
 			if err := tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{}, &memory.MemoryRecord{}, &turn.Interruption{}); err != nil {
 				return err
 			}
-			return tx.WithContext(ctx).Exec("DROP TABLE IF EXISTS model_usage").Error
+			if err := tx.WithContext(ctx).Exec("DROP TABLE IF EXISTS model_usage").Error; err != nil {
+				return err
+			}
+			return tx.WithContext(ctx).Exec("DROP TABLE IF EXISTS conversation_record").Error
 		}},
 	})
 	p.OnStart(func(ctx context.Context) error {

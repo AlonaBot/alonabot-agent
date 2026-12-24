@@ -138,9 +138,6 @@ func (a *Store) ResetConversation(c context.Context, session string, cancelOld f
 		return err
 	}
 	return db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&Record{Key: session}).Error; err != nil {
-			return err
-		}
 		if err := tx.Where("session = ?", session).Delete(&Image{}).Error; err != nil {
 			return err
 		}

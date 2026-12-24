@@ -8,11 +8,10 @@
   const keys = [
     'search', 'refresh', 'empty', 'loading', 'new_persona', 'edit', 'delete', 'cancel', 'save',
     'name', 'prompt', 'references', 'sessions', 'reconnect', 'tools', 'hint',
-    'problems', 'memory', 'user', 'conversations', 'scope', 'instance', 'entries',
+    'problems', 'memory', 'user', 'scope', 'instance', 'entries',
     'add_entry', 'confirm_delete', 'creator', 'target', 'trigger', 'next_at',
-    'created_at', 'close', 'disconnected', 'connected', 'error', 'images', 'role',
+    'created_at', 'close', 'disconnected', 'connected', 'error', 'role',
     'previous_page', 'next_page', 'expand', 'collapse', 'more_entries', 'confirm_remove',
-    'kind', 'speaker', 'compaction', 'covered_through', 'compression_truncate', 'compression_summary',
     'add_mcp', 'import_clipboard', 'manual_config', 'clipboard_import', 'transport', 'transport_stdio_desc', 'transport_http_desc', 'transport_sse_desc', 'command',
     'args', 'args_hint', 'url', 'env', 'headers', 'add_pair', 'key_placeholder',
     'value_placeholder', 'secret_keep_placeholder', 'read_clipboard', 'clipboard_placeholder',
@@ -20,22 +19,19 @@
     'fill_manual', 'import_now', 'config_source', 'new_skill', 'upload_skill', 'import_skills', 'import_skills_hint', 'import_directory', 'find', 'select_all', 'select_none', 'empty_imports',
     'skill_body', 'skill_body_hint', 'skill_name_hint', 'archive_file',
     'archive_drop_hint', 'overwrite_existing', 'uploading', 'upload_btn',
-    'actions', 'clear', 'confirm_clear_conversation',
     'new_memory', 'new_user_profile', 'scope_memory_hint',
     'scope_user_hint', 'instance_hint', 'new_task', 'edit_task', 'chat_sid_hint',
     'task_telegram_type_unconfirmed', 'task_target_invalid', 'chat_id', 'thread_id',
     'trigger_cron', 'repeat', 'repeat_daily', 'repeat_weekly', 'repeat_monthly', 'repeat_interval', 'repeat_once', 'repeat_custom', 'weekdays', 'weekdays_label',
     'weekdays_required', 'every_month', 'month_day', 'interval', 'run_at', 'time', 'unit', 'unit_day', 'unit_hour', 'unit_minute', 'unit_second',
     'chat_private', 'chat_group', 'chat_channel', 'all_targets', 'task_name_hint', 'task_id', 'timezone', 'task_prompt',
-    'tool_calls', 'tool_status_ok', 'tool_status_error', 'tool_status_denied',
-    'tool_original_name', 'tool_args', 'tool_result', 'tool_empty_value',
     'effect_unspecified', 'effect_read', 'effect_write', 'effect_destructive', 'every', 'no_match', 'empty_personas', 'empty_personas_hint', 'empty_mcp', 'empty_skills',
-    'empty_conversations', 'empty_conversations_hint', 'empty_memory', 'empty_memory_hint',
+    'empty_memory', 'empty_memory_hint',
     'empty_user', 'empty_user_hint', 'empty_tasks', 'empty_tasks_hint',
     'back_to_files', 'file_not_text', 'file_outside',
     'enabled', 'saved', 'discard_prompt', 'discard', 'keep_editing',
   ];
-  let words = {}, state, filter = '', currentPage = 1, section = 'conversations', targetFilter = '';
+  let words = {}, state, filter = '', currentPage = 1, section = 'memory', targetFilter = '';
   let localeVersion = 0, loadFailure = null, dirty = false;
   const pageSize = 8;
   const text = key => words[key] || `pages.${key}`;
@@ -112,11 +108,7 @@
     region.hidden = true;
     return region;
   }
-  async function readPage() {
-    if (page !== 'memory') return request('GET', page);
-    const [conversations, memory] = await Promise.all([request('GET', 'conversation'), request('GET', 'memory')]);
-    return { ...conversations, ...memory };
-  }
+  const readPage = () => request('GET', page);
   async function load(read = readPage) {
     const previousError = document.querySelector('#page-error');
     if (previousError) previousError.hidden = true;
@@ -163,8 +155,7 @@
     return nav;
   }
   // 弹窗里的长列表：可搜索、分页，超出行数的正文收起。renderRow 返回带 .row-actions 的一行，.clamp 是可收起的正文。
-  // fromEnd 从末尾开始分页，不满一页的部分留在第一页。
-  function pagedList(items, size, renderRow, iconName, { action, fromEnd = false } = {}) {
+  function pagedList(items, size, renderRow, iconName, { action } = {}) {
     const element = node('div', undefined, 'paged'), list = node('div', undefined, 'paged-list'), footer = node('div', undefined, 'paged-footer');
     const bar = node('div', undefined, 'paged-bar'), search = node('input'), searchBox = node('div', undefined, 'search');
     let current = 1;
@@ -176,8 +167,7 @@
       searchBox.hidden = !query && items.length <= size;
       bar.hidden = searchBox.hidden && !action;
       dialog.classList.toggle('dialog-tall', items.length > size);
-      const end = fromEnd ? matches.length - (pages - current) * size : current * size;
-      list.replaceChildren(...matches.slice(Math.max(0, end - size), end).map(renderRow));
+      list.replaceChildren(...matches.slice((current - 1) * size, current * size).map(renderRow));
       if (!matches.length) list.append(emptyState(items.length ? 'search' : iconName, text(items.length ? 'no_match' : 'empty')));
       footer.replaceChildren(...(pages > 1 ? [pager(current, pages, go)] : []));
       for (const body of list.querySelectorAll('.clamp')) {
@@ -1036,13 +1026,12 @@
     });
     prompt.start();
   }
-  function confirmDelete(title, action, options = {}) {
+  function confirmDelete(title, action) {
     const content = node('div');
     const promptLine = node('p');
-    promptLine.append(label(options.promptKey || 'confirm_delete'), ` ${title}`);
+    promptLine.append(label('confirm_delete'), ` ${title}`);
     content.append(promptLine);
-    const submitKey = options.submitKey || 'delete';
-    openDialog(label(submitKey), content, action, submitKey, 'ab-btn-danger');
+    openDialog(label('delete'), content, action, 'delete', 'ab-btn-danger');
   }
   function createMemoryDialog(target) {
     const content = node('div');
@@ -1341,148 +1330,6 @@
     openBrowser(server.name, list.element, list.footer);
     list.draw();
   }
-  function formatDurationMs(value) {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '';
-    return `${Math.round(value)}ms`;
-  }
-  function renderToolCallCapsule(call) {
-    const rawStatus = typeof call.status === 'string' ? call.status.trim().toLowerCase() : '';
-    const statusVariant = rawStatus === 'ok' || rawStatus === 'error' || rawStatus === 'denied' ? rawStatus : 'unknown';
-    const displayName = (typeof call.name === 'string' && call.name.trim())
-      ? call.name.trim()
-      : (typeof call.original_name === 'string' && call.original_name.trim())
-        ? call.original_name.trim()
-        : '—';
-    const originalName = typeof call.original_name === 'string' ? call.original_name.trim() : '';
-
-    const capsule = node('details', undefined, 'tool-call-capsule');
-    capsule.dataset.status = statusVariant;
-
-    const summary = node('summary', undefined, 'tool-call-summary');
-    const chevron = node('span', undefined, 'tool-call-chevron');
-    chevron.setAttribute('aria-hidden', 'true');
-    const nameEl = node('span', displayName, 'tool-call-name mono');
-
-    const meta = node('span', undefined, 'tool-call-meta');
-    const badge = node('span', undefined, `tool-call-status status-${statusVariant}`);
-    const dot = node('span', undefined, 'tool-call-dot');
-    dot.setAttribute('aria-hidden', 'true');
-    badge.append(dot);
-    if (statusVariant === 'ok' || statusVariant === 'error' || statusVariant === 'denied') {
-      badge.append(label(`tool_status_${statusVariant}`));
-    } else {
-      badge.append(node('span', rawStatus || '—'));
-    }
-    meta.append(badge);
-
-    const durationText = formatDurationMs(call.duration_ms);
-    if (durationText) {
-      meta.append(node('span', durationText, 'tool-call-duration mono'));
-    }
-
-    summary.append(chevron, nameEl, meta);
-    capsule.append(summary);
-
-    const body = node('div', undefined, 'tool-call-body');
-    if (originalName && originalName !== displayName) {
-      const origRow = node('div', undefined, 'tool-call-meta-row');
-      const origLabel = label('tool_original_name');
-      origLabel.className = 'tool-call-meta-label';
-      origRow.append(origLabel, node('code', originalName, 'tool-call-original mono'));
-      body.append(origRow);
-    }
-
-    const appendSection = (titleKey, rawValue) => {
-      const sectionEl = node('div', undefined, 'tool-call-section');
-      const heading = label(titleKey);
-      heading.className = 'tool-call-section-label';
-      sectionEl.append(heading);
-      const valueText = typeof rawValue === 'string' ? rawValue : (rawValue == null ? '' : String(rawValue));
-      if (valueText) {
-        sectionEl.append(node('pre', valueText, 'tool-call-code mono'));
-      } else {
-        const emptyEl = label('tool_empty_value');
-        emptyEl.className = 'tool-call-empty muted';
-        sectionEl.append(emptyEl);
-      }
-      body.append(sectionEl);
-    };
-
-    appendSection('tool_args', call.args_summary);
-    appendSection('tool_result', call.result_summary);
-
-    capsule.append(body);
-    return capsule;
-  }
-  function renderToolCalls(toolCalls) {
-    const validCalls = toolCalls.filter(call => call && typeof call === 'object');
-    if (!validCalls.length) return null;
-    const wrap = node('details', undefined, 'tool-calls');
-    const heading = node('summary', undefined, 'tool-calls-head'), chevron = node('span', undefined, 'tool-call-chevron');
-    chevron.setAttribute('aria-hidden', 'true');
-    heading.append(chevron, label('tool_calls'), node('span', String(validCalls.length), 'tool-calls-count mono'));
-    wrap.append(heading);
-    const list = node('div', undefined, 'tool-calls-list');
-    for (const call of validCalls) list.append(renderToolCallCapsule(call));
-    wrap.append(list);
-    return wrap;
-  }
-  function conversationRow(stored) {
-    const entry = stored?.entry || {}, row = node('article', undefined, 'paged-row conversation-entry');
-    const main = node('div', undefined, 'row-main'), head = node('div', undefined, 'conversation-entry-head');
-    if (entry.role) {
-      const rawRole = String(entry.role).toLowerCase();
-      const roleEl = node('span', String(entry.role), 'entry-role');
-      roleEl.dataset.role = rawRole === 'user' || rawRole === 'assistant' || rawRole === 'system' ? rawRole : 'other';
-      head.append(roleEl);
-    }
-    if (entry.kind === 'context_compaction') {
-      const kindEl = label('compaction');
-      kindEl.className = 'entry-kind';
-      head.append(kindEl);
-    } else if (entry.kind) {
-      head.append(node('span', String(entry.kind), 'entry-kind mono'));
-    }
-    if (entry.speaker) head.append(node('span', String(entry.speaker), 'entry-speaker'));
-    head.append(node('span', `#${stored.seq}`, 'entry-seq mono'));
-    main.append(head);
-    if (entry.compression) {
-      main.append(node('p', `${text('covered_through')}: #${entry.compression.through_sequence} · ${text('compression_' + entry.compression.mode)}`, 'muted secondary'));
-    }
-    if (entry.content) main.append(node('p', entry.content, 'clamp conversation-content'));
-    if (Array.isArray(entry.tool_calls) && entry.tool_calls.length) {
-      const capsules = renderToolCalls(entry.tool_calls);
-      if (capsules) main.append(capsules);
-    }
-    if (entry.images?.length) {
-      const images = node('p', undefined, 'conversation-images mono');
-      images.append(label('images'), `: ${entry.images.map(number => `#${number}`).join(', ')}`);
-      main.append(images);
-    }
-    row.append(main, node('div', undefined, 'row-actions'));
-    return row;
-  }
-  async function showConversation(key) {
-    const content = node('div', undefined, 'paged-host'), progress = skeleton(3), error = errorRegion();
-    const entries = [], list = pagedList(entries, 10, conversationRow, 'messages-square', { fromEnd: true });
-    content.append(progress, error);
-    openBrowser(key, content, list.footer);
-    try {
-      let more, from = 0;
-      do {
-        const result = await request('GET', `conversation?${new URLSearchParams({ key, from_seq: String(from) })}`);
-        if (!dialog.open || !content.isConnected) return;
-        entries.push(...(result.entries || []));
-        from = result.next_seq; more = result.more;
-      } while (more);
-      // 打开时停在最新一条，往前翻是更早的记录。
-      content.prepend(list.element);
-      list.draw(Infinity);
-      const rows = list.element.querySelector('.paged-list');
-      rows.scrollTop = rows.scrollHeight;
-    } catch (failure) { errorAt(error, failure); }
-    finally { progress.remove(); }
-  }
   // 各页共用的记录卡片：图标与标题在上，正文居中，附加信息和操作在底部。
   function card({ iconName, title, badge, subtitle, subtitleClass = 'mono', body = [], meta = [], actions = [], problem = false, open, actionsBelow = false }) {
     const element = node('article', undefined, problem ? 'record problem' : 'record');
@@ -1526,7 +1373,7 @@
     if (entries.length > 3) list.append(node('li', text('more_entries').replace('{count}', entries.length - 3), 'muted'));
     return list;
   }
-  const sectionIcons = { conversations: 'messages-square', memory: 'notebook-pen', user: 'id-card' };
+  const sectionIcons = { memory: 'notebook-pen', user: 'id-card' };
   // MCP 将配置问题置顶，技能页将问题排在可用技能之后。
   function pageRecords() {
     const asProblem = problem => ({ ...problem, problem: true });
@@ -1537,7 +1384,6 @@
       // 先列最快要运行的，不会再运行的排在最后。
       case 'tasks': return state.tasks.toSorted((a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.next_at) || Infinity) || 0);
       default:
-        if (section === 'conversations') return state.conversations;
         return state.records.filter(record => record.target === section);
     }
   }
@@ -1613,17 +1459,6 @@
     });
     if (page === 'mcp') return mcpCard(record);
     if (page === 'skills') return skillCard(record);
-    // 会话键形如 <会话>@<实例>，群成员各自独立时再加 @<用户>。
-    const separator = section === 'conversations' ? record.key.indexOf('@') : -1;
-    if (section === 'conversations') return card({
-      iconName: sectionIcons[section],
-      title: separator > 0 ? record.key.slice(0, separator) : record.key,
-      subtitle: separator > 0 ? record.key.slice(separator + 1).replace('@', ' · ') : undefined,
-      open: () => showConversation(record.key),
-      actions: [
-        iconButton('clear', 'eraser', () => confirmDelete(record.key, () => request('DELETE', `conversation?${new URLSearchParams({ key: record.key })}`), { promptKey: 'confirm_clear_conversation', submitKey: 'clear' }), 'danger'),
-      ],
-    });
     return card({
       iconName: sectionIcons[section], title: memoryTitle(record), subtitle: record.instance, body: [memoryPreview(record.entries)],
       open: () => showMemory(record),
@@ -1700,7 +1535,7 @@
     }
     if (page === 'memory') {
       const tabs = node('div', undefined, 'tabs');
-      for (const key of ['conversations', 'memory', 'user']) {
+      for (const key of ['memory', 'user']) {
         const tab = button(key, () => { section = key; currentPage = 1; mount(); });
         if (section === key) tab.setAttribute('aria-current', 'page');
         tabs.append(tab);
@@ -1722,7 +1557,7 @@
         button('new_skill', () => openNewSkill(), 'ab-btn-primary', 'plus'),
       );
     }
-    if (page === 'memory' && (section === 'memory' || section === 'user')) {
+    if (page === 'memory') {
       actions.append(button(section === 'user' ? 'new_user_profile' : 'new_memory', () => createMemoryDialog(section), 'ab-btn-primary', 'plus'));
     }
     if (page === 'tasks') {

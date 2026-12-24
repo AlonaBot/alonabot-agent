@@ -2,5 +2,5 @@
 //
 // # 包的组成
 //
-// [Router] 将管理操作交给各领域所有者，Conversations 接口保留 Core 条目的原始 JSON。
+// [Router] 将管理操作交给各领域所有者。
 package pages

@@ -295,11 +295,6 @@ func (a *Store) ConversationMemory(c conversationMemoryIdentity, db *gorm.DB, ke
 	if err != nil || !c.Config().Bool("memory_enabled") {
 		return history, "", "", err
 	}
-	if len(history) == 0 {
-		if err := db.WithContext(c).Save(&Record{Key: key}).Error; err != nil {
-			return nil, "", "", err
-		}
-	}
 	notes, err = MemoryText(c, db, c, ChatTarget)
 	if err != nil {
 		return nil, "", "", err
