@@ -218,7 +218,7 @@ func (s Skill) Command(ctx context.Context, raw string, args []string) (command 
 	command.Env = []string{}
 	environment := scriptEnvironment
 	if runtime.GOOS == "windows" {
-		environment = append(environment, "PATHEXT", "USERPROFILE", "COMSPEC")
+		environment = append(environment, "PATHEXT", "USERPROFILE", "COMSPEC", "APPDATA", "LOCALAPPDATA")
 		command.Env = append(command.Env, "PYTHONIOENCODING=utf-8")
 	}
 	for _, key := range environment {
