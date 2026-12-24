@@ -8,7 +8,7 @@
   const keys = [
     'search', 'refresh', 'empty', 'loading', 'new_persona', 'edit', 'delete', 'cancel', 'save',
     'name', 'prompt', 'references', 'sessions', 'reconnect', 'tools', 'hint',
-    'problems', 'memory', 'user', 'conversations', 'view', 'scope', 'instance', 'entries',
+    'problems', 'memory', 'user', 'conversations', 'scope', 'instance', 'entries',
     'add_entry', 'confirm_delete', 'creator', 'target', 'trigger', 'next_at',
     'created_at', 'close', 'disconnected', 'connected', 'error', 'images', 'role',
     'previous_page', 'next_page', 'expand', 'collapse', 'more_entries', 'confirm_remove',
@@ -1487,13 +1487,17 @@
   function card({ iconName, title, badge, subtitle, subtitleClass = 'mono', body = [], meta = [], actions = [], problem = false, open, actionsBelow = false }) {
     const element = node('article', undefined, problem ? 'record problem' : 'record');
     if (open) {
-      // 键盘操作由卡片里的「查看」按钮承担。
       element.classList.add('clickable');
       element.addEventListener('click', event => { if (!event.target.closest('button') && !window.getSelection().toString()) open(); });
     }
     const head = node('div', undefined, 'record-head'), tile = node('span', undefined, 'icon-tile'), identity = node('div', undefined, 'identity');
     tile.append(icon(problem ? 'triangle-alert' : iconName));
     const heading = node('strong'); heading.title = title;
+    if (open) {
+      // 点卡片任意位置都能打开，键盘从标题打开。
+      heading.tabIndex = 0; heading.setAttribute('role', 'button');
+      heading.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } });
+    }
     // 会话 ID 和路径优先在分隔符后换行。
     for (const part of title.split(/(?<=[:@#/])/)) heading.append(part, node('wbr'));
     identity.append(heading);
@@ -1553,7 +1557,6 @@
       body, meta: [details([['next_at', formatMoment(task.next_at)], ['target', describeTarget(task)]])], actionsBelow: true,
       open: () => showTask(task),
       actions: [
-        iconButton('view', 'eye', () => showTask(task)),
         iconButton('edit', 'pencil', () => openTaskDialog(task)),
         iconButton('delete', 'trash-2', () => confirmDelete(taskName(task), () => request('DELETE', `tasks?${new URLSearchParams({ key: task.key })}`)), 'danger'),
       ],
@@ -1618,7 +1621,6 @@
       subtitle: separator > 0 ? record.key.slice(separator + 1).replace('@', ' · ') : undefined,
       open: () => showConversation(record.key),
       actions: [
-        iconButton('view', 'eye', () => showConversation(record.key)),
         iconButton('clear', 'eraser', () => confirmDelete(record.key, () => request('DELETE', `conversation?${new URLSearchParams({ key: record.key })}`), { promptKey: 'confirm_clear_conversation', submitKey: 'clear' }), 'danger'),
       ],
     });
@@ -1626,7 +1628,6 @@
       iconName: sectionIcons[section], title: memoryTitle(record), subtitle: record.instance, body: [memoryPreview(record.entries)],
       open: () => showMemory(record),
       actions: [
-        iconButton('view', 'eye', () => showMemory(record)),
         iconButton('delete', 'trash-2', () => confirmDelete(record.scope, () => request('DELETE', 'memory', { target: record.target, scope: record.scope, instance: record.instance })), 'danger'),
       ],
     });
