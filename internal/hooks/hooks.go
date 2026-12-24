@@ -54,6 +54,7 @@ type Run struct {
 	Skip             bool                                   // skip 记录 BeforeRun 要求静默结束本轮；此时不调用模型也不写历史。
 	SkipSupported    bool                                   // skipSupported 表示该入口支持轮次跳过语义，独立任务保持关闭。
 	deliveries       []turnapi.Delivery                     // deliveries 按实际投递顺序保存正文、消息句柄与失败。
+	ToolDeliveries   []*message.SendResult                  // ToolDeliveries 保存插件工具自行发送的回执，含其他会话和未送达的发送，不计入本轮投递结果。
 	Result           agentapi.RunResult                     // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
 	MessagesPatched  bool                                   // MessagesPatched 记录钩子是否显式替换了消息。
 	HistoryWritten   bool                                   // historyWritten 记录本轮历史是否已追加；代次作废时为 false。

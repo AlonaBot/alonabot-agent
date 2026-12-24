@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
@@ -14,11 +15,15 @@ const failedTurnNote = "The turn failed"
 
 var errEmptyReply = errors.New("the model returned no reply")
 
-// finishRound 以平台回执判断整轮是否有输出，保留工具执行结果，移除可能含未发送正文的参数。
+// finishRound 以平台回执判断当前会话是否收到输出，包括插件工具自行发送的消息；
+// 保留工具执行结果，移除可能含未发送正文的参数。
 func finishRound(h *hooks.Run, round *messaging.Round, err error) (bool, string, error) {
 	delivered := false
 	for _, d := range h.Deliveries() {
 		delivered = delivered || d.Accepted != "" || len(d.Messages) > 0
+	}
+	for _, result := range h.ToolDeliveries {
+		delivered = delivered || result.Session == h.Meta.Session && (result.Status == message.SendAccepted || result.Status == message.SendPartial)
 	}
 	for i := range round.ToolCalls {
 		if round.ToolCalls[i].Name == builtin.SendMessageToolName {
