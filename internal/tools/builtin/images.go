@@ -24,7 +24,7 @@ func addImageTools(r *messaging.Round, catalog *tools.Catalog) {
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"attachment":{"type":"string","minLength":1}},"required":["attachment"],"additionalProperties":false}`),
 	}
 	if catalog.HasTool(shellToolName) {
-		definition.Description += " Provide exactly one of attachment or path. path is an image file on the Core host, such as one written by Shell."
+		definition.Description += " Provide exactly one of attachment or path. path is an image file on the Core host. To inspect visual content such as scanned pages or video frames, export it as images with Shell and view them by path."
 		definition.InputSchema = json.RawMessage(`{"type":"object","properties":{"attachment":{"type":"string","minLength":1},"path":{"type":"string","minLength":1}},"additionalProperties":false}`)
 	}
 	catalog.AddLocal(tools.NewLocal(viewImageOperation, definition, func(ctx context.Context, approve tools.Approval, raw json.RawMessage) (string, error) {
