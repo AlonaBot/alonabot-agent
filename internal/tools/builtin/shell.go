@@ -36,7 +36,7 @@ func ShellAvailable(ctx context.Context) (bool, error) {
 func shellTool() tools.Tool {
 	return tools.NewLocal(shellOperation, provider.Tool{
 		Name:        shellToolName,
-		Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. Write derived files next to the attachment so that they are removed with it.",
+		Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. For formats you cannot read directly, such as documents, archives, audio or video, use programs or scripting languages on the host. Check what is installed before telling the user that a file cannot be read. Write derived files next to the attachment so that they are removed with it.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 	}, runShell)
 }
