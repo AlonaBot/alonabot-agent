@@ -244,14 +244,9 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		missingTarget = errcode.Of(err) == errcode.NotFound
 		return err
 	}
-	public, err := agentmessaging.ArchiveContext(c, task.Target.SID, catalog.AccountID, c.Config(), settings.ArchiveSince, now, "", history)
-	if err != nil {
-		missingTarget = errcode.Of(err) == errcode.NotFound
-		return err
-	}
 	for i := range suffix {
 		if suffix[i].Role == provider.RoleUser {
-			suffix[i].Content = public + header + suffix[i].Content
+			suffix[i].Content = header + suffix[i].Content
 			break
 		}
 	}

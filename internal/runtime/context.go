@@ -1,8 +1,6 @@
 package runtime
 
 import (
-	"time"
-
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
@@ -12,12 +10,11 @@ import (
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
-	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 )
 
-// Context 读取会话的人格、近期历史、公开归档与模型信息，不启动轮次也不写入历史。
+// Context 读取会话的人格、近期历史与模型信息，不启动轮次也不写入历史。
 func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (agentapi.Context, error) {
 	// 1. 按 hook_allowed_plugins 校验插件准入，缺省读取调用方自身会话。
 	if err := a.allowContext(c); err != nil {
@@ -31,7 +28,7 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 		return agentapi.Context{}, errcode.FailedPrecondition.New("agent context requires a session")
 	}
 
-	// 2. 只有调用方自身会话才有可信成员身份和可读历史；其他会话沿用群聊前文姿态，只允许群聊 SID 读归档。
+	// 2. 只有调用方自身会话才有可信成员身份和可读历史，跨会话查询仅接受群聊 SID。
 	inherited := session == c.Session()
 	key := session
 	if inherited {
@@ -42,7 +39,7 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 	} else if _, chatType, _, _, err := message.ParseSID(session); err != nil {
 		return agentapi.Context{}, err
 	} else if chatType != message.ChatGroup {
-		return agentapi.Context{}, errcode.Unsupported.New("agent context reads archived messages of other sessions only for group chats")
+		return agentapi.Context{}, errcode.Unsupported.New("agent context only supports group chats for other sessions")
 	}
 
 	db, err := gormdb.Open(c)
@@ -84,16 +81,6 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 			result.Summary = compressionContext.Summary
 		}
 		result.RecentMessages = modelMessages(compressionContext.HistoryMessages(contextWindow))
-	}
-
-	// 4. 归档按公开前文窗口读取，可用状态告诉调用方本会话是否有长期归档覆盖。
-	records, available, err := agentmessaging.ArchiveWindow(c, session, "", false, settings.ArchiveSince, time.Now(), "", entries)
-	if err != nil {
-		return agentapi.Context{}, err
-	}
-	result.ArchiveAvailable = available
-	if result.ArchivedMessages, err = agentmessaging.ArchiveMessages(records); err != nil {
-		return agentapi.Context{}, err
 	}
 
 	return result, nil

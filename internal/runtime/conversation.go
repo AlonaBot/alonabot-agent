@@ -329,18 +329,14 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
 
-	public, err := agentmessaging.ArchiveContext(c, c.Session(), c.Event().AccountID, c.Config(), settings.ArchiveSince, c.Event().OccurredAt, c.Event().Ref(), history)
-	if err != nil {
-		return err
-	}
 	userIndex := -1
 	for i := range turnMessages {
 		if turnMessages[i].Role != provider.RoleUser {
 			continue
 		}
 		userIndex = i
-		turnMessages[i].Content = public + header + turnMessages[i].Content
-		plainText = public + header + plainText
+		turnMessages[i].Content = header + turnMessages[i].Content
+		plainText = header + plainText
 		if h.MessagesPatched && len(incoming) > 0 {
 			plainText = turnMessages[i].Content
 		}

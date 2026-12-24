@@ -4,8 +4,8 @@ cloud.google.com/go/auth/oauth2adapt v0.2.3 h1:MlxF+Pd3OmSudg/b1yZ5lJwoXCEaeedAg
 cloud.google.com/go/auth/oauth2adapt v0.2.3/go.mod h1:tMQXOfZzFuNuUxOypHlQEXgdfX5cuhwU+ffUuXRJE8I=
 cloud.google.com/go/compute/metadata v0.5.0 h1:Zr0eK8JbFv6+Wi4ilXAR8FJ3wyNdpxHKJNPos6LTZOY=
 cloud.google.com/go/compute/metadata v0.5.0/go.mod h1:aHnloV2TPI38yx4s9+wAZhHykWvVCfu7hQbF+9CWoiY=
-github.com/AlonaBot/AlonaBot v0.6.2-0.20261224003155-a3a99d36abf3 h1:57un5PgxZu2mbziqAiQaNyTmxtiwSnLAQ95+gEuS1Ow=
-github.com/AlonaBot/AlonaBot v0.6.2-0.20261224003155-a3a99d36abf3/go.mod h1:BKpZiJdZM/VtJxTgZST/YC1fW7iIcInFhhA2bB7lcNA=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261224055251-2e67edc14207 h1:F7yrah8Hx6oZTZx/sUXEW4jsIgV3ugxTA16w+hOjR3s=
+github.com/AlonaBot/AlonaBot v0.6.2-0.20261224055251-2e67edc14207/go.mod h1:BKpZiJdZM/VtJxTgZST/YC1fW7iIcInFhhA2bB7lcNA=
 github.com/AlonaBot/htmlrender v0.2.0 h1:A59reoM1WqWnp7hD6RHgDfrCA0rEP2lDWFmfnxj5d/4=
 github.com/AlonaBot/htmlrender v0.2.0/go.mod h1:XJDp9j02hWJgH/LPtyedn/VPCmjPIPZ5FxQcBQ+hix4=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=

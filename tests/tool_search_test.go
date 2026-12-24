@@ -304,7 +304,7 @@ func TestToolSearch(t *testing.T) {
 			var directory []struct {
 				Key string `json:"key"`
 			}
-			if err := json.Unmarshal(get("/api/v3/plugins/alonabot-agent-official/conversations"), &directory); err != nil {
+			if err := json.Unmarshal(get("/api/v1/plugins/alonabot-agent-official/conversations"), &directory); err != nil {
 				t.Fatal(err)
 			}
 			if len(directory) != 1 {
@@ -340,7 +340,7 @@ func TestToolSearch(t *testing.T) {
 
 			// 4. 管理后台清除对话后，Core 不再保留该会话的条目。
 			manage(t, harness, http.MethodDelete, "/plugins/alonabot-agent-official/pages/api/conversation?key="+url.QueryEscape(directory[0].Key), nil)
-			if rest := get("/api/v3/plugins/alonabot-agent-official/conversations"); strings.TrimSpace(string(rest)) != "[]" {
+			if rest := get("/api/v1/plugins/alonabot-agent-official/conversations"); strings.TrimSpace(string(rest)) != "[]" {
 				t.Fatalf("conversation survived clearing: %s", rest)
 			}
 		})

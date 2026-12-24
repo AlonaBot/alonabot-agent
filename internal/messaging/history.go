@@ -15,7 +15,6 @@ func (r *Round) RecordBody(deliveries ...turnapi.Delivery) {
 	entry := memory.Entry{Role: provider.RoleAssistant}
 	for _, delivery := range deliveries {
 		entry.Content += delivery.Accepted
-		entry.References = append(entry.References, delivery.Messages...)
 		if delivery.Unknown {
 			entry.DeliveryStatus = memory.DeliveryUnknown
 		} else if delivery.Failure != nil && entry.DeliveryStatus == "" {
@@ -30,14 +29,12 @@ func (r *Round) RecordBody(deliveries ...turnapi.Delivery) {
 // recordRich 只把确认接受的富消息片段写入聊天历史。
 func (r *Round) recordRich(parts deliveryParts, receipt Receipt) {
 	// 1. 部分成功时按物理回执匹配原始片段。同一片段有未确认的操作时，无法推断送达的子串。
-	refs := receipt.Confirmed
 	if !receipt.Accepted() {
 		if receipt.Status != receiptPartial {
 			return
 		}
 		var selected deliveryParts
 		selected, receipt = parts.accepted(receipt)
-		refs = receipt.Confirmed
 		if len(selected) == 0 {
 			return
 		}
@@ -45,7 +42,7 @@ func (r *Round) recordRich(parts deliveryParts, receipt Receipt) {
 	}
 
 	// 2. 保存格式摘要及已接受操作的回执。
-	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.RichCategory, Content: parts.summary() + "\n" + MessageJSON(receipt), References: refs})
+	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.RichCategory, Content: parts.summary() + "\n" + MessageJSON(receipt)})
 }
 
 // RecordTools 将本轮所有调用按执行顺序附加到最后一个 assistant 条目，纯工具轮次也保存记录。
@@ -73,12 +70,10 @@ func (r *Round) FormattingInstructions() string {
 // accepted 按原始片段还原全部确认的内容和对应回执。
 func (parts deliveryParts) accepted(receipt Receipt) (deliveryParts, Receipt) {
 	accepted := Receipt{Status: receiptPartial}
-	var refs []string
 	confirmed := make(map[uint32]bool)
 	for _, part := range receipt.Parts {
 		if part.Status == receiptAccepted {
 			accepted.Parts = append(accepted.Parts, part)
-			refs = append(refs, part.MessageReferences...)
 		}
 		for _, index := range part.Segments {
 			if _, seen := confirmed[index]; !seen || part.Status != receiptAccepted {
@@ -92,7 +87,6 @@ func (parts deliveryParts) accepted(receipt Receipt) (deliveryParts, Receipt) {
 			selected = append(selected, part)
 		}
 	}
-	accepted.Confirmed = refs
 	return selected, accepted
 }
 

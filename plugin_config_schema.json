@@ -1182,13 +1182,6 @@
     "default": false,
     "profile": true
   },
-  "group_context": {
-    "type": "bool",
-    "description": "Include recent group messages from the message archive",
-    "hint": "Requires Core message archiving. When disabled, no archived messages are added.",
-    "default": false,
-    "profile": true
-  },
   "member_sessions": {
     "type": "bool",
     "description": "Separate group conversations by member",

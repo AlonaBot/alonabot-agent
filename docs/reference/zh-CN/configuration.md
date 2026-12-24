@@ -35,7 +35,6 @@
 | `wake_words` | list | [] | ✓ | 唤醒词 |
 | `respond_to_bare_mention` | bool | true | ✓ | 响应群聊中的纯提及 |
 | `show_group_name` | bool | false | ✓ | 在模型输入中包含群名 |
-| `group_context` | bool | false | ✓ | 从消息归档中读取近期群聊前文 |
 | `member_sessions` | bool | false | ✓ | 群成员独立会话 |
 | `compression_mode` | string | "summary" | ✓ | 上下文压缩 |
 | `compression_model` | string | — | ✓ | 压缩模型 |

@@ -56,13 +56,6 @@ var cases = []scenario{
 		item.Chain = message.Chain{message.Text("截止日26号")}
 		l.check(l.wait(l.send(private, lin, message.Chain{message.ForwardSegment{Items: []message.ForwardItem{item}}, message.Text("转发说几号？")})), "26")
 	}},
-	{"chat-history", 1, false, map[string]any{"group_context": true}, func(l *lab) {
-		l.api("PUT", "/api/v3/profiles/default/history", `{"enabled":true,"days":30}`, nil)
-		if l.ask(group, lin, "周六去香山") != "" || l.ask(group, zhou, "我带相机") != "" {
-			l.Error("unexpected reply")
-		}
-		l.check(l.ask(group, owner, "/ask 去哪里，谁带相机？"), "香山", "小周")
-	}},
 	{"schedule-steer", 2, true, nil, busy("/steer 改为只回复 PENGUIN")},
 	{"schedule-stop", 2, true, nil, busy("/stop")},
 	{"schedule-queue", 2, true, nil, busy("/queue 只回复 SECOND")},

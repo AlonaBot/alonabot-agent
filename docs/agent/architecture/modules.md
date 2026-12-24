@@ -17,7 +17,7 @@
 | `models` | `Registry` 组织模型目录、供应商连接与能力快照，按模型和密钥重试与回退。包内提供模型管理 HTTP 和选项服务，六类模型通过 `records.Run.Send` 向 Core 上报请求与用量。向量、语音、重排和专用决策使用首个连接。Gemini 批量向量接口返回 HTTP 404 时逐条请求。对话决策复用 `RetryStream`，关闭模型回退，在本包校验并归一化概率。 |
 | `tools/builtin` | 声明内置操作键，按本轮身份、目标和策略装配 Shell、技能、任务、消息、图片与搜索工具，登记私有记忆入口。 |
 | `tools` | `Catalog` 拥有单轮工具与加载状态；`Reporter` 拥有操作上报锁和最近成功目录；统一执行日志及安全调用记录。 |
-| `messaging` | 入站引用与转发展开、目标声明、消息格式查询与发送、分段正文流、完整投递回执及近期归档窗口与投影（公开群聊前文或本机器人账号出站记录）。 |
+| `messaging` | 入站引用与转发展开、目标声明、消息格式查询与发送、分段正文流、完整投递回执。 |
 | `memory` | `Store` 拥有会话分片锁；管理笔记、用户档案、历史格式、图片归属、最近使用的模型、思考等级选择和 reset 代次，媒体读取与历史重放共用图片校验。 |
 | `compression` | `Coordinator` 拥有并发 EMA 状态；`Context` 拥有单轮窗口视图、裁剪、摘要及检查点发布。 |
 | `skills` | `Directory` 拥有编辑锁与目录快照；技能由 `catalog.go` 读取目录、`document.go` 校验正文；`files.go` 和 `archive.go` 负责落盘，`importing.go` 查找并链接本机技能，`directory.go` 发布快照，`state.go` 保存技能页的停用设置，`resources.go` 限定在技能目录内读写附属文件并组装脚本命令，`page.go` 提供管理页面，`tool.go` 生成技能提示和正文。 |

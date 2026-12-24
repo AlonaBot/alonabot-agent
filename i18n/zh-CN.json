@@ -873,7 +873,6 @@
     "advanced_controls": {"description": "向普通用户开放高级控制", "hint": "允许普通用户通过 /busy 保存本人在本会话的策略。"},
     "respond_to_bare_mention": {"description": "响应群聊中的纯点名"},
     "show_group_name": {"description": "向模型显示群名"},
-    "group_context": {"description": "带入近期群聊归档消息", "hint": "依赖 Core 消息归档。归档关闭时，群聊归档消息不可用。"},
     "datetime_prompt": {"description": "在本轮输入后附加日期与时间"},
     "member_sessions": {
       "description": "群成员独立会话"

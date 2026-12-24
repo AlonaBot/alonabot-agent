@@ -794,7 +794,6 @@
     "advanced_controls": {"description": "Allow members to use /busy", "hint": "Members can save their own policy for this chat."},
     "respond_to_bare_mention": {"description": "Reply to a group mention without a message"},
     "show_group_name": {"description": "Include the group name in model input"},
-    "group_context": {"description": "Include recent group messages from the message archive", "hint": "Requires Core message archiving. When disabled, no archived messages are added."},
     "datetime_prompt": {"description": "Include the date and time after the current input"},
     "member_sessions": {
       "description": "Separate group conversations by member"

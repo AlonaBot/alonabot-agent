@@ -4,13 +4,13 @@
 
 插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/ai.generate`）、`llm.GenerateStream`（`@agent/ai.generate.stream`）和 `embed.Text`（`@agent/ai.embed`）。这些服务支持可重入调用；Agent 任务使用开放给 Agent 的工具，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
 
-管理端可通过 Core 的 `GET /api/v3/usage` 查询对话、语音识别、语音合成、向量、重排和决策用量。对话的重试、回退和中断按实际请求计数，使用对话模型做决策时沿用对话记录。Gemini 批量向量接口返回 404 后，逐条请求合计为一次调用，累加已报告的输入用量。模型测试和发送前的校验失败不计入统计。
+管理端可通过 Core 的 `GET /api/v1/usage` 查询对话、语音识别、语音合成、向量、重排和决策用量。对话的重试、回退和中断按实际请求计数，使用对话模型做决策时沿用对话记录。Gemini 批量向量接口返回 404 后，逐条请求合计为一次调用，累加已报告的输入用量。模型测试和发送前的校验失败不计入统计。
 
 `llm.Response` 与 `agent.RunResult` 分别汇总本次生成和整轮运行的用量。`InputTokens` 已含 `CacheReadTokens` 和 `CacheWriteTokens`，`OutputTokens` 已含 `ReasoningTokens`。每项单独汇总：任一请求缺报该项时返回 `nil`，明确报告的 `0` 会保留。例如，首次请求限流且未返回用量，即使回退成功，合计也留空；可在 Core 执行记录中查看成功请求的用量。
 
 `agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。`hook_allowed_plugins` 控制准入：不在名单内的插件收到 `PermissionDenied`，清空名单后所有插件都无法读取，没有调用方的 Core 直接调用同样被拒。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
 
-`RecentMessages` 与 `Summary` 是下一轮发给模型的内容的文本视图：图片替换为占位文字，媒体凭据不向插件暴露；聊天模型未配置 `context_window` 时该轮不发送摘要，`Summary` 也为空。`ArchiveAvailable` 表示该会话的 Core 消息归档是否开启，归档消息沿用公开群聊前文的时间窗口与去重规则，归档关闭时不返回记录。指定其他会话的 `Session` 只在它是群聊时被接受，并且只读取该会话的归档窗口；私聊或其他非群聊 SID 返回 `Unsupported`。历史与摘要只从调用方自身会话读取；开启 `member_sessions` 时成员身份取自可信调用上下文。
+`RecentMessages` 与 `Summary` 是下一轮发给模型的内容的文本视图：图片替换为占位文字，媒体凭据不向插件暴露；聊天模型未配置 `context_window` 时该轮不发送摘要，`Summary` 也为空。指定其他会话的 `Session` 时仅支持群聊，私聊或其他非群聊 SID 返回 `Unsupported`。历史与摘要只从调用方自身会话读取；开启 `member_sessions` 时成员身份取自可信调用上下文。
 
 ## 插件轮次与结果读取
 

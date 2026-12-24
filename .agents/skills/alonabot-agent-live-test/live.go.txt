@@ -160,7 +160,7 @@ func newLab(t *testing.T, c connection, base *url.URL, s scenario) *lab {
 			"context_window": 16000, "max_output_tokens": 2048, "input_modalities": []string{"text"},
 		}},
 		"chat_model": "chat", "memory_enabled": strings.HasPrefix(s.id, "memory-"),
-		"group_context": false, "follow_up_seconds": 0, "merge_messages": false,
+		"follow_up_seconds": 0, "merge_messages": false,
 	}
 	for k, v := range s.options {
 		settings[k] = v

@@ -89,11 +89,7 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if referenceError != nil {
 		input.missing(path, referenceError)
 	}
-	result := &TurnInput{Text: input.Text(), Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}
-	if ref := c.Event().Ref(); ref != "" {
-		result.References = []string{ref}
-	}
-	return result, nil
+	return &TurnInput{Text: input.Text(), Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
 }
 
 // Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
