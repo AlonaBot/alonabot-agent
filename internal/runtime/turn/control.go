@@ -105,7 +105,7 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 		{"stop", "Stop the current task"},
 	} {
 		action := spec.name
-		route := p.Command(action).Permission(permission.User).Description(spec.description).Menu().AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
+		route := p.Command(action).Permission(permission.User).Description(spec.description).Menu().AvailableWhen(func(c *sdk.CheckContext) (bool, error) {
 			r, n, ok, err := s.control(c, action)
 			if r == nil && (action == "stop" || action == policyQueue || action == "busy" && n == 0) {
 				return c.Caller() == "", err

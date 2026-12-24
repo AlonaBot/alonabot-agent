@@ -12,9 +12,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
@@ -278,7 +278,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
 	h.Inputs = []hook.TurnInput{{Media: agenthooks.Metadata(input.Media), Text: plainText, Speaker: speaker, Message: agenthooks.TriggerMessage(c.Event())}}
 
-	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	runRequest.Input.Messages[0].Media = input.Media
 	if err := h.BeforeRun(call, &runRequest); err != nil {
 		if ctx.Err() != nil {
@@ -323,7 +323,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	}
 
 	selected = a.Models.Model(runRequest.Input.Model)
-	prompt = runRequest.Input.System
+	runInput := runRequest.Input
 	var turnMessages []provider.Message
 	for _, m := range runRequest.Input.Messages {
 		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
@@ -341,7 +341,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		userIndex = i
 		turnMessages[i].Content = public + header + turnMessages[i].Content
 		plainText = public + header + plainText
-		if h.RunRequestPatched && len(incoming) > 0 {
+		if h.MessagesPatched && len(incoming) > 0 {
 			plainText = turnMessages[i].Content
 		}
 		break
@@ -369,7 +369,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 			current.Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), input.ImagePaths, make([]bool, len(incoming)))
 		}
 		suffix = append(suffix, turnMessages...)
-		if userIndex >= 0 && (!h.RunRequestPatched || len(incoming) > 0) {
+		if userIndex >= 0 && (!h.MessagesPatched || len(incoming) > 0) {
 			suffix[userIndex] = current
 		}
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
@@ -428,7 +428,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	currentMessages := func(request provider.Request) []provider.Message {
 		// 钩子看到的是图片占位文本；消息未被钩子替换时，各模型尝试再经 prepare 附原图或转述。
 		viewTurn := agentcompression.CloneMessages(turnMessages)
-		if !h.RunRequestPatched {
+		if !h.MessagesPatched {
 			viewTurn[0].Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), input.ImagePaths, make([]bool, len(incoming)))
 		}
 		return append(viewTurn, request.Messages...)
@@ -440,7 +440,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		}
 		attempt := call
 		attempt.Context = run.Generation()
-		model, result, err := h.HookStream(attempt, selected, prompt, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
+		model, result, err := h.HookStream(attempt, selected, runInput, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
 			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
 			usedModel = model

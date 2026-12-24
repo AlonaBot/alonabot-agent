@@ -34,7 +34,7 @@ func commandText(value *string) string {
 }
 
 // canManageConversation 判断调用者能否重置或手动压缩当前会话，群共享会话仅允许机器人管理员操作。
-func canManageConversation(c *sdk.AvailabilityContext) (bool, error) {
+func canManageConversation(c *sdk.CheckContext) (bool, error) {
 	return turn.ManagesHistory(c), nil
 }
 

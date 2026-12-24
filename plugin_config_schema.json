@@ -742,7 +742,7 @@
   "turn_result_retention_seconds": {
     "type": "int",
     "description": "Turn result retention (seconds)",
-    "hint": "Use a positive integer. Reading the terminal result removes the turn immediately.",
+    "hint": "Use a positive integer. Results can be read repeatedly until this period expires after the turn ends.",
     "default": 3600
   },
   "history_entries": {
@@ -843,7 +843,7 @@
   },
   "llm_service_allowed_plugins": {
     "type": "list",
-    "description": "Plugins allowed to call model services",
+    "description": "Plugins allowed to call model services or submit conversation input through turn.Run, FollowUp and Steer",
     "default": [
       "*"
     ]
@@ -852,7 +852,7 @@
     "type": "string",
     "description": "Embedding model",
     "options_from": {
-      "source": "@agent/llm.models",
+      "source": "@agent/ai.models",
       "filter": {
         "type": "embedding"
       }
@@ -878,7 +878,7 @@
     "type": "string",
     "description": "Chat model",
     "options_from": {
-      "source": "@agent/llm.models",
+      "source": "@agent/ai.models",
       "filter": {
         "type": "chat"
       }
@@ -1064,7 +1064,7 @@
     "description": "Fallback chat models",
     "default": [],
     "options_from": {
-      "source": "@agent/llm.models",
+      "source": "@agent/ai.models",
       "filter": {
         "type": "chat"
       }
@@ -1075,7 +1075,7 @@
     "description": "Image caption model",
     "hint": "Choose a chat model that accepts images, or leave empty to keep image placeholders.",
     "options_from": {
-      "source": "@agent/llm.models",
+      "source": "@agent/ai.models",
       "filter": {
         "type": "chat"
       }
@@ -1212,7 +1212,7 @@
     "description": "Compression model",
     "hint": "Leave empty to use the current chat model. Configure its context window to enable compression.",
     "options_from": {
-      "source": "@agent/llm.models",
+      "source": "@agent/ai.models",
       "filter": {
         "type": "chat"
       }

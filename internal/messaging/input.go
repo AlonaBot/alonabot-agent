@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	aiapi "github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -15,7 +15,7 @@ import (
 
 // conversationInput 汇集当前用户轮次的正文、图片和可复用附件，引用作者仅作为内容来源。
 type conversationInput struct {
-	Media       []llm.MediaPart // 按片段顺序提供给钩子的无令牌描述。
+	Media       []aiapi.MediaPart // 按片段顺序提供给钩子的无令牌描述。
 	text        strings.Builder
 	beforeSelf  []string // 以可信标记为分界，保留各段已转义正文。
 	Images      []provider.Image
@@ -30,8 +30,8 @@ func (input *conversationInput) attachment(at string, source message.MediaSource
 }
 
 // mediaMetadata 按片段声明、来源声明、入站声明的顺序回填 MIME 并记录入站体积。
-func mediaMetadata(source message.MediaSource, mime, filename string) llm.MediaPart {
-	part := llm.MediaPart{MIME: mime, Filename: filename}
+func mediaMetadata(source message.MediaSource, mime, filename string) aiapi.MediaPart {
+	part := aiapi.MediaPart{MIME: mime, Filename: filename}
 	if part.MIME == "" {
 		part.MIME = source.MIME
 	}

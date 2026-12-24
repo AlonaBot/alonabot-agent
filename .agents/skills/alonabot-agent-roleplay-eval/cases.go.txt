@@ -308,7 +308,7 @@ func registerVenue(t *testing.T, s *scenario, lookup, reserve *atomic.Int64) {
 func bindPersona(l *lab, name, prompt string) {
 	l.api("POST", page+"personas", encode(l.T, map[string]string{"name": name, "prompt": prompt}), nil)
 	// Agent 启动时校验人格引用，先建人格再绑定本实例的 Profile。
-	const profiles = "/api/v2/profiles"
+	const profiles = "/api/v3/profiles"
 	var profile struct{ ID string }
 	l.api("POST", profiles, `{"name":"evaluation","color":"teal"}`, &profile)
 	l.api("PATCH", profiles+"/"+profile.ID+"/plugins/alonabot-agent-official", encode(l.T, map[string]any{"overrides": map[string]string{"default_persona": name}}), nil)

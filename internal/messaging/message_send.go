@@ -38,7 +38,7 @@ const (
 )
 
 // AgentChoice 固定 Agent 选项按钮的动作标识。
-var AgentChoice = button.Button[string]("agent.choice")
+var AgentChoice = button.New[string]("agent.choice")
 
 // messagePart 承接消息工具的单个片段，Type 决定允许提交的字段。
 type messagePart struct {

@@ -254,6 +254,9 @@ func (l *lab) api(method, path, body string, dst any) {
 	r.Host = c.Host
 	r.Header.Set("Authorization", "Bearer "+c.Token)
 	r.Header.Set("Content-Type", "application/json")
+	if strings.HasPrefix(path, page) {
+		r.Header.Set("X-Alonabot-Page-Component", "alonabot-agent-official")
+	}
 	res, err := http.DefaultClient.Do(r)
 	if err != nil {
 		l.Fatal(err)

@@ -13,10 +13,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
@@ -30,6 +31,7 @@ import (
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
+	"gorm.io/gorm"
 )
 
 // Scheduled 解析后台任务目标并运行一轮 Agent，对拒绝与其他失败分别记录日志。
@@ -55,14 +57,51 @@ func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) 
 	return err
 }
 
+// scheduledCall 将本次触发的所有投递绑定到运行开始时的会话代次。
+type scheduledCall struct {
+	*sdk.TaskContext
+	memory   *agentmemory.Store
+	db       *gorm.DB
+	settings agentmemory.Settings
+}
+
+// SendTo 在同一把会话锁下核对代次并投递正文、富消息或失败通知。
+func (c scheduledCall) SendTo(sid string, content message.Content, options ...sendapi.Options) (*message.SendResult, error) {
+	lock := c.memory.SessionLock(c.settings.Session)
+	lock.Lock()
+	defer lock.Unlock()
+	current, err := c.memory.Settings(c, c.settings.Session, c.db)
+	if err != nil {
+		return nil, err
+	}
+	if current.ResetGeneration != c.settings.ResetGeneration {
+		return nil, agentmemory.ErrConversationReset
+	}
+	return c.TaskContext.SendTo(sid, content, options...)
+}
+
 // runScheduled 运行后台轮次的钩子、压缩和工具。每次调用工具前发送累计正文，
 // 循环退出后统一保存投递记录和工具调用摘要。
 func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.ScheduledPrompt) (turnError error) {
 	session := "task/" + key
+	ctx := context.WithoutCancel(c)
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return err
+	}
+	lock := a.Memory.SessionLock(session)
+	lock.Lock()
+	initial, err := a.Memory.Settings(ctx, session, db)
+	lock.Unlock()
+	if err != nil {
+		return err
+	}
+	call := scheduledCall{TaskContext: c, memory: a.Memory, db: db, settings: initial}
 	round := &agentmessaging.Round{}
+
 	var missingTarget bool
 	defer func() {
-		if turnError == nil || c.Err() != nil || missingTarget || errcode.Of(turnError) == errcode.PermissionDenied {
+		if turnError == nil || errors.Is(turnError, agentmemory.ErrConversationReset) || c.Err() != nil || missingTarget || errcode.Of(turnError) == errcode.PermissionDenied {
 			return
 		}
 		// SendMessage 通过工具回执返回失败，保留原始错误码以免向失效目标再次发送。
@@ -70,7 +109,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 			return
 		}
 		text := agentmessaging.FailureNotice(c, c.T("agent.scheduled_failed", "task", key), round.RanTools())
-		if _, notifyErr := c.SendTo(task.Target.SID, message.Text(text)); notifyErr != nil {
+		if _, notifyErr := call.SendTo(task.Target.SID, message.Text(text)); notifyErr != nil && !errors.Is(notifyErr, agentmemory.ErrConversationReset) {
 			turnError = errors.Join(turnError, fmt.Errorf("send scheduled failure notice: %w", notifyErr))
 		}
 	}()
@@ -81,7 +120,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	h.SkipSupported = true
 	defer func() { h.AfterRun(c, turnError); events.Finish(h.Result.Text, h.Skip, turnError) }()
 
-	// 2. 排队或发现钩子时被取消也要收尾，用独立于取消信号的上下文读取本地代次。
+	// 2. 出队后复核代次，再读取同一代次的最新历史与设置。
 	if err == nil {
 		events.Event("queue", "queued")
 		var release func()
@@ -94,14 +133,11 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	if err != nil && c.Err() != context.Canceled {
 		return err
 	}
-	ctx := context.WithoutCancel(c)
-	db, openErr := gormdb.Open(ctx)
-	if openErr != nil {
-		return errors.Join(err, openErr)
-	}
-	lock := a.Memory.SessionLock(session)
 	lock.Lock()
 	settings, settingsErr := a.Memory.Settings(ctx, session, db)
+	if settingsErr == nil && settings.ResetGeneration != initial.ResetGeneration {
+		settingsErr = agentmemory.ErrConversationReset
+	}
 	var history []agentmemory.Entry
 	if settingsErr == nil && err == nil {
 		history, err = agentmemory.ReadConversation(c, session)
@@ -132,6 +168,10 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 			if note == "" {
 				note = failedTurnNote
 			}
+		}
+		if errors.Is(runErr, agentmemory.ErrConversationReset) {
+			turnError = runErr
+			return
 		}
 		user := agentmemory.Entry{Role: provider.RoleUser, Content: task.Prompt, EventHeader: header}
 		if cancelled && a.TaskRuns.UserCancelled(key) {
@@ -180,13 +220,13 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	}
 
 	// 4. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
-	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	if err := h.BeforeRun(c, &request); err != nil {
 		return err
 	}
 
 	selected = a.Models.Model(request.Input.Model)
-	prompt = request.Input.System
+	runInput := request.Input
 
 	// BeforeRun 要求静默结束时后台轮次同样不调用模型、不投递也不写历史。
 	if h.Skip {
@@ -216,7 +256,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		}
 	}
 
-	round, err = agentmessaging.NewMessageRound(c, task.Target, nil, nil)
+	round, err = agentmessaging.NewMessageRound(call, task.Target, nil, nil)
 	if err != nil {
 		missingTarget = errcode.Of(err) == errcode.NotFound
 		return err
@@ -260,7 +300,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		}
 
 		for _, chunk := range chunks {
-			result, err := c.SendTo(task.Target.SID, message.Text(chunk))
+			result, err := call.SendTo(task.Target.SID, message.Text(chunk))
 
 			// 在处理发送错误前保存该段已确认的投递事实。
 			delivery := agentmessaging.SentDelivery(chunk, result, err)
@@ -276,7 +316,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		return nil
 	}
 
-	retry := h.HookStream(c, selected, prompt, func() ([]hook.Injection, error) {
+	retry := h.HookStream(c, selected, runInput, func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, nil, "")
 		return runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search")), err
 	}, func(request provider.Request) []provider.Message {

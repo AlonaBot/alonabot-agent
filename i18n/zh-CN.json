@@ -714,13 +714,13 @@
     },
     "turn_result_retention_seconds": {
       "description": "轮次结果保留时间（秒）",
-      "hint": "填写正整数。调用插件领取终态结果后立即删除该轮次。"
+      "hint": "填写正整数。从轮次结束时开始计时，保留期内可重复读取结果。"
     },
     "history_entries": {
       "description": "历史条数"
     },
     "llm_service_allowed_plugins": {
-      "description": "允许调用模型服务的插件"
+      "description": "允许调用模型服务或通过 turn.Run、FollowUp、Steer 提交对话输入的插件"
     },
     "embedding_model": {
       "description": "嵌入模型"
@@ -867,10 +867,10 @@
     }
   },
   "pages": {
-    "/pages/personas": "人格",
-    "/pages/mcp": "MCP",
-    "/pages/skills": "技能",
-    "/pages/memory": "记忆",
-    "/pages/tasks": "用户任务"
+    "personas": "人格",
+    "mcp": "MCP",
+    "skills": "技能",
+    "memory": "记忆",
+    "tasks": "用户任务"
   }
 }

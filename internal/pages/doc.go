@@ -1,4 +1,4 @@
-// Package pages 提供 Agent 管理页资源及 JSON 接口路由。
+// Package pages 提供 Agent 管理页的 JSON 接口路由。
 //
 // # 包的组成
 //

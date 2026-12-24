@@ -44,7 +44,7 @@ func (r *Run) Save(parent context.Context, h History) (bool, error) {
 		h.Note = "The user stopped the turn"
 	}
 	if reload || r.cancelled {
-		r.consumed = append(r.consumed, r.steers...)
+		r.historyInputs = append(r.historyInputs, r.steers...)
 		r.steers = nil
 	}
 	r.service.mutex.Unlock()

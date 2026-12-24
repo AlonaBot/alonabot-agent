@@ -165,7 +165,7 @@ func TestContextCompression(t *testing.T) {
 func requireModelUsage(t *testing.T, h *plugintest.Harness, from int64, model string, requests, input int) {
 	t.Helper()
 	var usage struct{ Models []execution.ModelTotals }
-	path := fmt.Sprintf("/api/v2/usage?from=%d&to=%d&bucket=day&model=%s", from, time.Now().UnixMilli()+1, url.QueryEscape(model))
+	path := fmt.Sprintf("/api/v3/usage?from=%d&to=%d&bucket=day&model=%s", from, time.Now().UnixMilli()+1, url.QueryEscape(model))
 	getManagement(t, h, path, &usage)
 	if len(usage.Models) != 1 || usage.Models[0].Model != model || usage.Models[0].Requests != int64(requests) || usage.Models[0].Tokens.Input != int64(input) {
 		t.Fatalf("Core usage for %s = %+v, want %d requests and %d input tokens", model, usage.Models, requests, input)
@@ -181,6 +181,9 @@ func getManagement(t *testing.T, h *plugintest.Harness, path string, result any)
 	}
 	request.Host = client.Host
 	request.Header.Set("Authorization", "Bearer "+client.Token)
+	if strings.HasPrefix(path, "/plugins/") {
+		request.Header.Set("X-Alonabot-Page-Component", "alonabot-agent-official")
+	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)

@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/rerank"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 	openai "github.com/openai/openai-go/v3"
@@ -712,7 +712,7 @@ func (c *singleCalls) Embed(ctx context.Context, model string, texts []string, d
 }
 
 // Rerank 按相关性降序返回的输入序号与分数。
-func (c *singleCalls) Rerank(ctx context.Context, model string, query string, texts []string) ([]llm.RankedDocument, *provider.Usage, error) {
+func (c *singleCalls) Rerank(ctx context.Context, model string, query string, texts []string) ([]rerank.RankedDocument, *provider.Usage, error) {
 	request := map[string]any{"model": model, "query": query, "documents": texts}
 	var result struct {
 		Usage   singleUsage
@@ -728,14 +728,14 @@ func (c *singleCalls) Rerank(ctx context.Context, model string, query string, te
 		return nil, result.Usage.tokens(), errors.New("provider response must include a rerank result for each document")
 	}
 	seen := make([]bool, len(texts))
-	ranked := make([]llm.RankedDocument, 0, len(result.Results))
+	ranked := make([]rerank.RankedDocument, 0, len(result.Results))
 	for _, item := range result.Results {
 		if item.Index == nil || *item.Index < 0 || *item.Index >= len(texts) || seen[*item.Index] || item.Score == nil {
 			return nil, result.Usage.tokens(), errors.New("provider returned an invalid rerank result")
 		}
 		seen[*item.Index] = true
-		ranked = append(ranked, llm.RankedDocument{Index: *item.Index, Score: *item.Score})
+		ranked = append(ranked, rerank.RankedDocument{Index: *item.Index, Score: *item.Score})
 	}
-	slices.SortStableFunc(ranked, func(a, b llm.RankedDocument) int { return cmp.Compare(b.Score, a.Score) })
+	slices.SortStableFunc(ranked, func(a, b rerank.RankedDocument) int { return cmp.Compare(b.Score, a.Score) })
 	return ranked, result.Usage.tokens(), nil
 }

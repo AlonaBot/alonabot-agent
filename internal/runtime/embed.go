@@ -5,30 +5,31 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 )
 
 // Embed 校验调用方与向量模型后批量生成同序向量。
-func (a *Engine) Embed(c *sdk.RPCContext, request llm.EmbedRequest) (llm.EmbedResponse, error) {
+func (a *Engine) Embed(c *sdk.RPCContext, request embedapi.Request) (embedapi.Response, error) {
 	// 1. 在 Provider 请求前完成调用方、输入与模型来源校验。
-	if err := a.generation().AllowModelService(c); err != nil {
-		return llm.EmbedResponse{}, err
+	if err := generation.AllowModelService(c, a.Configuration); err != nil {
+		return embedapi.Response{}, err
 	}
 	if len(request.Inputs) == 0 {
-		return llm.EmbedResponse{}, errcode.InvalidArgument.New("inputs must not be empty")
+		return embedapi.Response{}, errcode.InvalidArgument.New("inputs must not be empty")
 	}
 	for _, text := range request.Inputs {
 		if text == "" {
-			return llm.EmbedResponse{}, errcode.InvalidArgument.New("input text must not be empty")
+			return embedapi.Response{}, errcode.InvalidArgument.New("input text must not be empty")
 		}
 	}
 
 	selected, err := a.serviceModel(request.Model, agentconfig.ModelEmbedding)
 	if err != nil {
-		return llm.EmbedResponse{}, err
+		return embedapi.Response{}, err
 	}
 
 	// 2. 由实际模型生成向量并记录用量。
