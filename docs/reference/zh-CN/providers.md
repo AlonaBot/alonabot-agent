@@ -10,7 +10,11 @@
 
 所有密钥都在冷却或可恢复失败耗尽预算时，按 `fallback_chat_models` 的顺序切换，使用目标模型自己的预算和上下文窗口。跳过 `input_modalities` 未覆盖请求媒体的模型。交付增量或工具调用后停止重放。插件调用 `llm.Generate`、`agent.Run` 及其流式版本时，留空 `Model` 会使用回退链；显式指定 `Model` 时须设置 `Fallback: true` 才会回退。
 
-发现已配置供应商的模型时会同步能力，也可用 `POST /models/capabilities/sync` 同步全部模型。`GET /models/capabilities` 显示各字段的有效值与来源。手工值优先，其次是上游、models.dev。目录匹配有歧义时，用 `GET /models/catalog/search?q=模型名` 查找完整 ID，填写 `catalog_entry` 后重新同步。
+Agent 将 models.dev 目录和 ETag 一起保存在插件数据目录的 `models.dev.json.gz`。激活时仅在文件缺失或损坏时下载。打开模型列表会在后台检查更新，手动调用 `POST /models/capabilities/sync` 会先检查更新再同步全部模型。更新失败时继续使用本地目录。`GET /models/catalog/search?q=模型名` 优先搜索本地文件。文件缺失或损坏时，搜索会等待一次下载，已有下载任务时共用该任务。匹配有歧义时，可从搜索结果中选择完整 ID，填入 `catalog_entry` 后重新同步。
+
+拉取模型列表时，Agent 先用完整模型 ID 匹配目录中的模型 ID 或 `canonical_model_id`，再用最后一段匹配，忽略大小写。只采用供应商一致声明的类型，忽略未声明的条目。类型冲突、缺失或目录尚未就绪时，按模型名称推断。首次下载完成后，WebUI 会保留已显示的模型，并在列表末尾追加新匹配的模型。
+
+激活后，Agent 会在后台为新增模型和缺少有效记录的模型同步能力。打开已配置供应商的模型列表也会更新该供应商的能力。保存后可立即使用模型，后续请求会自动采用同步结果。用 `GET /models/capabilities` 查看有效值和来源，手工值优先，其次是供应商声明和 models.dev。
 
 - `context_window` 和 `max_output_tokens` 默认均为 `0`，表示自动。窗口未知时按历史条数重放，输出上限未知时使用 2048。显式填写 `max_output_tokens: 2048` 可固定上限。升级时删除旧键 `max_tokens`，仅当旧值与 2048 不同且新键缺失时才转移旧值。
 - `tool_call` 和 `structured_output` 仅供展示，默认 `auto` 使用同步值，也可手工选择 `supported`（支持）或 `unsupported`（不支持）。
@@ -28,7 +32,7 @@
 | --- | --- |
 | `openai`、`openai-responses` | `embedding` → `embeddings`，`speech_to_text` → `audio/transcriptions`，`text_to_speech` → `audio/speech`，`rerank` → `rerank`，`decision` → `decisions` |
 | `openai-compatible` | 向量、语音和重排同上，`decision` → `systemone` |
-| `gemini-generate-content` | `embedding` → 单条输入用 `models/{id}:embedContent`，多条用 `models/{id}:batchEmbedContents`（返回 HTTP 404 时改为逐条请求），`speech_to_text` 和 `text_to_speech` → `models/{id}:generateContent` |
+| `gemini-generate-content` | `embedding` → 单条输入用 `models/{id}:embedContent`，多条用 `models/{id}:batchEmbedContents`（返回 HTTP 404 时改为逐条请求），`speech_to_text` 和 `text_to_speech` → `models/{id}:generateContent`，`decision` → `decisions` |
 | `ollama-chat` | `embedding` → `api/embed` |
 | `anthropic-messages` | 仅对话 |
 
@@ -40,5 +44,6 @@
 
 - **System One** 选 `openai-compatible`。TypeSafe 填 `https://api.typesafe.ai/v1`，OpenRouter 填 `https://openrouter.ai/api/v1`。例如使用 `jev-latest` 时，Agent 向 `systemone` 发送 `state` 和按名称索引的 `questions`，是非题用 `noul`，选项或评分级别用 `criteria`。
 - **OpenAI Decisions** 选 `openai` 或 `openai-responses`。Agent 向 `decisions` 发送 `input` 和带名称的 `questions` 数组，是非题用 `predicate`，单选和评分分别用 `choices` 和 `levels`。回答须按问题顺序回显名称。
+- **Gemini Decisions** 选 `gemini-generate-content`，`base_url` 填 `https://generativelanguage.googleapis.com/v1beta`，模型 ID 例如 `gemini-decision-2`。Agent 向 `decisions` 发送文字 `input` 和按名称索引的 `questions`。Gemini 要求问题名只含 `[A-Za-z0-9_-]`，最多 64 个字符。
 
-两种格式都允许单题拒答。单选返回最高概率选项，评分级别从 0 开始，分数为按概率加权的平均值。若插件选用对话模型来估计概率，这些数值由模型自行估计，未经校准。
+System One 和 OpenAI Decisions 允许单题拒答。Gemini 的安全策略拦截输入时返回 HTTP 400。单选返回最高概率选项，评分级别从 0 开始，分数为按概率加权的平均值。若插件选用对话模型来估计概率，这些数值由模型自行估计，未经校准。

@@ -25,7 +25,9 @@
 | `memory` | `config`、`httpapi`、`models`、`provider` |
 | `config` | `mcp`、`provider` |
 | `models` | `config`、`httpapi`、根 `i18n`、`provider`、`provider/anthropic`、`provider/gemini`、`provider/ollama`、`provider/openai`、`records` |
-| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | `provider`、`provider/internal/transport` |
+| `provider/openai`、`provider/gemini` | `provider`、`provider/internal/transport`、`provider/internal/decision` |
+| `provider/internal/decision` | 无 |
+| `provider/anthropic`、`provider/ollama` | `provider`、`provider/internal/transport` |
 | `provider` | `provider/internal/transport` |
 | `mcp`、`personas` | `httpapi` |
 | `provider/internal/transport` | `records` |

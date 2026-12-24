@@ -53,7 +53,7 @@ func TestToolSearch(t *testing.T) {
 			const weather = "mcp__echo__weather"
 			const secret = "integration-provider-credential"
 			var requests atomic.Int32
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 				var request struct {
 					Tools []struct {
 						Function struct {
@@ -238,7 +238,7 @@ func TestToolSearch(t *testing.T) {
 				if _, err := fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: [DONE]\n\n", chunk, end); err != nil {
 					t.Error(err)
 				}
-			}))
+			})
 			t.Cleanup(upstream.Close)
 
 			// 2. 默认搜索模式通过省略配置启用，关闭模式显式覆盖。
