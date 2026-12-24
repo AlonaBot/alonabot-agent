@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -23,7 +22,7 @@ func TestContextCompression(t *testing.T) {
 	var mu sync.Mutex
 	var requests []map[string]any
 	var smallInputTokens int
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 		var request map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -55,7 +54,7 @@ func TestContextCompression(t *testing.T) {
 		if _, err := fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk); err != nil {
 			t.Error(err)
 		}
-	}))
+	})
 	defer upstream.Close()
 	p := agent.New()
 	configuration, err := json.Marshal(map[string]any{

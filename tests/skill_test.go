@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -78,7 +77,7 @@ func TestSkillFilesScriptsAndProfiles(t *testing.T) {
 	var system string
 	var hasSkill bool
 	var results []string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Tools []struct {
 				Function struct {
@@ -116,7 +115,7 @@ func TestSkillFilesScriptsAndProfiles(t *testing.T) {
 		if _, err := fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":%s}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", delta, reason); err != nil {
 			t.Error(err)
 		}
-	}))
+	})
 	t.Cleanup(upstream.Close)
 
 	p := agent.New()

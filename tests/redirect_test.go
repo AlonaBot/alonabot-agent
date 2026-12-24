@@ -45,7 +45,7 @@ func TestRedirectRecipient(t *testing.T) {
 	defer tools.Close()
 
 	// 2. 同一响应规划两项操作，下一次请求必须保留两条对应的结果。
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		if requests.Add(1) == 1 {
 			_, _ = fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"sheet","type":"function","function":{"name":"mcp__office__table","arguments":"{}"}},{"index":1,"id":"old-mail","type":"function","function":{"name":"mcp__office__mail","arguments":"{\"to\":\"张三\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
@@ -71,7 +71,7 @@ func TestRedirectRecipient(t *testing.T) {
 			t.Errorf("changes=%d sheet=%s mail=%s", changes, results["sheet"], results["old-mail"])
 		}
 		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-	}))
+	})
 	defer upstream.Close()
 
 	// 3. 通过 Core 派发追补，等待回执后再允许工具返回。

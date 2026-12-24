@@ -2,13 +2,16 @@ package models
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -17,7 +20,7 @@ import (
 
 const defaultOutput = 2048
 
-// ModelCapability 分列保存两种来源，便于条件请求及单个来源失败时复用旧值。
+// ModelCapability 分列保存两种来源，单个来源失败时复用旧值。
 type ModelCapability struct {
 	Provider    string `gorm:"primaryKey"`
 	Name        string `gorm:"primaryKey"`
@@ -27,13 +30,23 @@ type ModelCapability struct {
 	Upstream    provider.Capabilities `gorm:"serializer:json"`
 	Catalog     provider.Capabilities `gorm:"serializer:json"`
 	Match       catalogMatch          `gorm:"serializer:json"`
-	ETag        string
 	SyncedAt    *time.Time
+	// 两个来源独立发布，序号只在本实例内比较。
+	upstreamOrder, catalogOrder uint64
 }
 
 type capabilityStore struct {
-	writer  sync.Mutex
-	current atomic.Pointer[capabilitySnapshot]
+	path     string
+	ready    chan struct{}
+	ctx      context.Context
+	cancel   context.CancelFunc
+	mu       sync.Mutex // 串行登记后台任务和停止，保护进行中的下载。
+	tasks    sync.WaitGroup
+	download *catalogDownload
+	syncing  atomic.Int64
+	sequence atomic.Uint64
+	writer   sync.Mutex
+	current  atomic.Pointer[capabilitySnapshot]
 }
 type capabilitySnapshot struct {
 	rows   map[string]ModelCapability
@@ -147,20 +160,21 @@ func (a *Registry) loadCapabilities(ctx context.Context) error {
 			continue
 		}
 		if row.ManualEntry != m.CatalogEntry {
-			row.ETag = ""
 			row.Catalog = provider.Capabilities{}
 			row.Match = catalogMatch{}
 		}
 		rows[m.Name] = row
 	}
-	a.capabilities = &capabilityStore{}
+	a.capabilities = &capabilityStore{ready: make(chan struct{})}
 	a.publish(rows)
 	return nil
 }
 
 type syncResponse struct {
-	Models []capabilityView `json:"models"`
-	Errors []string         `json:"errors,omitempty"`
+	Models         []capabilityView `json:"models"`
+	CatalogPending bool             `json:"catalog_pending"`
+	Syncing        bool             `json:"syncing"`
+	Errors         []string         `json:"errors,omitempty"`
 }
 
 // views 按配置顺序输出同一快照中的有效值和匹配依据。
@@ -180,79 +194,171 @@ func (a *Registry) views(rows map[string]ModelCapability, only *Provider) []capa
 
 // Capabilities 返回最后一次成功发布的有效模型能力。
 func (a *Registry) Capabilities(w http.ResponseWriter, _ *http.Request) {
-	agenthttpapi.WriteModelJSON(w, http.StatusOK, syncResponse{Models: a.views(a.capabilities.current.Load().rows, nil)})
+	s := a.capabilities
+	<-s.ready
+	syncing := s.syncing.Load() > 0
+	s.mu.Lock()
+	pending := s.download != nil && s.download.first
+	s.mu.Unlock()
+	agenthttpapi.WriteModelJSON(w, http.StatusOK, syncResponse{Models: a.views(s.current.Load().rows, nil), Syncing: syncing, CatalogPending: pending})
 }
 
 // SyncCapabilities 对全部配置模型执行一次按需同步。
 func (a *Registry) SyncCapabilities(w http.ResponseWriter, r *http.Request) {
-	result := a.refresh(r.Context(), nil, nil)
+	s := a.capabilities
+	<-s.ready
+	// HTTP 请求和实例任一结束都停止匹配，目录下载仍归实例所有。
+	s.mu.Lock()
+	if s.ctx.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.tasks.Add(1)
+	s.mu.Unlock()
+	defer s.tasks.Done()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stop := context.AfterFunc(s.ctx, cancel)
+	defer stop()
+	s.syncing.Add(1)
+	defer s.syncing.Add(-1)
+	d := a.updateCatalog(s.readCatalog())
+	select {
+	case <-ctx.Done():
+		return
+	case <-d.done:
+	}
+	file := d.file
+	if d.changed {
+		file = nil
+	}
+	result := a.refresh(ctx, capabilitySync{order: s.sequence.Add(1)}, file)
+	result.Errors = append(result.Errors, d.publishErrors...)
+	if d.err != nil {
+		result.Errors = append(result.Errors, d.err.Error())
+	}
 	agenthttpapi.WriteModelJSON(w, http.StatusOK, result)
 }
 
-// refresh 串行更新同步记录；发现调用复用已有列表，其他读取仍使用已发布快照。
-func (a *Registry) refresh(ctx context.Context, only *Provider, listed []provider.ListedModel) syncResponse {
-	a.capabilities.writer.Lock()
-	defer a.capabilities.writer.Unlock()
+type providerProbe struct {
+	values        map[string]provider.Capabilities
+	failedDetails map[string]bool
+}
 
-	// 1. 只有全部目标都缓存了同一版目录时才允许 304。
-	old := a.capabilities.current.Load().rows
-	rows := maps.Clone(old)
-	targets := map[string]*matcher{}
-	tag := ""
-	for _, m := range a.catalog {
-		if only != nil && m.Provider != only {
+type capabilitySync struct {
+	only   *Provider
+	listed *[]provider.ListedModel
+	models []Model
+	order  uint64 // 在请求供应商前分配，零值只更新目录。
+}
+
+// probe 在写锁外读取供应商列表和详情。详情失败的字段在合并时沿用最新快照。
+func (work capabilitySync) probe(ctx context.Context, p *Provider, models []Model, result *syncResponse) providerProbe {
+	var items []provider.ListedModel
+	if work.listed != nil {
+		items = *work.listed
+	} else {
+		var err error
+		items, _, err = p.strategy.ListModels(ctx)
+		if err != nil {
+			result.Errors = append(result.Errors, p.Name+": "+modelProbeError(err, "Model discovery"))
+			return providerProbe{}
+		}
+	}
+	values := make(map[string]provider.Capabilities, len(items))
+	for _, item := range items {
+		item.InputModalities = modalities(item.InputModalities)
+		values[normalize(item.ID)] = item.Capabilities
+	}
+	detail, ok := p.strategy.(interface {
+		ShowModel(context.Context, string) (int, error)
+	})
+	probe := providerProbe{values: values}
+	if !ok {
+		return probe
+	}
+	probe.failedDetails = map[string]bool{}
+	for _, m := range models {
+		id := normalize(m.Model)
+		value, found := values[id]
+		if !found || value.ContextWindow != 0 {
 			continue
 		}
-		if len(targets) == 0 {
-			tag = old[m.Name].ETag
-		} else if tag != old[m.Name].ETag {
-			tag = ""
+		n, err := detail.ShowModel(ctx, m.Model)
+		if err != nil {
+			result.Errors = append(result.Errors, m.Name+": "+modelProbeError(err, "Model details"))
+			probe.failedDetails[id] = true
+			continue
 		}
+		value.ContextWindow = n
+		values[id] = value
+	}
+	return probe
+}
+
+// refresh 先收集两个来源的结果，再串行合并到最新快照。
+func (a *Registry) refresh(ctx context.Context, work capabilitySync, file *catalogFile) syncResponse {
+	s := a.capabilities
+	result := syncResponse{Models: []capabilityView{}}
+
+	// 1. 按供应商收集目标，目录更新只扫描一次全部模型。
+	groups := map[*Provider][]Model{}
+	targets := map[string]*matcher{}
+	models := work.models
+	if models == nil {
+		models = a.catalog
+	}
+	for _, m := range models {
+		if work.only != nil && m.Provider != work.only {
+			continue
+		}
+		groups[m.Provider] = append(groups[m.Provider], m)
 		targets[m.Name] = newMatcher(m)
 	}
-	result := syncResponse{Models: []capabilityView{}}
-	if len(targets) == 0 {
+	if len(targets) == 0 || ctx.Err() != nil {
 		return result
 	}
-	tag, unchanged, err := a.fetchCatalog(ctx, tag, func(v catalogVendor) bool {
-		for _, x := range targets {
-			x.collect(v)
+	if file != nil {
+		err := file.scan(func(v catalogVendor) bool {
+			for _, x := range targets {
+				x.collect(v)
+			}
+			return true
+		})
+		if err != nil {
+			result.Errors = append(result.Errors, "decode models.dev: "+err.Error())
+			file = nil
 		}
-		return true
-	})
-	if err != nil {
-		result.Errors = append(result.Errors, err.Error())
+	}
+	upstream := map[*Provider]providerProbe{}
+	if work.order != 0 {
+		probeCtx := ctx
+		if work.only != nil {
+			var cancel context.CancelFunc
+			probeCtx, cancel = context.WithTimeout(ctx, syncTimeout)
+			defer cancel()
+		}
+		for p, models := range groups {
+			upstream[p] = work.probe(probeCtx, p, models, &result)
+		}
 	}
 
-	// 2. 每个供应商读取一次列表，失败时仅保留该来源的旧值。
-	upstream := map[*Provider]map[string]provider.Capabilities{}
+	// 2. 只接收比已发布记录更新的来源，慢请求保留另一来源的最新值。
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	old := s.current.Load().rows
+	rows := maps.Clone(old)
 	changes := []ModelCapability{}
-	for _, m := range a.catalog {
+	for _, m := range models {
 		x := targets[m.Name]
 		if x == nil {
 			continue
 		}
 		p := m.Provider
-		if _, ok := upstream[p]; !ok {
-			items := listed
-			var listErr error
-			if only == nil {
-				items, _, listErr = p.strategy.ListModels(ctx)
-			}
-			upstream[p] = nil
-			if listErr != nil {
-				result.Errors = append(result.Errors, p.Name+": "+modelProbeError(listErr, "Model discovery"))
-			} else {
-				values := map[string]provider.Capabilities{}
-				for _, item := range items {
-					item.InputModalities = modalities(item.InputModalities)
-					values[normalize(item.ID)] = item.Capabilities
-				}
-				upstream[p] = values
-			}
-		}
 		row := old[m.Name]
-		if upstream[p] == nil && err != nil {
+		updateUpstream := upstream[p].values != nil && work.order > row.upstreamOrder
+		updateCatalog := file != nil && file.order > row.catalogOrder
+		if !updateUpstream && !updateCatalog {
 			continue
 		}
 		row.Provider = p.Name
@@ -260,24 +366,18 @@ func (a *Registry) refresh(ctx context.Context, only *Provider, listed []provide
 		row.Remote = m.Model
 		row.BaseURL = p.keys[0].connection.BaseURL
 		row.ManualEntry = m.CatalogEntry
-		if upstream[p] != nil {
-			value, found := upstream[p][x.id]
-			if detail, ok := p.strategy.(interface {
-				ShowModel(context.Context, string) (int, error)
-			}); ok && found && value.ContextWindow == 0 {
-				n, showErr := detail.ShowModel(ctx, m.Model)
-				if showErr != nil {
-					result.Errors = append(result.Errors, m.Name+": "+modelProbeError(showErr, "Model details"))
-					n = row.Upstream.ContextWindow
-				}
-				value.ContextWindow = n
+		if updateUpstream {
+			value := upstream[p].values[x.id]
+			if upstream[p].failedDetails[x.id] {
+				value.ContextWindow = row.Upstream.ContextWindow
 			}
 			row.Upstream = value
+			row.upstreamOrder = work.order
 		}
-		if err == nil && !unchanged {
+		if updateCatalog {
 			row.Match = x.resolve()
 			row.Catalog = row.Match.Values
-			row.ETag = tag
+			row.catalogOrder = file.order
 		}
 		row.SyncedAt = new(time.Now().UTC())
 		rows[m.Name] = row
@@ -285,7 +385,7 @@ func (a *Registry) refresh(ctx context.Context, only *Provider, listed []provide
 	}
 
 	// 3. 一次写入目标记录，保存失败时返回仍在使用的快照。
-	if len(changes) > 0 {
+	if len(changes) > 0 && ctx.Err() == nil {
 		db, saveErr := gormdb.Open(ctx)
 		if saveErr == nil {
 			saveErr = db.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&changes).Error
@@ -297,6 +397,68 @@ func (a *Registry) refresh(ctx context.Context, only *Provider, listed []provide
 			a.publish(rows)
 		}
 	}
-	result.Models = a.views(rows, only)
+	result.Models = a.views(rows, work.only)
 	return result
+}
+
+// needsSync 区分未读过目录的零值与成功匹配但没有候选的空列表。
+func (row ModelCapability) needsSync() bool {
+	return row.SyncedAt == nil || row.Match.Candidates == nil
+}
+
+// Activate 使用 SDK 提供的实例上下文，断开 Core 时一并取消后台工作。
+func (a *Registry) Activate(ctx context.Context) {
+	s := a.capabilities
+	if dir := componentapi.DataDir(ctx); dir != "" {
+		s.path = filepath.Join(dir, "models.dev.json.gz")
+	}
+	s.ctx, s.cancel = context.WithCancel(ctx)
+	// 在后台校验本地正文，登记完同步任务再开放管理接口。
+	s.tasks.Go(func() {
+		file := s.readCatalog()
+		rows := s.current.Load().rows
+		missing := map[*Provider][]Model{}
+		for _, m := range a.catalog {
+			if rows[m.Name].needsSync() {
+				missing[m.Provider] = append(missing[m.Provider], m)
+			}
+		}
+		if file == nil {
+			a.updateCatalog(nil)
+		}
+		for p, models := range missing {
+			a.syncBackground(capabilitySync{only: p, models: models, order: s.sequence.Add(1)}, file)
+		}
+		close(s.ready)
+	})
+}
+
+// Stop 关闭任务入口，等待文件替换和能力写入结束。
+func (a *Registry) Stop() {
+	s := a.capabilities
+	s.mu.Lock()
+	// SDK 在激活前断开时也可能调用停止回调。
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	s.tasks.Wait()
+}
+
+// syncBackground 只同步供应商和启动本轮时已有的目录。登记后首次读取即可看到同步状态。
+func (a *Registry) syncBackground(work capabilitySync, file *catalogFile) {
+	s := a.capabilities
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return
+	}
+	s.syncing.Add(1)
+	s.tasks.Go(func() {
+		defer s.syncing.Add(-1)
+		result := a.refresh(s.ctx, work, file)
+		if len(result.Errors) > 0 && s.ctx.Err() == nil {
+			slog.Warn("Agent could not sync all model capabilities", "errors", result.Errors)
+		}
+	})
 }
