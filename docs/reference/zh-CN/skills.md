@@ -27,7 +27,7 @@
 
 1. 声明了内联依赖（`# /// script`）的 `.py` 文件，在装有 uv 时使用 `uv run --script`。
 2. 文件头 `#!` 指定的解释器。
-3. 扩展名：`.py`、`.js`、`.mjs`、`.cjs`、`.ts`、`.sh`、`.bash`。主机上需要装有对应的运行环境。
+3. 扩展名：`.py`、`.js`、`.mjs`、`.cjs`、`.ts`、`.sh`、`.bash`。Windows 还支持用 Windows PowerShell 5.1 运行 `.ps1`。请将脚本保存为带 BOM 的 UTF-8，并在脚本中设置 `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)`。主机上需要装有对应的运行环境。
 4. 带可执行权限的程序直接运行。
 
 所有能使用 Agent 的用户以及定时任务都可以触发技能脚本。脚本能访问系统用户可访问的文件和网络，添加前请检查内容。需要收紧时，停用该技能，或在「配置文件 → AI → 工具」中把 Skill 设为确认或拒绝。
