@@ -133,7 +133,6 @@
     "pages.fill_manual": "填入表单微调",
     "pages.import_now": "导入",
     "pages.config_source": "配置文件",
-    "pages.open_files": "查看文件",
     "pages.back_to_files": "返回文件列表",
     "pages.file_not_text": "不是文本文件，无法查看",
     "pages.file_outside": "链接指向技能目录之外，无法查看",

@@ -32,7 +32,7 @@
     'effect_unspecified', 'effect_read', 'effect_write', 'effect_destructive', 'every', 'no_match', 'empty_personas', 'empty_personas_hint', 'empty_mcp', 'empty_skills',
     'empty_conversations', 'empty_conversations_hint', 'empty_memory', 'empty_memory_hint',
     'empty_user', 'empty_user_hint', 'empty_tasks', 'empty_tasks_hint',
-    'open_files', 'back_to_files', 'file_not_text', 'file_outside',
+    'back_to_files', 'file_not_text', 'file_outside',
     'enabled', 'saved', 'discard_prompt', 'discard', 'keep_editing',
   ];
   let words = {}, state, filter = '', currentPage = 1, section = 'conversations', targetFilter = '';
@@ -1488,7 +1488,7 @@
     const element = node('article', undefined, problem ? 'record problem' : 'record');
     if (open) {
       element.classList.add('clickable');
-      element.addEventListener('click', event => { if (!event.target.closest('button') && !window.getSelection().toString()) open(); });
+      element.addEventListener('click', event => { if (!event.target.closest('button, input') && !window.getSelection().toString()) open(); });
     }
     const head = node('div', undefined, 'record-head'), tile = node('span', undefined, 'icon-tile'), identity = node('div', undefined, 'identity');
     tile.append(icon(problem ? 'triangle-alert' : iconName));
@@ -1678,8 +1678,8 @@
     toggle.addEventListener('change', () => { void setSkillEnabled(record, toggle); });
     const element = card({
       iconName: 'sparkles', title: record.name, badge: toggle, body: [node('p', record.description, 'summary')],
-      meta: [],
-      actions: [iconButton('open_files', 'folder-open', () => { void openSkillFiles(record); }), remove(record.name)],
+      open: () => { void openSkillFiles(record); }, actionsBelow: true,
+      actions: [remove(record.name)],
     });
     element.classList.toggle('off', !record.enabled);
     return element;
