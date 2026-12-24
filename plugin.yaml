@@ -10,8 +10,8 @@ icon: assets/icons/agent.svg
 pages:
   dir: internal/pages/assets
   items:
-    - {id: personas, title: Personas}
-    - {id: mcp, title: MCP}
-    - {id: skills, title: Skills}
-    - {id: memory, title: Memory}
-    - {id: tasks, title: User tasks}
+    - {id: personas, title: Personas, icon: icons/personas.svg}
+    - {id: mcp, title: MCP, icon: icons/mcp.svg}
+    - {id: skills, title: Skills, icon: icons/skills.svg}
+    - {id: memory, title: Memory, icon: icons/memory.svg}
+    - {id: tasks, title: User tasks, icon: icons/tasks.svg}

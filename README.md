@@ -22,7 +22,7 @@ English · [简体中文](README.zh-CN.md)
 - **Multiple model providers** — Connect OpenAI, Anthropic, Gemini, DeepSeek, Ollama, and OpenAI-compatible services; configure retries and fallback chat models.
 - **[Model services for plugins](docs/reference/en/model-services.md)** — Use the `sdk/ai` packages to generate text, embed inputs, transcribe or synthesize speech, rerank documents, and answer probability questions.
 - **Flexible conversations** — Use `/ask`, private chats, or group mentions and replies by default, with optional wake words; optionally keep separate group conversations per member.
-- **Personas and memory** — Choose a persona per configuration profile and maintain persistent chat notes and user profiles.
+- **Personas and memory** — Choose a persona per configuration profile and maintain persistent chat memory and user memory.
 - **Images and quoted context** — Read quoted and forwarded message chains, pass images to vision models, or configure image captioning for text-only models.
 - **Tools, MCP, and skills** — Call plugin tools, connect `stdio` or `streamable-http` MCP servers, and load Markdown skills with a manual reload after edits.
 - **Scheduled tasks** — Core administrators can ask the agent to schedule one-shot, interval, or cron tasks, then view and cancel them in WebUI.
