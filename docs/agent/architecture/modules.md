@@ -29,7 +29,8 @@
 | `records` | 持有单次运行的标识和逐请求用量汇总，清理正文并在父调用返回前同步上报 Core。 |
 | `httpapi` | 严格单 JSON 值解码及响应编码，统一工具、页面和模型管理的解码机制。 |
 | `provider` | 共享策略接口、请求与结果类型、请求校验和错误分类。 |
-| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；OpenAI 两种策略支持向量、转写、合成、重排和决策，Gemini 支持向量、转写和合成，Ollama 支持向量。 |
+| `provider/openai`、`provider/anthropic`、`provider/gemini`、`provider/ollama` | 五种连接策略处理六种协议的请求编码、流解析与模型发现；OpenAI 两种策略支持向量、转写、合成、重排和决策，Gemini 支持向量、转写、合成和决策，Ollama 支持向量。 |
+| `provider/internal/decision` | System One 与 Gemini 共用问题对象编解码，OpenAI Decisions 共用答案校验。 |
 | `provider/internal/transport` | 共享的 HTTP、SSE、模型分页和凭据脱敏。 |
 | `tests/` | 通过 `agent.New()` 驱动集成场景。`tests/modelservicecaller/` 嵌入自身的 `plugin.yaml`，作为独立插件调用 SDK。`tests/mcptest/` 提供单独启动的 stdio MCP 服务。 |
 

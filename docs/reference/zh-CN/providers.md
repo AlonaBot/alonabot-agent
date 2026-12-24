@@ -28,7 +28,7 @@
 | --- | --- |
 | `openai`、`openai-responses` | `embedding` → `embeddings`，`speech_to_text` → `audio/transcriptions`，`text_to_speech` → `audio/speech`，`rerank` → `rerank`，`decision` → `decisions` |
 | `openai-compatible` | 向量、语音和重排同上，`decision` → `systemone` |
-| `gemini-generate-content` | `embedding` → 单条输入用 `models/{id}:embedContent`，多条用 `models/{id}:batchEmbedContents`（返回 HTTP 404 时改为逐条请求），`speech_to_text` 和 `text_to_speech` → `models/{id}:generateContent` |
+| `gemini-generate-content` | `embedding` → 单条输入用 `models/{id}:embedContent`，多条用 `models/{id}:batchEmbedContents`（返回 HTTP 404 时改为逐条请求），`speech_to_text` 和 `text_to_speech` → `models/{id}:generateContent`，`decision` → `decisions` |
 | `ollama-chat` | `embedding` → `api/embed` |
 | `anthropic-messages` | 仅对话 |
 
@@ -41,4 +41,5 @@
 - **System One** 选 `openai-compatible`。TypeSafe 填 `https://api.typesafe.ai/v1`，OpenRouter 填 `https://openrouter.ai/api/v1`。例如使用 `jev-latest` 时，Agent 向 `systemone` 发送 `state` 和按名称索引的 `questions`，是非题用 `noul`，选项或评分级别用 `criteria`。
 - **OpenAI Decisions** 选 `openai` 或 `openai-responses`。Agent 向 `decisions` 发送 `input` 和带名称的 `questions` 数组，是非题用 `predicate`，单选和评分分别用 `choices` 和 `levels`。回答须按问题顺序回显名称。
 
-两种格式都允许单题拒答。单选返回最高概率选项，评分级别从 0 开始，分数为按概率加权的平均值。若插件选用对话模型来估计概率，这些数值由模型自行估计，未经校准。
+System One 和 OpenAI Decisions 允许单题拒答。Gemini 的安全策略拦截输入时返回 HTTP 400。单选返回最高概率选项，评分级别从 0 开始，分数为按概率加权的平均值。若插件选用对话模型来估计概率，这些数值由模型自行估计，未经校准。
+- **Gemini Decisions** 选 `gemini-generate-content`，`base_url` 填 `https://generativelanguage.googleapis.com/v1beta`，模型 ID 例如 `gemini-decision-2`。Agent 向 `decisions` 发送文字 `input` 和按名称索引的 `questions`。Gemini 要求问题名只含 `[A-Za-z0-9_-]`，最多 64 个字符。
