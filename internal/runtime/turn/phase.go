@@ -183,7 +183,7 @@ func (r *Run) Output(event provider.Event) error {
 	}
 	if event.ToolCall != nil {
 		r.setPhase(planning)
-	} else if event.Text != "" && r.caller == "" && r.phase != planning {
+	} else if (event.Text != "" || event.Buffered) && r.caller == "" && r.phase != planning {
 		r.setPhase(streaming)
 	}
 	if len(r.steers) > 0 && r.phase == streaming {

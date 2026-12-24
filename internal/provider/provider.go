@@ -96,6 +96,7 @@ type ToolResult struct {
 type Event struct {
 	Text     string
 	ToolCall *ToolCall
+	Buffered bool // 仅由正文改写层发出，表示正文已到达但尚未投递。
 }
 
 // StopReason 标识一次请求结束、等待工具或输出达到上限的原因。

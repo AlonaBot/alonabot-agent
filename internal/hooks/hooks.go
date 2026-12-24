@@ -58,6 +58,7 @@ type Run struct {
 	Inputs           []hook.TurnInput                       // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
 	Metadata         map[string]string                      // metadata 保存插件提交轮次时的注释，只交给钩子，不进入提示词。
 	Skip             bool                                   // skip 记录 BeforeRun 要求静默结束本轮；此时不调用模型也不写历史。
+	HoldText         bool                                   // HoldText 表示目标不能编辑消息，正文收齐后才一次交给改写钩子。
 	EndReason        string                                 // EndReason 仅记录最后一次请求的主动结束原因。
 	SkipSupported    bool                                   // skipSupported 表示该入口支持轮次跳过语义，独立任务保持关闭。
 	deliveries       []turnapi.Delivery                     // deliveries 按实际投递顺序保存正文、消息句柄与失败。
@@ -612,7 +613,7 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 		})
 
 		// 3. 仅对最终尝试结果运行观察者，已交付增量按原序汇总。
-		model, result, err := h.RewriteStream(ctx, chat.Name, stream)(request, func(event provider.Event) error {
+		model, result, err := h.RewriteStream(ctx, stream)(request, func(event provider.Event) error {
 			if err := emit(event); err != nil {
 				return err
 			}

@@ -46,7 +46,7 @@ func (a *Service) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func
 
 	// 3. 仅累积已交付增量；回调失败取消上游并保留交付错误。
 	stream := a.generateStream(ctx, c, selected, input)
-	actual, result, err := h.RewriteStream(ctx, selected.Name, stream)(request, func(event provider.Event) error {
+	actual, result, err := h.RewriteStream(ctx, stream)(request, func(event provider.Event) error {
 		if event.Text == "" {
 			return nil
 		}

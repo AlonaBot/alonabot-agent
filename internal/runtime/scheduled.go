@@ -117,7 +117,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	// 1. 固定本轮钩子快照，失败与取消也通过 defer 通知 AfterRun。
 	events := records.New(c, "", "", a.Models.Sanitize)
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
-	h.SkipSupported = true
+	h.SkipSupported, h.HoldText = true, true
 	defer func() {
 		h.AfterRun(c, turnError)
 		events.Finish(h.Result.Text, h.Skip || h.EndReason == agenthooks.Filtered, turnError)

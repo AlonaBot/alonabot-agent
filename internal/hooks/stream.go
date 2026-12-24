@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -33,8 +37,155 @@ func (s *streamHook) apply(ctx context.Context, in hook.StreamInput) ([]string, 
 	return patch.Texts, nil
 }
 
-// RewriteStream 在重试循环外管理一次请求的状态，供应商事件只改正文。
-func (h *Run) RewriteStream(ctx context.Context, selected string, stream models.ConversationStream) models.ConversationStream {
+// rewriteInterval 是同一请求两批增量改写的最小间隔，取值与 SDK Stream 编辑同一目标的间隔一致。
+const rewriteInterval = time.Second
+
+// rewriter 合并一次模型请求的正文并依次交给各钩子。mu 使供应商回调与定时处理互斥。
+type rewriter struct {
+	ctx  context.Context
+	h    *Run
+	emit func(provider.Event) error
+
+	mu             sync.Mutex
+	chain          []streamHook
+	started, ended int // 前 started 个钩子已收到 Start，前 ended 个已收到 End。
+	pending        strings.Builder
+	timer          *time.Timer // 非 nil 表示已安排处理 pending。
+	last           time.Time   // 上一批处理完成的时间。
+	closed         bool
+	received       bool
+	sent           bool
+	tools          bool
+	failed         error
+}
+
+// process 将合并的正文整批交给每个钩子，上一个的输出作为下一个的输入，最后投递一次。
+func (w *rewriter) process(final bool) error {
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	text := w.pending.String()
+	w.pending.Reset()
+	for i := range w.chain {
+		var output strings.Builder
+		apply := func(phase hook.StreamPhase, text string) error {
+			if err := w.ctx.Err(); err != nil {
+				return err
+			}
+			// 即将实际调用时才计数；已收到 End 的钩子不再收到 Abort，失败时也一样。
+			switch phase {
+			case hook.Start:
+				w.started++
+			case hook.End:
+				w.ended++
+			}
+			parts, err := w.chain[i].apply(w.ctx, hook.StreamInput{Meta: w.h.Meta, Phase: phase, Text: text})
+			output.WriteString(strings.Join(parts, ""))
+			return err
+		}
+		if i == w.started {
+			if err := apply(hook.Start, ""); err != nil {
+				return err
+			}
+		}
+		if text != "" {
+			if err := apply(hook.Delta, text); err != nil {
+				return err
+			}
+		}
+		if final {
+			if err := apply(hook.End, ""); err != nil {
+				return err
+			}
+		}
+		text = output.String()
+	}
+	w.last = time.Now()
+	if text == "" {
+		return nil
+	}
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	w.sent = true
+	return w.emit(provider.Event{Text: text})
+}
+
+// event 合并正文，按间隔处理或安排定时处理；工具调用前先处理已到达的正文。
+func (w *rewriter) event(event provider.Event) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.failed != nil {
+		return w.failed
+	}
+	if event.Text != "" {
+		w.pending.WriteString(event.Text)
+		if !w.received {
+			w.received = true
+			// 正文尚未投递时也要登记输出已开始，补充要求才能及时打断生成。
+			if w.failed = w.emit(provider.Event{Buffered: true}); w.failed != nil {
+				return w.failed
+			}
+		}
+		event.Text = ""
+	}
+	if !w.h.HoldText && w.pending.Len() > 0 {
+		remaining := time.Until(w.last.Add(rewriteInterval))
+		if remaining <= 0 || event.ToolCall != nil {
+			w.failed = w.process(false)
+		} else if w.timer == nil {
+			w.timer = time.AfterFunc(remaining, w.flush)
+		}
+	}
+	if w.failed == nil && event.ToolCall != nil {
+		w.tools = true
+		w.failed = w.emit(event)
+	}
+	return w.failed
+}
+
+// flush 在模型暂停输出时处理已合并的正文，失败由下一次回调或收尾返回。
+func (w *rewriter) flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	// 等锁期间正文可能已被处理，剩余间隔未到时留给新的定时任务。
+	if !w.closed && w.failed == nil && w.pending.Len() > 0 && time.Until(w.last.Add(rewriteInterval)) <= 0 {
+		w.failed = w.process(false)
+	}
+}
+
+// finish 等待进行中的处理，成功时以 End 收尾，失败时丢弃未处理的正文并清理已启动的钩子。
+func (w *rewriter) finish(err error) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closed = true
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+	if w.failed != nil {
+		err = w.failed // 重试层会包装回调错误，恢复原错供入口识别钩子失败。
+	}
+	if err == nil && w.received {
+		err = w.process(true)
+	}
+	if err != nil {
+		for i := w.ended; i < w.started; i++ {
+			if _, cleanup := w.chain[i].apply(context.WithoutCancel(w.ctx), hook.StreamInput{Meta: w.h.Meta, Phase: hook.Abort, Failure: FailureOf(err)}); cleanup != nil {
+				slog.Warn("Agent could not abort a RewriteStream hook", "hook_plugin_id", w.chain[i].route.PluginID, "error", cleanup)
+			}
+		}
+		return err
+	}
+	if w.received && !w.sent && !w.tools {
+		w.h.EndReason = Filtered
+	}
+	return nil
+}
+
+// RewriteStream 在重试循环外合并并改写一次请求的正文，没有登记钩子时原样返回 stream。
+// 没有正文的请求不调用钩子。
+func (h *Run) RewriteStream(ctx context.Context, stream models.ConversationStream) models.ConversationStream {
 	var chain []streamHook
 	for _, r := range h.routes {
 		if r.InputSchemaID == schemaID[hook.StreamInput]() && r.OutputSchemaID == schemaID[hook.StreamPatch]() {
@@ -44,109 +195,9 @@ func (h *Run) RewriteStream(ctx context.Context, selected string, stream models.
 	if len(chain) == 0 {
 		return stream
 	}
-	return func(request provider.Request, emit func(provider.Event) error) (model string, result provider.Result, err error) {
-		// 1. 仅清理已启动且尚未结束的钩子，清理失败保留原始请求错误。
-		model = selected
-		started, ended := 0, 0
-		defer func() {
-			if err == nil {
-				return
-			}
-			for i := ended; i < started; i++ {
-				if _, cleanup := chain[i].apply(context.WithoutCancel(ctx), hook.StreamInput{Meta: h.Meta, Phase: hook.Abort, Failure: FailureOf(err)}); cleanup != nil {
-					slog.Warn("Agent could not abort a RewriteStream hook", "hook_plugin_id", chain[i].route.PluginID, "error", cleanup)
-				}
-			}
-		}()
-
-		// 2. 每段输出依次经过余下的钩子，末端直接投递，保留分片顺序。
-		var received, sent, tools bool
-		var forward func(int, []string) error
-		forward = func(next int, texts []string) error {
-			for _, text := range texts {
-				if text == "" {
-					continue
-				}
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				if next == len(chain) {
-					if err := emit(provider.Event{Text: text}); err != nil {
-						return err
-					}
-					sent = true
-					continue
-				}
-				parts, err := chain[next].apply(ctx, hook.StreamInput{Meta: h.Meta, Phase: hook.Delta, Text: text})
-				if err != nil {
-					return err
-				}
-				if err := forward(next+1, parts); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-
-		// 3. 所有下游初始化后才处理上游开场文字。
-		opening := make([][]string, len(chain))
-		for i := range chain {
-			if err = ctx.Err(); err != nil {
-				return
-			}
-			started++
-			opening[i], err = chain[i].apply(ctx, hook.StreamInput{Meta: h.Meta, Phase: hook.Start})
-			if err != nil {
-				return
-			}
-		}
-		for i, parts := range opening {
-			if err = forward(i+1, parts); err != nil {
-				return
-			}
-		}
-
-		// 4. 首个正文已使重试层停止回退，保留回调原错供入口识别钩子失败。
-		var callbackError error
-		model, result, err = stream(request, func(event provider.Event) error {
-			if event.Text != "" {
-				received = true
-				callbackError = forward(0, []string{event.Text})
-				if callbackError != nil {
-					return callbackError
-				}
-				event.Text = ""
-				if event.ToolCall == nil {
-					return nil
-				}
-			}
-			tools = tools || event.ToolCall != nil
-			return emit(event)
-		})
-		if callbackError != nil {
-			err = callbackError
-		}
-		if err != nil {
-			return
-		}
-
-		// 5. 上游结束后先排空下游增量，再结束下一个钩子。
-		for i := range chain {
-			if err = ctx.Err(); err != nil {
-				return
-			}
-			ended++ // 已收到 End 的钩子不再收到 Abort，失败时也一样。
-			parts, finishErr := chain[i].apply(ctx, hook.StreamInput{Meta: h.Meta, Phase: hook.End})
-			if finishErr != nil {
-				return model, result, finishErr
-			}
-			if err = forward(i+1, parts); err != nil {
-				return
-			}
-		}
-		if received && !sent && !tools {
-			h.EndReason = Filtered
-		}
-		return
+	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
+		w := &rewriter{ctx: ctx, h: h, emit: emit, chain: slices.Clone(chain)}
+		model, result, err := stream(request, w.event)
+		return model, result, w.finish(err)
 	}
 }
