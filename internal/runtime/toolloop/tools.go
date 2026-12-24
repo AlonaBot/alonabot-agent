@@ -63,7 +63,8 @@ func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, erro
 			return "", err
 		}
 	}
-	content, record := tool.Invoke(l.Hooks.Records.Context(ctx), call.Arguments, outcome)
+	content, record, deliveries := tool.Invoke(l.Hooks.Records.Context(ctx), call.Arguments, outcome)
+	l.Hooks.ToolDeliveries = append(l.Hooks.ToolDeliveries, deliveries...)
 	var err error
 	if l.Turn != nil {
 		content, err = l.endTool(ctx, content, &record, outcome)

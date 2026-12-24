@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -534,14 +533,12 @@ func (s *Service) finish(ctx context.Context, run *Run, outcome Outcome) {
 		}
 	}
 	result := outcome.Result
-	delivered := false
 	incomplete := false
 	for _, delivery := range result.Deliveries {
-		delivered = delivered || len(delivery.Messages) > 0 || delivery.Accepted != ""
 		incomplete = incomplete || delivery.Failure != nil || delivery.Unknown
 	}
 
-	// 2. 调用方取消优先于延续中断，显式沉默优先于执行错误，空响应按失败处理。
+	// 2. 调用方取消优先于延续中断，显式沉默优先于执行错误；空响应已由收尾判断并计入 outcome.Err。
 	s.mutex.Lock()
 	cause := ctx.Err()
 	if cause != nil && !errors.Is(outcome.Err, cause) {
@@ -558,9 +555,6 @@ func (s *Service) finish(ctx context.Context, run *Run, outcome Outcome) {
 		status = turnapi.Silent
 	case outcome.Err != nil || incomplete:
 		status = turnapi.Failed
-	case !delivered:
-		status = turnapi.Failed
-		result.Failure = &agentapi.Failure{Code: errcode.Internal.String(), Message: "the turn produced no output"}
 	}
 	result.Status = status
 

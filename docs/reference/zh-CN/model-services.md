@@ -39,7 +39,7 @@
 
 只有原调用插件能访问保留中的轮次，其他插件收到 `PermissionDenied`。插件重载后可用 `turn.Get(ctx, id)` 重新关联。`turn_result_retention_seconds` 从轮次结束时开始计时（正整数，默认 3600 秒）。保留期内可重复读取 `Result`，到期后 Agent 删除轮次。Core 接受延续后未能送达回调（例如延续名额或期限耗尽）时，轮次在提交后经过同一时长仍未开始，就以 `interrupted` 结束，失败原因写明延续未开始。查询状态、订阅事件或取消等待均不消耗结果。删除后，`turn.Get` 及旧句柄上的查询、订阅和控制调用（包括 `Result` 和 `FollowUp`）均返回 `NotFound`。Agent 服务中断时可能返回 `Unavailable`。
 
-BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史，终态为 `silent`；异常空响应按 `failed` 处理。`Run` 不携带对话历史，跳过语义只适用于对话轮次；`Skip` 生效后同一 Patch 的其余字段不再校验。
+BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史，终态为 `silent`；异常空响应按 `failed` 处理。插件工具在返回前通过工具上下文（如 `c.SendTo`）把消息送达当前会话时，空响应属于正常结束；这些消息不列入 `Deliveries`。`sdk/send` 的包级函数发起独立调用，不计入判断。`Run` 不携带对话历史，跳过语义只适用于对话轮次；`Skip` 生效后同一 Patch 的其余字段不再校验。
 
 ## 转写、合成、重排与决策
 
