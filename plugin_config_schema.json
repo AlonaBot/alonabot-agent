@@ -835,11 +835,13 @@
     },
     "invisible": true
   },
-  "skills_dir": {
-    "type": "string",
-    "description": "Skills directory",
-    "hint": "Optional external skills directory in addition to the managed directory. Relative paths use the plugin working directory. Supports bidirectional editing on the Skills page and Reload after manual file edits.",
-    "default": ""
+  "skills": {
+    "type": "dict",
+    "description": "Enabled skills",
+    "hint": "Map skill names to true or false. Skills without an entry are enabled.",
+    "default": {},
+    "profile": true,
+    "invisible": true
   },
   "llm_service_allowed_plugins": {
     "type": "list",

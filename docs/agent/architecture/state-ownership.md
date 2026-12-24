@@ -8,7 +8,7 @@
 
 Core 持久化逐请求用量，管理端通过 `GET /api/v3/usage` 查询。`records.Run` 只维护当前运行的合计，独立模型服务在父调用返回前同步上报。上报失败只记警告，保留模型调用结果。
 
-技能编辑由 skills.Directory 串行化，读者读取已发布快照。MCP 配置文件与连接快照分别加锁，单个 Peer 协调发现、重连与关闭。`tools.Reporter` 保存最近成功上报的目录。`tools/builtin` 将操作绑定到本轮 `messaging.Round`，搜索加载状态归本轮 `tools.Catalog`，附件追补只更新仍获准的发送工具。
+技能编辑由 skills.Directory 串行化，读者读取已发布快照。技能页的停用设置存于插件数据目录的 `skills.json`，配置文件的设置存于 `skills` 配置字段，`Directory.Available` 合并两者。MCP 配置文件与连接快照分别加锁，单个 Peer 协调发现、重连与关闭。`tools.Reporter` 保存最近成功上报的目录。`tools/builtin` 将操作绑定到本轮 `messaging.Round`，搜索加载状态归本轮 `tools.Catalog`，附件追补只更新仍获准的发送工具。
 
 `turn.Service` 在登记锁内切换收集、排队、等待模型、规划、执行工具、等待确认、流式输出和收尾阶段。`dispatch.Queues` 按实例会话与发起人串行接收媒体，按历史键分配执行槽。等待取消时从队列移除，取得槽的调用方负责释放一次。`BusyPreference` 按会话和用户保存个人策略。独立 `agent.Run` 不占历史槽。
 

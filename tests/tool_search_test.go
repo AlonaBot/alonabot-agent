@@ -244,12 +244,13 @@ func TestToolSearch(t *testing.T) {
 			caller := modelservicecaller.New()
 			modelservicecaller.RegisterInspectionTool(caller)
 
-			settings := map[string]any{"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": secret}}}}}, "models": []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_output_tokens": 1024}}, "chat_model": "chat", "skills_dir": skillDir, "mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}}}
+			settings := map[string]any{"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": secret}}}}}, "models": []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_output_tokens": 1024}}, "chat_model": "chat", "mcp_servers": []any{map[string]any{"name": "echo", "transport": "streamable-http", "url": mcpHTTP.URL}}}
 			if !search {
 				settings["tool_search"] = false
 			}
 			configuration, _ := json.Marshal(settings)
 			harness := plugintest.New(t).Plugin(p).Plugin(caller).Config(p, string(configuration)).Admin("owner").AllowedInstances(p).Start()
+			importSkills(t, harness, filepath.Join(skillDir, "example"))
 			chat, user := plugintest.Group("search"), plugintest.User{ID: "owner", Name: "小林"}
 			first := harness.Text(chat, user, "/ask use the tools")
 			if !search {

@@ -24,7 +24,11 @@ const (
 	mcpReloadRoute          = "mcp/reload"
 	skillsRoute             = "skills"
 	skillsUploadRoute       = "skills/upload"
+	skillsImportRoute       = "skills/import"
 	skillsReloadRoute       = "skills/reload"
+	skillsEnabledRoute      = "skills/enabled"
+	skillsFilesRoute        = "skills/files"
+	skillsFileRoute         = "skills/file"
 	memoryRoute             = "memory"
 	conversationRoute       = "conversation"
 	conversationDisplayPath = "/pages/conversations"
@@ -32,14 +36,16 @@ const (
 	pageAPIPrefix           = "/pages/api/"
 )
 
-// RegisterPages 登记本组件页面的业务接口，管理后台也可清除记忆。
+// RegisterPages 登记本组件页面的业务接口，管理后台也可清除记忆和读取技能列表。
 func (a *Router) RegisterPages(p *sdk.Plugin) {
 	p.HTTP(http.MethodDelete, pageAPIPrefix+memoryRoute).Permission(request.WebUI).Handle(http.HandlerFunc(a.serveResponse))
+	p.HTTP(http.MethodGet, pageAPIPrefix+skillsRoute).Permission(request.WebUI).Handle(http.HandlerFunc(a.serveResponse))
 	p.HTTP(http.MethodGet, conversationDisplayPath).Handle(http.HandlerFunc(a.serveResponse))
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, personasRoute}, {http.MethodPost, personasRoute}, {http.MethodPut, personasRoute}, {http.MethodDelete, personasRoute},
 		{http.MethodGet, mcpRoute}, {http.MethodPost, mcpRoute}, {http.MethodPut, mcpRoute}, {http.MethodDelete, mcpRoute}, {http.MethodPost, mcpReconnectRoute}, {http.MethodPost, mcpReloadRoute},
-		{http.MethodGet, skillsRoute}, {http.MethodPost, skillsRoute}, {http.MethodPut, skillsRoute}, {http.MethodDelete, skillsRoute}, {http.MethodPost, skillsUploadRoute}, {http.MethodPost, skillsReloadRoute},
+		{http.MethodPost, skillsRoute}, {http.MethodDelete, skillsRoute}, {http.MethodPost, skillsUploadRoute}, {http.MethodGet, skillsImportRoute}, {http.MethodPost, skillsImportRoute}, {http.MethodPost, skillsReloadRoute},
+		{http.MethodPut, skillsEnabledRoute}, {http.MethodGet, skillsFilesRoute}, {http.MethodGet, skillsFileRoute}, {http.MethodPut, skillsFileRoute},
 		{http.MethodGet, memoryRoute}, {http.MethodPost, memoryRoute}, {http.MethodPatch, memoryRoute},
 		{http.MethodGet, conversationRoute}, {http.MethodDelete, conversationRoute},
 		{http.MethodGet, tasksRoute}, {http.MethodPost, tasksRoute}, {http.MethodPut, tasksRoute}, {http.MethodDelete, tasksRoute},
@@ -89,6 +95,8 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 		result, status, err = a.Skills.PageSkillsManage(r)
 	case skillsUploadRoute:
 		result, status, err = a.Skills.PageSkillsUpload(r)
+	case skillsImportRoute:
+		result, status, err = a.Skills.PageSkillsImport(r)
 	case skillsReloadRoute:
 		if r.ContentLength != 0 {
 			if err = agenthttpapi.DecodePageRequest(r, &struct{}{}); err != nil {
@@ -97,6 +105,12 @@ func (a *Router) serveResponse(w http.ResponseWriter, r *http.Request) {
 		}
 		// 重载与编辑共用操作锁，旧目录的读取不得在新写入之后发布。
 		result = a.Skills.Reload(r.Context())
+	case skillsEnabledRoute:
+		result, err = a.Skills.PageSkillEnabled(r)
+	case skillsFilesRoute:
+		result, err = a.Skills.PageSkillFiles(r)
+	case skillsFileRoute:
+		result, err = a.Skills.PageSkillFile(r)
 	case memoryRoute:
 		result, status, err = a.Memory.PageMemory(r)
 	case conversationRoute, conversationDisplayPath:

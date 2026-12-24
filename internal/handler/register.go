@@ -106,7 +106,7 @@ func Register(p *sdk.Plugin) {
 				return fmt.Errorf("default_persona: %w", err)
 			}
 		}
-		directory.Start(configuration.SkillsDir)
+		directory.Start(p.Config().Dict(skills.EnabledConfigKey))
 		connections.Reset(configuration.MCPServers)
 		operations.Reset()
 		return nil

@@ -32,125 +32,32 @@ func validSkillDirName(dirName string) bool {
 	return !strings.ContainsAny(dirName, invalidSkillDirChars)
 }
 
-// writeSkillInDir 在根目录内写入经过 frontmatter 校验的技能文件，并应用明确的覆盖策略。
-func writeSkillInDir(rootDir, dirName, name, description, body string, allowOverwrite bool) (writeError error) {
+// createSkill 在根目录内新建技能目录并写入 SKILL.md；目录已存在时报错。
+func createSkill(rootDir, name, markdown string) error {
 	if rootDir == "" {
-		return errcode.InvalidArgument.New("skills directory is unavailable")
+		return errcode.InvalidArgument.New("managed skills directory is unavailable")
 	}
-	if !validSkillDirName(dirName) {
-		return errcode.InvalidArgument.New("invalid skill directory name")
-	}
-	content, err := buildSkillMarkdown(name, description, body)
+	content, err := buildSkillMarkdown(name, markdown)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(rootDir)
-	if err != nil {
-		return err
-	}
-	metadata, statErr := root.Lstat(dirName)
-	if err := root.Close(); err != nil {
-		return errors.Join(statErr, err)
-	}
-	if statErr == nil {
-		if !allowOverwrite {
+	directory := filepath.Join(rootDir, name)
+	if err := os.Mkdir(directory, 0o755); err != nil {
+		if errors.Is(err, os.ErrExist) {
 			return errcode.AlreadyExists.New("skill already exists: " + name)
 		}
-		if !metadata.IsDir() || metadata.Mode()&os.ModeSymlink != 0 {
-			return errcode.InvalidArgument.New("target is not a regular skill directory")
-		}
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return statErr
-	}
-	targetDir := filepath.Join(rootDir, dirName)
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return err
 	}
-	tmpFile, err := os.CreateTemp(targetDir, ".SKILL.md.*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	cleanupTemporary := true
-	defer func() {
-		if cleanupTemporary {
-			writeError = errors.Join(writeError, os.Remove(tmpPath))
-		}
-	}()
-	if _, err := tmpFile.Write(content); err != nil {
-		return errors.Join(err, tmpFile.Close())
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, filepath.Join(targetDir, skillFileName)); err != nil {
-		return err
-	}
-	cleanupTemporary = false
-	return nil
-}
-
-// renameAndWriteSkillInDir 将指定技能目录重命名并写入新正文，失败时恢复原目录。
-func renameAndWriteSkillInDir(rootDir, oldDirName, newDirName, name, description, body string) error {
-	// 1. 核对源目录和目标冲突，关闭根句柄后再执行文件与目录发布。
-	if rootDir == "" {
-		return errcode.InvalidArgument.New("skills directory is unavailable")
-	}
-	if !validSkillDirName(oldDirName) || !validSkillDirName(newDirName) {
-		return errcode.InvalidArgument.New("invalid skill directory name")
-	}
-	root, err := os.OpenRoot(rootDir)
-	if err != nil {
-		return err
-	}
-	metadata, readError := root.Lstat(oldDirName)
-	var targetError error
-	if oldDirName != newDirName {
-		_, targetError = root.Lstat(newDirName)
-	}
-	closeError := root.Close()
-	if readError != nil {
-		if errors.Is(readError, os.ErrNotExist) {
-			readError = errcode.NotFound.New("unknown skill")
-		}
-		return errors.Join(readError, closeError)
-	}
-	if closeError != nil {
-		return closeError
-	}
-	if !metadata.IsDir() || metadata.Mode()&os.ModeSymlink != 0 {
-		return errcode.InvalidArgument.New("target is not a regular skill directory")
-	}
-	if oldDirName != newDirName {
-		if targetError == nil {
-			return errcode.AlreadyExists.New("skill directory already exists: " + newDirName)
-		}
-		if !errors.Is(targetError, os.ErrNotExist) {
-			return targetError
-		}
-	}
-
-	// 2. 完整读取原文件后才写新内容；重命名失败时恢复原文并保留恢复错误。
-	oldFile := filepath.Join(rootDir, oldDirName, skillFileName)
-	previous, err := os.ReadFile(oldFile)
-	if err != nil {
-		return err
-	}
-	if err := writeSkillInDir(rootDir, oldDirName, name, description, body, true); err != nil {
-		return err
-	}
-	if oldDirName != newDirName {
-		if err := os.Rename(filepath.Join(rootDir, oldDirName), filepath.Join(rootDir, newDirName)); err != nil {
-			return errors.Join(err, os.WriteFile(oldFile, previous, 0o644))
-		}
+	if err := os.WriteFile(filepath.Join(directory, skillFileName), content, 0o644); err != nil {
+		return errors.Join(err, os.RemoveAll(directory))
 	}
 	return nil
 }
 
-// deleteSkillDir 在选定根目录中删除已校验的真实技能目录。
+// deleteSkillDir 删除技能目录；导入的技能只移除链接，原目录不受影响。
 func deleteSkillDir(rootDir, dirName string) (deleteError error) {
 	if rootDir == "" {
 		return errcode.InvalidArgument.New("skills directory is unavailable")
@@ -173,8 +80,8 @@ func deleteSkillDir(rootDir, dirName string) (deleteError error) {
 		}
 		return statErr
 	}
-	if !metadata.IsDir() || metadata.Mode()&os.ModeSymlink != 0 {
-		return errcode.InvalidArgument.New("target is not a regular skill directory")
+	if !metadata.IsDir() && metadata.Mode()&os.ModeSymlink == 0 {
+		return errcode.InvalidArgument.New("target is not a skill directory")
 	}
 	return root.RemoveAll(dirName)
 }

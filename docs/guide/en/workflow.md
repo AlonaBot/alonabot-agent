@@ -20,7 +20,7 @@ With Core message archiving enabled, each turn selects the newest complete recor
 
 The Agent uses saved message references to exclude replies it already delivered. Archived media appear as placeholders; directly quoted images still follow the usual image-reading flow. Archive context lasts for one request. The Agent saves neither the context nor a cursor. `/new` resets the starting point. Disabling Core archiving skips this context.
 
-With `member_sessions` enabled, each member has separate history (including summaries) and a user profile. **Session notes remain shared across the group.**
+With `member_sessions` enabled, each member has separate history (including summaries) and user memory. **Chat memory remains shared across the group.**
 
 ## When a task stops or returns no reply
 
@@ -56,7 +56,7 @@ Partial reference reads retain the current question, readable content, and missi
 
 ## Scheduled task targets
 
-When creating or editing a task in WebUI, enter a complete SID such as `tg1:group:-100123#45`, including the optional topic in the same field. Existing schedules remain in place. Positive legacy Telegram IDs identify private chats. For negative IDs, the Agent asks Telegram whether the target is a group or channel when the task runs, before sending. The list and editor show the saved instance, chat ID, and any topic. The editor leaves the SID blank until you enter the complete target. The Agent continues to use its existing internal keys for history, images, and chat notes.
+Tasks can have a name so you can recognize them in the list; the Agent names tasks it creates in chat. When creating or editing a task in WebUI, enter a complete SID as the target, such as `tg1:group:-100123#45`, including the optional topic in the same field. Existing schedules remain in place. Positive legacy Telegram IDs identify private chats. For negative IDs, the Agent asks Telegram whether the target is a group or channel when the task runs, before sending. The list and editor show the saved instance, chat ID, and any topic. The editor leaves the SID blank until you enter the complete target. The Agent continues to use its existing internal keys for history, images, and chat memory.
 
 If the lookup fails, the Agent returns and logs the original error. Recurring tasks keep their schedules and try the lookup again at the next run. Core consumes a one-time task when it fires, so a failed lookup ends the task without a retry.
 

@@ -32,8 +32,9 @@ type Creator struct {
 	User     string `json:"user"`
 }
 
-// ScheduledPrompt 保存后台轮次的原始提示词、创建者、目标和创建时间。
+// ScheduledPrompt 保存后台轮次的名称、原始提示词、创建者、目标和创建时间。
 type ScheduledPrompt struct {
+	Name      string                `json:"name,omitempty"` // 仅供列表辨认，不进入模型输入。
 	Creator   Creator               `json:"creator"`
 	Target    agentmessaging.Target `json:"target"`
 	Prompt    string                `json:"prompt"`
@@ -75,8 +76,8 @@ func readAgentTasks(ctx context.Context) ([]taskListing, error) {
 }
 
 // Schedule 将可信创建者和目标能力写入任务载荷，返回 Core 分配的任务键。
-func Schedule(c context.Context, actor Actor, trigger Trigger, prompt string) (string, error) {
-	args := ScheduledPrompt{Creator: actor.Creator, Target: actor.Target, Prompt: prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+func Schedule(c context.Context, actor Actor, trigger Trigger, name, prompt string) (string, error) {
+	args := ScheduledPrompt{Name: name, Creator: actor.Creator, Target: actor.Target, Prompt: prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	for _, capability := range actor.Capabilities {
 		if capability.Name == "message.send" && capability.Supported && capability.TextLimit != nil {
 			args.Target.TextLimit = capability.TextLimit.Max
@@ -94,6 +95,7 @@ func List(c context.Context, target agentmessaging.Target) (string, error) {
 	}
 	type listedTask struct {
 		ID       string     `json:"id"`
+		Name     string     `json:"name,omitempty"`
 		Prompt   string     `json:"prompt"`
 		At       *time.Time `json:"at,omitempty"`
 		Interval int64      `json:"interval_seconds,omitempty"`
@@ -106,7 +108,7 @@ func List(c context.Context, target agentmessaging.Target) (string, error) {
 		if instance.decodeError != nil || !instance.Target.MatchesSession(target.SID) {
 			continue
 		}
-		task := listedTask{ID: instance.Key, Prompt: instance.Prompt, Interval: int64(instance.Interval / time.Second), Cron: instance.Cron, Timezone: instance.Timezone, NextAt: instance.NextAt}
+		task := listedTask{ID: instance.Key, Name: instance.Name, Prompt: instance.Prompt, Interval: int64(instance.Interval / time.Second), Cron: instance.Cron, Timezone: instance.Timezone, NextAt: instance.NextAt}
 		if !instance.At.IsZero() {
 			task.At = &instance.At
 		}

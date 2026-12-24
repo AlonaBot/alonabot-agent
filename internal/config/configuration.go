@@ -167,7 +167,6 @@ type Configuration struct {
 	TurnResultRetention      time.Duration // 插件轮次结束后的结果保留时长。
 	HistoryEntries           int           // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
 	MCPServers               []agentmcp.Server
-	SkillsDir                string
 	LLMServiceAllowedPlugins []string // 可调用 llm 服务的插件 ID，"*" 表示全部。
 	HookAllowedPlugins       []string // 可调度 AI 钩子的插件 ID，"*" 表示全部；为空时不发现、不调度。
 	EmbeddingModel           string   // 全局模型配置名，保持各 Profile 使用同一向量空间。
@@ -195,7 +194,6 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 		return Configuration{}, err
 	}
 	result.EmbeddingModel = values.String("embedding_model")
-	result.SkillsDir = values.String("skills_dir")
 
 	if raw := values.String("proxy_url"); raw != "" {
 		address, err := parseProxy(raw)

@@ -24,7 +24,7 @@ const (
 	sendMessageOperation = "agent/send_message"
 	// MessageFormatOperation 保留消息格式查询的 Core 策略键。
 	MessageFormatOperation = "agent/get_message_format"
-	// loadSkillOperation 保留技能加载的 Core 策略键。
+	// loadSkillOperation 保留读取技能和执行技能脚本的 Core 策略键。
 	loadSkillOperation = "agent/load_skill"
 	// scheduleTaskOperation 保留创建任务的 Core 策略键。
 	scheduleTaskOperation = "agent/schedule_task"
@@ -41,7 +41,7 @@ var Operations = []toolapi.OperationSpec{
 	{Name: shellOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
 	{Name: sendMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
 	{Name: MessageFormatOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: loadSkillOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: loadSkillOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
 	{Name: scheduleTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
 	{Name: listTasksOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
 	{Name: cancelTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
@@ -58,7 +58,7 @@ func ListTools(reporter *tools.Reporter, c tools.DiscoveryContext, target string
 	if err != nil {
 		return catalog, err
 	}
-	addSkillTool(&catalog, available)
+	addSkillTool(&catalog, available, interactive && actor.Admin)
 	addTaskTools(c, actor, &catalog)
 	return catalog, nil
 }

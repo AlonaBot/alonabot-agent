@@ -39,7 +39,7 @@ func runShell(ctx context.Context, approve tools.Approval, arguments json.RawMes
 		return "", errcode.InvalidArgument.New("command is required")
 	}
 
-	// 1. 完整命令经 Core 策略确认后才启动进程。
+	// 完整命令经 Core 策略确认后才启动进程。
 	if err := approve(*input.Command, toolapi.Destructive, false); err != nil {
 		return "", err
 	}
@@ -48,11 +48,21 @@ func runShell(ctx context.Context, approve tools.Approval, arguments json.RawMes
 		command = exec.CommandContext(ctx, "cmd", "/C", *input.Command)
 	}
 	command.Dir = componentapi.DataDir(ctx)
+	return runCommand(ctx, command)
+}
+
+// runCommand 运行命令并返回完整输出；非零退出码作为结果保留，启动失败返回错误。取消时连同子进程一起结束。
+func runCommand(ctx context.Context, command *exec.Cmd) (string, error) {
+	killTreeOnCancel(command)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
-
-	// 2. 非零退出码作为执行结果保留，启动失败仍返回完整错误。
+	err := command.Start()
+	if err == nil {
+		// 命令先退出、子进程仍占着输出时，exec 不再响应取消，需要另外结束整组进程。
+		stop := context.AfterFunc(ctx, func() { _ = command.Cancel() })
+		err = command.Wait()
+		stop()
+	}
 	exitCode := 0
 	var exitError *exec.ExitError
 	if errors.As(err, &exitError) {

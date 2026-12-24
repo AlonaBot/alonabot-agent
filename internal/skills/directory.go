@@ -2,47 +2,52 @@ package skills
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
-	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 )
 
-// skillSnapshot 在读锁内返回当前只读目录引用，重载后已有轮次继续使用原快照。
-func (a *Directory) skillSnapshot() ([]Skill, []Problem) {
-	a.skillsMu.RLock()
-	defer a.skillsMu.RUnlock()
-	return a.skills, a.skillProblems
-}
-
-// ReloadSkills 重新读取外部和托管目录，在锁内整体发布技能与逐项问题。
+// ReloadSkills 重新读取技能目录，在锁内整体发布技能与逐项问题。
 func (a *Directory) ReloadSkills() {
 	a.skillsMu.RLock()
 	managedDir := a.managedSkillsDir
 	a.skillsMu.RUnlock()
-	skills, problems := ReadAllSkills(a.ExternalDir, managedDir)
+	skills, problems := ReadSkills(managedDir)
+	disabled, err := readDisabled(managedDir)
+	if err != nil {
+		problems = append(problems, Problem{Path: disabledFile(managedDir), Message: err.Error()})
+	}
 	a.skillsMu.Lock()
+	defer a.skillsMu.Unlock()
 	a.skills, a.skillProblems = skills, problems
-	a.skillsMu.Unlock()
+	// 状态文件损坏时沿用上次读到的状态，已停用的技能不会因此恢复。
+	if err == nil {
+		a.disabled = disabled
+	}
 }
 
 // Directory 拥有技能目录与管理锁，重载整体替换快照使已开始轮次继续使用原目录。
 type Directory struct {
-	ExternalDir         string
 	skillsManageMu      sync.Mutex
 	managedSkillsDir    string
 	managedSkillsLoaded bool
 	skills              []Skill
 	skillsMu            sync.RWMutex
 	skillProblems       []Problem
+	disabled            map[string]bool            // 在技能页停用的技能名，更新时整体替换。
+	defaults            map[string]json.RawMessage // 默认配置文件中按技能名设置的启用状态。
 }
 
-// Start 绑定外部技能目录并读取该启动代次的可用技能与问题。
-func (a *Directory) Start(external string) {
-	a.ExternalDir = external
-	a.skills, a.skillProblems = ReadAllSkills(external, "")
-}
+// EnabledConfigKey 是按配置文件设置技能启用状态的配置键，值为技能名到布尔值的映射。
+const EnabledConfigKey = "skills"
+
+// Start 设置默认配置文件中的启用状态；技能在首次取得插件数据目录时读取。
+func (a *Directory) Start(defaults map[string]json.RawMessage) { a.defaults = defaults }
 
 // Reload 在管理操作锁内重新读取目录，并返回更新后的技能视图。
 func (a *Directory) Reload(ctx context.Context) any {
@@ -51,24 +56,6 @@ func (a *Directory) Reload(ctx context.Context) any {
 	a.EnsureManagedSkillsDir(ctx)
 	a.ReloadSkills()
 	return a.SkillsPageResponse()
-}
-
-// skillRootForSource 将页面提交的来源转换为已经配置的技能根目录。
-func (a *Directory) skillRootForSource(managedDir, source string) (string, error) {
-	switch source {
-	case skillSourceManaged, "":
-		if managedDir == "" {
-			return "", errcode.InvalidArgument.New("managed skills directory is unavailable")
-		}
-		return managedDir, nil
-	case skillSourceExternal:
-		if a.ExternalDir == "" {
-			return "", errcode.InvalidArgument.New("external skills directory is not configured")
-		}
-		return a.ExternalDir, nil
-	default:
-		return "", errcode.InvalidArgument.New("unknown skill source")
-	}
 }
 
 // EnsureManagedSkillsDir 绑定当前组件数据目录中的技能根，并整体发布第一次读取结果。
@@ -82,26 +69,39 @@ func (a *Directory) EnsureManagedSkillsDir(ctx context.Context) string {
 		return dir
 	}
 
-	// 2. 按组件数据目录定位技能文件，并读取外部与托管技能。
+	// 2. 按组件数据目录定位技能目录。
 	if dataDir := componentapi.DataDir(ctx); dataDir != "" {
 		dir = filepath.Join(dataDir, "skills")
 	}
-	skills, problems := ReadAllSkills(a.ExternalDir, dir)
-
-	// 3. 首次发布清单和加载问题；并发调用沿用已发布的路径。
 	a.skillsMu.Lock()
 	if !a.managedSkillsLoaded {
 		a.managedSkillsDir = dir
-		a.managedSkillsLoaded = true
-		a.skills, a.skillProblems = skills, problems
 	}
-	result := a.managedSkillsDir
 	a.skillsMu.Unlock()
-	return result
+
+	// 3. 首次发布清单、停用状态和加载问题；并发调用沿用已发布的路径。
+	a.ReloadSkills()
+	a.skillsMu.Lock()
+	defer a.skillsMu.Unlock()
+	a.managedSkillsLoaded = true
+	return a.managedSkillsDir
 }
 
-// SkillSnapshotFor 在当前 Session 数据目录已可用时绑定托管目录并返回只读快照。
-func (a *Directory) SkillSnapshotFor(ctx context.Context) ([]Skill, []Problem) {
-	a.EnsureManagedSkillsDir(ctx)
-	return a.skillSnapshot()
+// Available 返回当前配置文件下模型可用的技能。技能页停用的优先；其次按当前配置文件、默认配置文件的设置，都没有设置时启用。
+func (a *Directory) Available(c interface {
+	context.Context
+	Config() config.Config
+}) []Skill {
+	a.EnsureManagedSkillsDir(c)
+	a.skillsMu.RLock()
+	available, disabled := slices.Clone(a.skills), a.disabled
+	a.skillsMu.RUnlock()
+	enabled := maps.Clone(a.defaults)
+	if enabled == nil {
+		enabled = map[string]json.RawMessage{}
+	}
+	maps.Copy(enabled, c.Config().Dict(EnabledConfigKey))
+	return slices.DeleteFunc(available, func(skill Skill) bool {
+		return disabled[skill.name] || string(enabled[skill.name]) == "false"
+	})
 }

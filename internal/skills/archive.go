@@ -35,6 +35,7 @@ const (
 type archiveEntry struct {
 	relativePath string
 	content      []byte
+	executable   bool
 }
 
 // cleanArchiveRelPath 规范化外部压缩包路径并拒绝绝对路径及目录逃逸。
@@ -56,8 +57,8 @@ func cleanArchiveRelPath(raw string) (string, bool) {
 			return "", false
 		}
 	}
-	// 忽略 macOS Finder 附带的 __MACOSX 元数据与隐藏 .DS_Store。
-	if strings.HasPrefix(normalized, macArchiveMetadataDir+archiveSeparator) || normalized == macArchiveMetadataDir || path.Base(normalized) == finderMetadataFile {
+	// 忽略 macOS 附带的 __MACOSX、.DS_Store 和 tar 写入的 ._ 元数据文件。
+	if strings.HasPrefix(normalized, macArchiveMetadataDir+archiveSeparator) || normalized == macArchiveMetadataDir || path.Base(normalized) == finderMetadataFile || strings.HasPrefix(path.Base(normalized), "._") {
 		return "", true
 	}
 	return normalized, true
@@ -104,7 +105,7 @@ func readZipEntries(raw []byte) ([]archiveEntry, error) {
 		if totalBytes > skillArchiveMaxTotalBytes {
 			return nil, errcode.InvalidArgument.New("archive uncompressed size exceeds limit")
 		}
-		entries = append(entries, archiveEntry{relativePath: rel, content: content})
+		entries = append(entries, archiveEntry{relativePath: rel, content: content, executable: mode&0o111 != 0})
 	}
 	return entries, nil
 }
@@ -154,7 +155,7 @@ func readTarGzEntries(raw []byte) (entries []archiveEntry, readError error) {
 		if totalBytes > skillArchiveMaxTotalBytes {
 			return nil, errcode.InvalidArgument.New("archive uncompressed size exceeds limit")
 		}
-		entries = append(entries, archiveEntry{relativePath: rel, content: content})
+		entries = append(entries, archiveEntry{relativePath: rel, content: content, executable: header.Mode&0o111 != 0})
 	}
 	return entries, nil
 }
@@ -162,7 +163,7 @@ func readTarGzEntries(raw []byte) (entries []archiveEntry, readError error) {
 // replaceSkillDirectory 覆盖安装时先移走旧目录，再将暂存目录移到原路径。
 // 发布失败时尝试恢复备份，恢复也失败时合并两项错误。清理备份失败时保留新目录并返回错误。
 func replaceSkillDirectory(stageDir, targetDir, managedDir, skillName string, overwrite bool, rename func(oldpath, newpath string) error) error {
-	_, statErr := os.Stat(targetDir)
+	_, statErr := os.Lstat(targetDir)
 	exists := statErr == nil
 	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
 		return statErr
@@ -285,7 +286,11 @@ func installSkillArchive(managedDir, filename string, raw []byte, overwrite bool
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return Skill{}, err
 		}
-		if err := os.WriteFile(dest, entry.content, 0o644); err != nil {
+		mode := os.FileMode(0o644)
+		if entry.executable {
+			mode = 0o755
+		}
+		if err := os.WriteFile(dest, entry.content, mode); err != nil {
 			return Skill{}, err
 		}
 	}
@@ -293,12 +298,10 @@ func installSkillArchive(managedDir, filename string, raw []byte, overwrite bool
 		// 若仅在删除备份时出错，新目录已经就位，返回部分成功结果与原始错误。
 		if _, statErr := os.Stat(stageDir); errors.Is(statErr, os.ErrNotExist) {
 			cleanupStage = false
-			parsed.managed = true
 			return parsed, err
 		}
 		return Skill{}, err
 	}
 	cleanupStage = false
-	parsed.managed = true
 	return parsed, nil
 }

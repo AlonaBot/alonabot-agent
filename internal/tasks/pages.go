@@ -24,6 +24,7 @@ func (runs *Runs) PageTasks(r *http.Request) (any, int, error) {
 	if r.Method == http.MethodPost || r.Method == http.MethodPut {
 		var input struct {
 			Key      string `json:"key,omitempty"`
+			Name     string `json:"name"`
 			Prompt   string `json:"prompt"`
 			SID      string `json:"sid"`
 			At       string `json:"at,omitempty"`
@@ -52,6 +53,7 @@ func (runs *Runs) PageTasks(r *http.Request) (any, int, error) {
 		}
 
 		args := ScheduledPrompt{
+			Name:      strings.TrimSpace(input.Name),
 			Creator:   Creator{Instance: instance, User: "admin"},
 			Target:    agentmessaging.Target{SID: message.SID(instance, chatType, chatID, threadID)},
 			Prompt:    input.Prompt,

@@ -64,13 +64,13 @@ Generation uses `chat_model` when `Model` is empty. Stream callbacks receive the
 
 Select an `embedding` model as the global `embedding_model`, then call `embed.Text(ctx, embed.Request{Inputs: []string{"first", "second"}})`. Response `Vectors` follow input order, `Model` names the actual configured model, and `InputTokens` is present when the provider reports usage. Requests may explicitly set `Model`; an empty model without a configured default returns `FailedPrecondition`. `embedding_model` is global only. Calling plugins must rebuild their vector index after changing models.
 
-Saved changes take effect on the next turn. `memory` holds notes for this chat only. `user` holds the current speaker’s profile. Administrators set `memory_profile_scope` for the entire bot instance.
+Saved changes take effect on the next turn. `memory` holds chat memory for this chat only. `user` holds the current speaker’s user memory. Administrators set `memory_profile_scope` for the entire bot instance.
 
-- `global` (default) includes all profile entries wherever the speaker participates, including entries saved by earlier versions.
+- `global` (default) includes all user memory wherever the speaker participates, including entries saved by earlier versions.
 - `per_chat` includes only entries first saved in the current group. The speaker’s own private chat includes every entry, including those without a source from earlier versions or the admin page.
 
 Editing an entry keeps its original source. Switching scope changes only what is read. Switching back restores the previous visibility.
 
 During a conversation the model calls `Memory` to remember explicit requests, lasting facts or preferences about the speaker, and ongoing arrangements agreed on in the chat. It can correct or remove saved facts. The tool instructs the model to skip one-off requests, questions, guesses, claims about others, role-play, passwords and keys. The model can make mistakes and the program does not inspect the content. Avoid sending passwords or keys in chat.
 
-`memory_enabled` defaults to true and supports Profile overrides. When disabled, the tool catalog hides `Memory` and direct calls return `FailedPrecondition` (`built-in memory is disabled`). Conversations and `/compact` skip notes and profiles. Stored data remains available when memory is re-enabled.
+`memory_enabled` defaults to true and supports Profile overrides. When disabled, the tool catalog hides `Memory` and direct calls return `FailedPrecondition` (`built-in memory is disabled`). Conversations and `/compact` skip chat memory and user memory. Stored data remains available when memory is re-enabled.
