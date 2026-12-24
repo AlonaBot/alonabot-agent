@@ -95,19 +95,13 @@ func (c *Catalog) Search(query, cursor string, limit int) (string, error) {
 		seen := map[string]bool{}
 		for _, name := range strings.Split(selection, ",") {
 			name = strings.TrimSpace(name)
-			found := false
-			for _, tool := range c.ByName {
-				if tool.Visibility == VisibilityDeferred && (tool.Definition.Name == name || tool.original == name) {
-					if !seen[tool.Definition.Name] {
-						matches = append(matches, toolMatch{tool: tool})
-						seen[tool.Definition.Name] = true
-					}
-					found = true
-					break
-				}
-			}
+			tool, found := c.deferredTool(name)
 			if !found {
 				return "", errcode.InvalidArgument.Errorf("unknown deferred tool %q", name)
+			}
+			if !seen[tool.Definition.Name] {
+				matches = append(matches, toolMatch{tool: tool})
+				seen[tool.Definition.Name] = true
 			}
 		}
 		limit = len(matches)
@@ -270,6 +264,9 @@ func (c *Catalog) ToolForCall(call *provider.ToolCall, allowed *[]string) (Tool,
 			invalid.Local = func(context.Context, Approval, json.RawMessage) (string, error) { return "", err }
 			return invalid, true
 		}
+		if target, found := c.deferredTool(name); found {
+			name = target.Definition.Name
+		}
 		call.Name, call.Arguments = name, arguments
 	}
 	tool, ok := c.ByName[call.Name]
@@ -277,6 +274,19 @@ func (c *Catalog) ToolForCall(call *provider.ToolCall, allowed *[]string) (Tool,
 		return c.Unknown(call.Name), false
 	}
 	return tool, true
+}
+
+// deferredTool 按可读名称或原始名称查找延迟工具，搜索和调用使用同一规则。
+func (c *Catalog) deferredTool(name string) (Tool, bool) {
+	if tool, ok := c.ByName[name]; ok {
+		return tool, tool.Visibility == VisibilityDeferred
+	}
+	for _, tool := range c.ByName {
+		if tool.Visibility == VisibilityDeferred && tool.original == name {
+			return tool, true
+		}
+	}
+	return Tool{}, false
 }
 
 // keywordScore 优先整词命中；CJK 查询兼顾词片段与单字检索。
