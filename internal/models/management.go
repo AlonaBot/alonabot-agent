@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -41,9 +42,9 @@ type discoveredModel struct {
 }
 
 type modelDiscoveryResponse struct {
-	Capabilities *syncResponse     `json:"capabilities,omitempty"`
-	Models       []discoveredModel `json:"models"`
-	Description  string            `json:"description,omitempty"`
+	CatalogPending bool              `json:"catalog_pending"`
+	Models         []discoveredModel `json:"models"`
+	Description    string            `json:"description,omitempty"`
 }
 
 type modelTestResponse struct {
@@ -52,7 +53,7 @@ type modelTestResponse struct {
 	Description string `json:"description,omitempty"`
 }
 
-// DiscoverModels 按配置名或显式连接返回上游模型及建议类别。按配置名发现时还会同步模型能力，保存失败时返回旧快照和错误说明。
+// DiscoverModels 按配置名或显式连接返回上游模型及建议类别。后台复用上游列表同步能力。
 func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 	var request modelDiscoveryRequest
 	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
@@ -86,18 +87,41 @@ func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	<-a.capabilities.ready
+	order := a.capabilities.sequence.Add(1)
+	file := a.capabilities.readCatalog()
+	d := a.updateCatalog(file)
 	ids, description, err := strategy.ListModels(r.Context())
 	if err != nil {
 		agenthttpapi.WriteModelError(w, http.StatusBadGateway, modelProbeError(err, "Model discovery"))
 		return
 	}
 	response := modelDiscoveryResponse{Models: make([]discoveredModel, 0, len(ids)), Description: description}
-	for _, entry := range ids {
-		id := entry.ID
-		response.Models = append(response.Models, discoveredModel{ID: id, Type: inferModelType(id)})
-	}
 	if selected != nil {
-		response.Capabilities = new(a.refresh(r.Context(), selected, ids))
+		for _, m := range a.catalog {
+			if m.Provider == selected {
+				a.syncBackground(capabilitySync{only: selected, listed: &ids, order: order}, file)
+				break
+			}
+		}
+	}
+	if file == nil || d.first {
+		select {
+		case <-d.done:
+			file = d.file
+		default:
+			response.CatalogPending = true
+		}
+	}
+	types := map[string]string{}
+	if file != nil {
+		if err := file.scan(func(v catalogVendor) bool { collectTypes(types, v); return true }); err != nil {
+			slog.Warn("Agent could not read model types from models.dev", "error", err)
+			types = nil
+		}
+	}
+	for _, entry := range ids {
+		response.Models = append(response.Models, discoveredModel{ID: entry.ID, Type: discoveryType(types, entry.ID)})
 	}
 	agenthttpapi.WriteModelJSON(w, http.StatusOK, response)
 }
@@ -259,4 +283,44 @@ func modelProbeError(err error, operation string) string {
 	default:
 		return fmt.Sprintf("%s failed: HTTP %d, %s", operation, report.StatusCode, report.Summary)
 	}
+}
+
+// collectTypes 只在本次发现保留声明过的类型，空值标记同一标识下的冲突。
+func collectTypes(types map[string]string, v catalogVendor) {
+	for id, m := range v.Models {
+		typ := m.Type
+		switch typ {
+		case "":
+			continue
+		case "reranking":
+			typ = config.ModelRerank
+		case "transcription":
+			typ = config.ModelSpeechToText
+		case "speech":
+			typ = config.ModelTextToSpeech
+		}
+		for _, key := range []string{normalize(id), normalize(m.Canonical)} {
+			if key == "" {
+				continue
+			}
+			if prev, ok := types[key]; ok && prev != typ {
+				types[key] = ""
+			} else {
+				types[key] = typ
+			}
+		}
+	}
+}
+
+// discoveryType 完整标识有歧义时直接按名称判断，避免末段覆盖冲突。
+func discoveryType(types map[string]string, id string) string {
+	key := normalize(id)
+	typ, ok := types[key]
+	if !ok {
+		typ = types[key[strings.LastIndex(key, "/")+1:]]
+	}
+	if typ != "" {
+		return typ
+	}
+	return inferModelType(id)
 }

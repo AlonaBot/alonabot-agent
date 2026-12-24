@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -14,12 +15,23 @@ import (
 	agent "github.com/AlonaBot/alonabot-agent"
 )
 
+// TestMain 阻止激活时访问真实 models.dev，保留本地模拟供应商的直连。
+func TestMain(m *testing.M) {
+	if err := os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1"); err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("NO_PROXY", "localhost,127.0.0.1,::1"); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
+
 // TestRichMessages 经真实 Core、Agent 与脚本化 Provider 验证分段、回执、历史和按钮主路径。
 func TestRichMessages(t *testing.T) {
 	// 1. Provider 按请求次序返回正文、富消息调用和后续正文，供真实 Agent 消费。
 	var mu sync.Mutex // 保护 Handler 与测试共享的 requests。
 	var requests []map[string]any
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 		var request map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -45,7 +57,7 @@ func TestRichMessages(t *testing.T) {
 		if _, err := fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: [DONE]\n\n", chunk, end); err != nil {
 			t.Error(err)
 		}
-	}))
+	})
 	defer upstream.Close()
 	p := agent.New()
 	configuration, _ := json.Marshal(map[string]any{
@@ -182,7 +194,7 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 	t.Run("tiered_provider_errors", func(t *testing.T) {
 		var mu sync.Mutex
 		mode := "auth"
-		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 			var request map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&request)
 			model, _ := request["model"].(string)
@@ -208,7 +220,7 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 				chunk, _ := json.Marshal(map[string]any{"id": "mid", "object": "chat.completion.chunk", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": "partial"}, "finish_reason": nil}}})
 				_, _ = fmt.Fprintf(w, "data: %s\n\ndata: {\"error\":{\"message\":\"stream dropped\"}}\n\n", chunk)
 			}
-		}))
+		})
 		defer upstream.Close()
 
 		p := agent.New()
@@ -282,4 +294,12 @@ func TestErrorFeedbackAndUnconfiguredSilence(t *testing.T) {
 			t.Fatalf("interrupted sends = %+v", midReply.Sends)
 		}
 	})
+}
+
+// scriptedProvider 将激活时的模型发现与按调用顺序编排的生成请求分开。
+func scriptedProvider(generate http.HandlerFunc) *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /models", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, `{"data":[]}`) })
+	mux.HandleFunc("/", generate)
+	return httptest.NewServer(mux)
 }

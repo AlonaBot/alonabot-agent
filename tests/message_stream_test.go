@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
@@ -15,7 +14,7 @@ import (
 )
 
 func markdownModelConfig(t *testing.T, replies []string, split bool) string {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Messages []struct {
 				Role    string
@@ -43,7 +42,7 @@ func markdownModelConfig(t *testing.T, replies []string, split bool) string {
 			reply = reply[2:]
 		}
 		_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"content":%q},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n", reply)
-	}))
+	})
 	t.Cleanup(upstream.Close)
 	return fmt.Sprintf(`{"providers":[{"custom":{"name":"s","protocol":"openai-compatible","base_url":%q,"api_keys":[{"key":"test"}]}}],"models":[{"name":"chat","provider":"s","model":"chat","type":"chat","max_output_tokens":1024}],"chat_model":"chat"}`, upstream.URL)
 }
