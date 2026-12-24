@@ -335,16 +335,27 @@ func (a *Reporter) RunCatalog(c *sdk.RPCContext) (Catalog, error) {
 // FullName 返回执行与准入使用的完整工具名。
 func (t Tool) FullName() string { return t.original }
 
-// Invoke 统一执行工具，独立轮次另保留 Core 原始载荷和执行错误。
-// deliveries 是插件工具执行期间的平台发送回执，工具失败时仍保留；其他工具返回 nil。
-func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *agent.ToolResult) (content string, record agentmemory.ToolCallRecord, deliveries []*message.SendResult) {
-	started := time.Now()
-	summarize := func(raw string, limit int) string {
-		if t.sanitize != nil {
-			raw = t.sanitize(raw)
-		}
-		return SafeSummary(raw, limit)
+// summarize 先按来源脱敏再截断，供参数和结果摘要共用。
+func (t Tool) summarize(raw string, limit int) string {
+	if t.sanitize != nil {
+		raw = t.sanitize(raw)
 	}
+	return SafeSummary(raw, limit)
+}
+
+// ResultSummary 对钩子替换的正文沿用工具的脱敏与历史长度限制。
+func (t Tool) ResultSummary(text string) string {
+	if t.peer != nil {
+		text = t.peer.Config.Sanitize(text)
+	}
+	return t.summarize(text, resultSummaryLimit)
+}
+
+// Invoke 在同一出口记录拦截或实际执行，保留原始结果、回执和成功工具的结束请求。
+func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial error) (record agentmemory.ToolCallRecord, deliveries []*message.SendResult, terminate bool) {
+	started := time.Now()
+	arguments := outcome.Call.Arguments
+	var content string
 	// 未展开的转发参数含二次编码的 JSON，摘要只读取目标名。
 	args := string(arguments)
 	if t.original == CallDeferredName {
@@ -356,7 +367,7 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 			args = target.Name
 		}
 	}
-	record = agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, Status: "ok", ArgsSummary: summarize(args, argumentSummaryLimit)}
+	record = agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, Status: "ok", ArgsSummary: t.summarize(args, argumentSummaryLimit)}
 	slog.Info("Agent started a tool call", "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
 	var failure error
 	var preview string
@@ -370,11 +381,10 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 			raw = t.peer.Config.Sanitize(raw)
 			content = t.peer.Config.Sanitize(content)
 		}
+		outcome.Text = content
 		t.report(events, started, arguments, raw, preview, failure)
 		if failure != nil {
-			if outcome != nil {
-				outcome.Failure = &agent.Failure{Code: errcode.Of(failure).String(), Message: failure.Error()}
-			}
+			outcome.Failure = &agent.Failure{Code: errcode.Of(failure).String(), Message: failure.Error()}
 			record.Status = "error"
 			if errcode.Of(failure) == errcode.PermissionDenied {
 				record.Status = "denied"
@@ -384,7 +394,7 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 		if t.original == SearchToolsName && failure == nil {
 			record.ResultSummary = "tool search completed"
 		} else {
-			record.ResultSummary = summarize(content, resultSummaryLimit)
+			record.ResultSummary = t.summarize(content, resultSummaryLimit)
 		}
 		fields := []any{"tool", record.Name, "original_tool", record.OriginalName, "status", record.Status, "duration_ms", record.DurationMs, "args_summary", record.ArgsSummary, "result_summary", record.ResultSummary}
 		if failure != nil {
@@ -395,14 +405,17 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 	}()
 
 	// 1. 本地和 Core 工具沿用各自的授权入口。
+	if denial != nil {
+		failure = denial
+		return
+	}
 	if t.blocked {
 		failure = errcode.PermissionDenied.New("tool requires an interactive actor")
-		return "", record, nil
+		return
 	}
 	if t.Local != nil {
-		var result string
-		result, failure = t.Local(ctx, t.approval(ctx), arguments)
-		return result, record, nil
+		content, failure = t.Local(ctx, t.approval(ctx), arguments)
+		return
 	}
 	if t.peer == nil {
 		var result json.RawMessage
@@ -417,7 +430,7 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 		} else {
 			var invoked toolapi.Result
 			invoked, failure = toolapi.Invoke(ctx, t.original, arguments)
-			result, deliveries = invoked.Content, invoked.Deliveries
+			result, deliveries, terminate = invoked.Content, invoked.Deliveries, invoked.Terminate
 		}
 		if t.confirm {
 			status := approvalStatus(failure)
@@ -427,18 +440,19 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 			events.Send(started, execution.Report{Stage: "confirmation", Name: id, Status: status})
 		}
 		// 平台动作错误仍可附带部分结果，只有空 RawMessage 留空。
-		if outcome != nil && len(result) > 0 {
+		if len(result) > 0 {
 			outcome.Raw = result
 		}
-		return string(result), record, deliveries
+		content = string(result)
+		return
 	}
 
 	// 2. MCP 确认完成后只调用一次，失败结果和协议载荷同时保留。
 	if failure = t.approval(ctx)(string(arguments), t.effect, false); failure != nil {
-		return "", record, nil
+		return
 	}
 	if failure = ctx.Err(); failure != nil {
-		return "", record, nil
+		return
 	}
 	result, err := t.session.CallTool(ctx, &mcp.CallToolParams{Name: t.mcpName, Arguments: arguments})
 	failure = err
@@ -456,7 +470,7 @@ func (t Tool) Invoke(ctx context.Context, arguments json.RawMessage, outcome *ag
 			failure = errors.Join(failure, errors.New("MCP tool returned isError"))
 		}
 	}
-	return content, record, nil
+	return
 }
 
 // ToolResult 保留完整成功载荷，失败时附上可识别的 Core 错误码及全部原因。

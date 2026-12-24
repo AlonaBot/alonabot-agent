@@ -10,3 +10,5 @@ p.AgentObserver(hook.AfterRun, "capture").Handle(afterRun)
 ~~~
 
 按 [TestAgentHooks](../../../tests/agent_hooks_test.go) 注入具名段落并核对投递结果。按[钩子语义](../../reference/zh-CN/hooks.md)保留媒体位置。
+
+改写正文、改写或拦截工具调用、过滤工具结果见[修改钩子](../../reference/zh-CN/hooks.md#修改钩子)。

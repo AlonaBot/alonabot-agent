@@ -71,7 +71,7 @@ func (a *Engine) executeTurn(execution *turn.Execution, outcome *turn.Outcome) {
 		outcome.Err = errcode.FailedPrecondition.New(outcome.Err.Error())
 	}
 	h.AfterRun(c, outcome.Err)
-	outcome.Skipped = h.Skip
+	outcome.Skipped = h.Skip || outcome.Err == nil && h.EndReason == agenthooks.Filtered
 }
 
 // turnRound 准备人格和输入，执行 BeforeRun。钩子放行后复核会话代次并读取历史与记忆，
@@ -264,8 +264,8 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 				saved.Caption = attemptCaption
 			}
 		}
-		// 实际尝试过的最终模型一并保留，流式失败或回退失败时也非空；从未请求模型时保持为空。
-		if err == nil || models.AttemptedModel(err) {
+		// 实际尝试过的最终模型一并保留，流式失败、回退失败或改写钩子失败时也非空；从未请求模型时保持为空。
+		if err == nil || models.AttemptedModel(err) || result.Total != nil {
 			outcome.Result.Model = model
 		}
 		execution.Progress(outcome.Snapshot(h))

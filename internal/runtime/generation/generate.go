@@ -67,7 +67,8 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 		return response, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
 
-	return response, nil
+	generationError = h.RewriteResponse(c, &response)
+	return response, generationError
 }
 
 // AllowModelService 按 Core 认证的直接调用方校验模型服务准入。
