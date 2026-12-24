@@ -8,9 +8,9 @@ import (
 	"os/exec"
 	"runtime"
 
-	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
@@ -36,12 +36,12 @@ func ShellAvailable(ctx context.Context) (bool, error) {
 func shellTool() tools.Tool {
 	return tools.NewLocal(shellOperation, provider.Tool{
 		Name:        shellToolName,
-		Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. For formats you cannot read directly, such as documents, archives, audio or video, use programs or scripting languages on the host. Check what is installed before telling the user that a file cannot be read. Write derived files next to the attachment so that they are removed with it.",
+		Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. For formats you cannot read directly, such as documents, archives, audio or video, use programs or scripting languages on the host. Check what is installed before telling the user that a file cannot be read. The working directory is temporary: files unchanged for 24 hours are deleted, so save files the user wants to keep elsewhere.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 	}, runShell)
 }
 
-// runShell 经 Core 确认后在组件数据目录执行命令，将非零退出码连同完整输出返回。
+// runShell 经 Core 确认后在会定期清理的工作目录执行命令，将非零退出码连同完整输出返回。
 // 参数、确认、启动或结果编码失败时返回错误。
 func runShell(ctx context.Context, approve tools.Approval, arguments json.RawMessage) (string, error) {
 	var input struct {
@@ -62,7 +62,10 @@ func runShell(ctx context.Context, approve tools.Approval, arguments json.RawMes
 	if runtime.GOOS == windowsGOOS {
 		command = exec.CommandContext(ctx, "cmd", "/C", *input.Command)
 	}
-	command.Dir = componentapi.DataDir(ctx)
+	var err error
+	if command.Dir, err = agentmemory.Workspace(ctx); err != nil {
+		return "", err
+	}
 	return runCommand(ctx, command)
 }
 

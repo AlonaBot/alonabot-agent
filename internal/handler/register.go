@@ -119,7 +119,7 @@ func Register(p *sdk.Plugin) {
 	p.OnActivated(func(ctx context.Context) {
 		var sweep context.Context
 		sweep, stopSweep = context.WithCancel(context.Background())
-		go memory.SweepAttachments(sweep, component.DataDir(ctx))
+		go memory.SweepWorkspace(sweep, component.DataDir(ctx))
 		registry.Activate(ctx)
 		engine.Turns.Recover(ctx)
 		operations.PublishOperations(ctx)
