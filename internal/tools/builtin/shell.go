@@ -15,13 +15,28 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
-const windowsGOOS = "windows"
+const (
+	// shellToolName 标识可访问 Core 主机的工具，本地图片查看也以它是否可用为准。
+	shellToolName = "Shell"
+	windowsGOOS   = "windows"
+)
+
+// ShellAvailable 报告当前配置文件是否允许 Shell，且主机装有命令解释器。
+func ShellAvailable(ctx context.Context) (bool, error) {
+	if runtime.GOOS != windowsGOOS {
+		if _, err := exec.LookPath("sh"); err != nil {
+			return false, nil
+		}
+	}
+	policies, err := toolapi.OperationPolicies(ctx)
+	return err == nil && policies[shellOperation] != toolapi.PolicyDeny, err
+}
 
 // shellTool 绑定交互管理员可用的命令执行入口。
 func shellTool() tools.Tool {
 	return tools.NewLocal(shellOperation, provider.Tool{
-		Name:        "Shell",
-		Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code.",
+		Name:        shellToolName,
+		Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. Write derived files next to the attachment so that they are removed with it.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 	}, runShell)
 }
