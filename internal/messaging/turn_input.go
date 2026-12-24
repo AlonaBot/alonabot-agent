@@ -36,6 +36,9 @@ func ReadTurnChain(ctx context.Context, chain message.Chain, path string, supple
 // read 逐段展开消息链，转发与引用按自身层级递归，缺少正文的引用保留占位说明。
 func (input *TurnInput) read(ctx context.Context, chain message.Chain, path string, supplemental bool) error {
 	for index, segment := range chain {
+		if index > 0 && repeatsMarkdown(chain[index-1], segment) {
+			continue
+		}
 		at := fmt.Sprintf("%s[%d]", path, index)
 		switch value := segment.(type) {
 		case message.TextSegment:
@@ -76,6 +79,8 @@ func (input *TurnInput) read(ctx context.Context, chain message.Chain, path stri
 			fmt.Fprintf(&input.text, "\n[voice %s] %s\n", at, value.Caption)
 		case message.MentionSegment:
 			fmt.Fprintf(&input.text, "@%s(%s)", value.Display, value.ExternalUserID)
+		case message.ExtensionSegment:
+			fmt.Fprintf(&input.text, "\n[segment %s name=%q] %s\n", at, value.Name, value.PayloadJSON)
 		case message.ForwardSegment:
 			for itemIndex, item := range value.Items {
 				node := fmt.Sprintf("%s.nodes[%d]", at, itemIndex)
