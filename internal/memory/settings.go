@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"sync"
-	"time"
 
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -19,7 +18,6 @@ const SessionLockCount = 64
 
 // Settings 记录会话重置代次、图片计数、最近使用的模型和思考等级选择，历史追加与 reset 共用会话锁。
 type Settings struct {
-	ArchiveSince    time.Time         // 本会话最近一次重置后的群聊归档消息起点。
 	Session         string            `gorm:"primaryKey;autoIncrement:false"`
 	ReasoningLevels map[string]string `gorm:"serializer:json;type:text"` // 按模型保存的思考等级选择，reset 不清除。
 	ResetGeneration uint64            // reset 前开始的轮次按此代次跳过历史追加。
@@ -103,7 +101,7 @@ func (a *Store) SetReasoningLevel(c context.Context, session, model, level strin
 			settings.ReasoningLevels[model] = level
 		}
 
-		// 与 reset 共用会话锁，并且只写思考等级列，不覆盖并发更新的代次、归档起点和图片计数。
+		// 与 reset 共用会话锁，并且只写思考等级列，不覆盖并发更新的代次和图片计数。
 		update := tx.Model(&Settings{}).Where(clause.Eq{Column: clause.PrimaryColumn, Value: session}).Select("ReasoningLevels").Updates(&Settings{ReasoningLevels: settings.ReasoningLevels})
 		if update.Error != nil {
 			return update.Error
@@ -125,7 +123,6 @@ func (a *Store) ResetConversation(c context.Context, session string, cancelOld f
 	if err := a.updateSettingsFor(c, session, func(s *Settings) {
 		s.ResetGeneration++
 		generation = s.ResetGeneration
-		s.ArchiveSince = time.Now().UTC()
 	}); err != nil {
 		return err
 	}

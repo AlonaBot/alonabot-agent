@@ -149,26 +149,26 @@ func TestSkillFilesScriptsAndProfiles(t *testing.T) {
 	var profile struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(call(http.MethodPost, "/api/v3/profiles", map[string]any{"name": "quiet", "color": "teal"}), &profile); err != nil {
+	if err := json.Unmarshal(call(http.MethodPost, "/api/v1/profiles", map[string]any{"name": "quiet", "color": "teal"}), &profile); err != nil {
 		t.Fatal(err)
 	}
-	call(http.MethodPatch, "/api/v3/profiles/"+profile.ID+"/plugins/alonabot-agent-official", map[string]any{"overrides": map[string]any{"skills": map[string]any{"beta": false}}})
+	call(http.MethodPatch, "/api/v1/profiles/"+profile.ID+"/plugins/alonabot-agent-official", map[string]any{"overrides": map[string]any{"skills": map[string]any{"beta": false}}})
 	var directory struct {
 		Chats []struct {
 			Session string `json:"session"`
 		} `json:"chats"`
 	}
-	if err := json.Unmarshal(call(http.MethodGet, "/api/v3/chats", nil), &directory); err != nil || len(directory.Chats) != 1 {
+	if err := json.Unmarshal(call(http.MethodGet, "/api/v1/chats", nil), &directory); err != nil || len(directory.Chats) != 1 {
 		t.Fatalf("chats = %+v, %v", directory, err)
 	}
-	call(http.MethodPut, "/api/v3/profiles/assignments/sessions", map[string]any{"session": directory.Chats[0].Session, "profile": profile.ID})
+	call(http.MethodPut, "/api/v1/profiles/assignments/sessions", map[string]any{"session": directory.Chats[0].Session, "profile": profile.ID})
 	harness.Text(chat, user, "/ask again").RequireReply(t, "done")
 	if hasSkill || strings.Contains(system, "beta: ") {
 		t.Fatalf("skills remain available: tool=%t system=%s", hasSkill, system)
 	}
 
 	// 4. 配置文件重新启用 alpha 后，技能页的停用仍然优先。
-	call(http.MethodPatch, "/api/v3/profiles/"+profile.ID+"/plugins/alonabot-agent-official", map[string]any{"overrides": map[string]any{"skills": map[string]any{"alpha": true, "beta": false}}})
+	call(http.MethodPatch, "/api/v1/profiles/"+profile.ID+"/plugins/alonabot-agent-official", map[string]any{"overrides": map[string]any{"skills": map[string]any{"alpha": true, "beta": false}}})
 	harness.Text(chat, user, "/ask alpha").RequireReply(t, "done")
 	if !hasSkill || !strings.Contains(system, "alpha: Alpha skill.") {
 		t.Fatalf("alpha is unavailable: %s", system)

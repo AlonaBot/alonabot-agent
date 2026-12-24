@@ -118,7 +118,7 @@ func TestContextCompression(t *testing.T) {
 	var directory []struct {
 		Entries int `json:"entries"`
 	}
-	getManagement(t, h, "/api/v3/plugins/alonabot-agent-official/conversations", &directory)
+	getManagement(t, h, "/api/v1/plugins/alonabot-agent-official/conversations", &directory)
 	// 11 轮问答各两条，压缩只追加检查点，不删原文。
 	if len(directory) != 1 || directory[0].Entries < 11*2+2 {
 		t.Fatalf("stored history lost original or checkpoints: %+v", directory)
@@ -143,7 +143,7 @@ func TestContextCompression(t *testing.T) {
 func requireModelUsage(t *testing.T, h *plugintest.Harness, from int64, model string, requests, input int) {
 	t.Helper()
 	var usage struct{ Models []execution.ModelTotals }
-	path := fmt.Sprintf("/api/v3/usage?from=%d&to=%d&bucket=day&model=%s", from, time.Now().UnixMilli()+1, url.QueryEscape(model))
+	path := fmt.Sprintf("/api/v1/usage?from=%d&to=%d&bucket=day&model=%s", from, time.Now().UnixMilli()+1, url.QueryEscape(model))
 	getManagement(t, h, path, &usage)
 	if len(usage.Models) != 1 || usage.Models[0].Model != model || usage.Models[0].Requests != int64(requests) || usage.Models[0].Tokens.Input != int64(input) {
 		t.Fatalf("Core usage for %s = %+v, want %d requests and %d input tokens", model, usage.Models, requests, input)

@@ -16,7 +16,6 @@ import (
 // TurnInput 汇集插件提交的消息链正文与媒体，图片在提交时读取，后台轮次仍可继续使用。
 type TurnInput struct {
 	Attachments map[string]message.MediaSource
-	References  []string
 	Text        string            // 按片段顺序展开的正文，含媒体与引用的位置标记。
 	Media       []aiapi.MediaPart // 与片段同序的无令牌描述，供钩子与模型媒体使用。
 	Images      []provider.Image  // 本次读取成功的图片，按片段顺序保存。

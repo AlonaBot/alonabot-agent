@@ -165,7 +165,6 @@ func (a *Admission) Collect(ctx context.Context, c *sdk.ContinuationContext, exp
 			input.Images = append(input.Images, part.Images...)
 			input.Media = append(input.Media, part.Media...)
 			input.ImagePaths = append(input.ImagePaths, part.ImagePaths...)
-			input.References = append(input.References, part.References...)
 			maps.Copy(input.Attachments, part.Attachments)
 		}
 	}

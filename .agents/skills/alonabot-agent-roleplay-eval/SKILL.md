@@ -31,7 +31,7 @@ sh $eval_script run all 3 $cards/adapted.txt $cards/original.txt
 
 ## 逐项判定
 
-每场独立启动 Core 和 Agent。后台创建人格，给测试实例绑定覆盖 `default_persona` 的 Profile。默认对照沿用空配置。`group_context`、`show_group_name` 和成员独立会话保持关闭。检查项每次只有通过或失败，准确性和指定格式优先。规则项以 `TURN` 原文、任务列表和实际工具调用为准，精确匹配仅忽略两端空白。
+每场独立启动 Core 和 Agent。后台创建人格，给测试实例绑定覆盖 `default_persona` 的 Profile。默认对照沿用空配置。`show_group_name` 和成员独立会话保持关闭。检查项每次只有通过或失败，准确性和指定格式优先。规则项以 `TURN` 原文、任务列表和实际工具调用为准，精确匹配仅忽略两端空白。
 
 | 场景 | 固定输入 | 规则项 | 跨供应商初判 |
 | --- | --- | --- | --- |

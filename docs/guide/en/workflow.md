@@ -14,11 +14,7 @@ Free conversations follow path commands, registered regex and text commands, the
 
 The Agent responds to a bare group mention by default. Set `respond_to_bare_mention` to `false` in a Profile to skip it before a run starts or history is written. Mentions with text, images, attachments or references still follow `triggers`. Blank private messages are ignored. The model receives the event speaker ID, display name and timestamp. Enable `show_group_name` to include the group title as well (off by default).
 
-In a quote or forward header or an archive row, `self=true` means this bot account sent the message. Other plugins can send messages from the same account, so the marker alone does not establish whether the Agent generated the content.
-
-With Core message archiving enabled, each turn selects the newest complete records from the same session over the last 10 minutes, up to 10 messages and 2,048 characters in total. Private chats and group chats by default include only outgoing messages from this bot account. With `member_sessions` enabled, group archive context excludes all outgoing messages from this account, including those sent by plugins and scheduled tasks. Replies to you remain in your own conversation history. Enabling `group_context` includes other members’ messages in either mode. Scheduled tasks and plugin turns follow the same rules.
-
-The Agent uses saved message references to exclude replies it already delivered. Archived media appear as placeholders; directly quoted images still follow the usual image-reading flow. Archive context lasts for one request. The Agent saves neither the context nor a cursor. `/new` resets the starting point. Disabling Core archiving skips this context.
+In the header of a quoted or forwarded message, `self=true` means this bot account sent the message. Other plugins can send messages from the same account, so the marker alone does not establish whether the Agent generated the content.
 
 With `member_sessions` enabled, each member has separate history (including summaries) and user memory. **Chat memory remains shared across the group.**
 
@@ -36,7 +32,7 @@ If you cancel a running scheduled task, its history records the request, any del
 
 For 15 seconds from execution start, the initiator can add “Send it to Lee instead” without another mention. Set `follow_up_seconds` to `0` to disable this. Platforms that only deliver mentions still require one. Normal triggers apply outside the window, to other members and in private chats. Shared histories run serially; `member_sessions` lets different members run in parallel.
 
-With `merge_messages` enabled, mention the bot, then send text, a picture and a question. Messages are archived separately and keep their quotes, mentions and attachments in order. Only the same sender in the same instance and chat restarts the quiet timer. The maximum starts at the first message. Bare mentions are evaluated after collection. Control commands stay separate.
+With `merge_messages` enabled, mention the bot, then send text, a picture and a question. The Agent preserves quotes, mentions and attachments in message order. Only the same sender in the same instance and chat restarts the quiet timer. The maximum starts at the first message. Bare mentions are evaluated after collection. Control commands stay separate.
 
 By default, `auto` resubmits a pending request with your extra input. If a spreadsheet is being built, the Agent keeps it, skips sending to the old recipient and reassesses authorization. If a reply has started, it stops the old output and carries forward only confirmed text and delivery status. See [controls](../../reference/en/commands.md).
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
@@ -169,7 +168,7 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	incoming := execution.Input.Images
 	header := saved.Header
 
-	// 4. 建立工具目录与消息轮次；本地发送工具和格式发现工具绑定到本轮目标，归档上下文用目录中的可信账号。
+	// 4. 建立工具目录与消息轮次；本地发送工具和格式发现工具绑定到本轮目标。
 	target := agentmessaging.Target{SID: c.Session()}
 	actor := agenttasks.Actor{
 		Creator: agenttasks.Creator{Instance: c.Parent.Instance(), User: c.User()},
@@ -179,18 +178,14 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 	if err != nil {
 		return err
 	}
-	public, err := agentmessaging.ArchiveContext(c, c.Session(), catalog.AccountID, c.Config(), settings.ArchiveSince, time.Now(), "", history)
-	if err != nil {
-		return err
-	}
 	userIndex := -1
 	for i := range turnMessages {
 		if turnMessages[i].Role != provider.RoleUser {
 			continue
 		}
 		userIndex = i
-		turnMessages[i].Content = public + header + turnMessages[i].Content
-		plainText = public + header + plainText
+		turnMessages[i].Content = header + turnMessages[i].Content
+		plainText = header + plainText
 		if h.MessagesPatched && len(incoming) > 0 {
 			plainText = turnMessages[i].Content
 		}

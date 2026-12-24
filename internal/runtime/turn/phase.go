@@ -263,7 +263,6 @@ func (r *Run) EndTool() (bool, error) {
 func (r *Run) retainInputs(user *memory.Entry, images *[]provider.Image) {
 	for _, input := range r.historyInputs {
 		user.Content += "\n" + input.Text
-		user.References = append(user.References, input.References...)
 		user.ImagePaths = append(user.ImagePaths, input.ImagePaths...)
 		*images = append(*images, input.Images...)
 	}

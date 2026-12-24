@@ -53,7 +53,7 @@ func (r *Run) Save(parent context.Context, h History) (bool, error) {
 	}
 
 	// 2. 只使用已确认的正文，另列结束原因，避免把提示当作模型输出。
-	user := memory.Entry{Role: provider.RoleUser, Content: h.Input.Text, EventHeader: h.Header, Speaker: h.Speaker, ImagePaths: h.Input.ImagePaths, References: h.Input.References}
+	user := memory.Entry{Role: provider.RoleUser, Content: h.Input.Text, EventHeader: h.Header, Speaker: h.Speaker, ImagePaths: h.Input.ImagePaths}
 	images := h.Input.Images
 	if h.Caption != nil {
 		user.Content = *h.Caption + user.Content

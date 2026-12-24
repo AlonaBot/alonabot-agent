@@ -19,7 +19,6 @@ const (
 
 // Entry 保存 Core 会话条目及安全工具调用摘要；Category 沿用已发布的 kind JSON 键，Seq 仅供本轮校验。
 type Entry struct {
-	References     []string         `json:"references,omitempty"`   // 入站与已投递消息的会话内去重句柄。
 	EventHeader    string           `json:"event_header,omitempty"` // 事件身份与外部显示字段，独立于原始正文。
 	Role           string           `json:"role"`
 	Category       string           `json:"kind,omitempty"`

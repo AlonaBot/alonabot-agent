@@ -35,7 +35,6 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `wake_words` | list | [] | ✓ | Wake words |
 | `respond_to_bare_mention` | bool | true | ✓ | Reply to a group mention without a message |
 | `show_group_name` | bool | false | ✓ | Include the group name in model input |
-| `group_context` | bool | false | ✓ | Include recent group messages from the message archive |
 | `member_sessions` | bool | false | ✓ | Separate group conversations by member |
 | `compression_mode` | string | "summary" | ✓ | Context compression |
 | `compression_model` | string | — | ✓ | Compression model |
