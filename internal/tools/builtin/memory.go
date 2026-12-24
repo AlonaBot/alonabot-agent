@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -27,11 +28,11 @@ func RegisterMemory(p *sdk.Plugin) {
 		Description(memoryDescription).
 		DefaultPolicy(tool.DefaultAllow).
 		Effect(tool.Write).
-		Access(tool.AccessPrivate).
+		Permission(caller.Self).
 		Handle(func(c *sdk.ToolContext, in memoryRequest) (memoryResponse, error) {
 			return memoryResponse{}, memory.Apply(c, in.Operations)
 		})
-	p.RPC(rpc.JSON[memoryRequest, memoryResponse](memory.MemoryTool)).Access(rpc.AccessPrivate).
+	p.RPC(rpc.JSON[memoryRequest, memoryResponse](memory.MemoryTool)).Permission(caller.Self).
 		Handle(func(c *sdk.RPCContext, in memoryRequest) (memoryResponse, error) {
 			return memoryResponse{}, memory.Apply(c, in.Operations)
 		})

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -52,9 +52,9 @@ type namedAnswer struct {
 }
 
 // Decide 按连接协议提交整组问题，保留上游已报告的用量。
-func (c *singleCalls) Decide(ctx context.Context, model, input string, questions map[string]llm.Question) (map[string]llm.Answer, *provider.Usage, error) {
+func (c *singleCalls) Decide(ctx context.Context, model, input string, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
 	var usage singleUsage
-	var answers map[string]llm.Answer
+	var answers map[string]decide.Answer
 	var err error
 	if c.official {
 		answers, err = c.decisions(ctx, model, input, questions, &usage)
@@ -72,15 +72,15 @@ func (usage singleUsage) tokens() *provider.Usage {
 }
 
 // systemOne 保留问题名，缺少说明的选项在 criteria 里编码为 null。
-func (c *singleCalls) systemOne(ctx context.Context, model, input string, questions map[string]llm.Question, usage *singleUsage) (map[string]llm.Answer, error) {
+func (c *singleCalls) systemOne(ctx context.Context, model, input string, questions map[string]decide.Question, usage *singleUsage) (map[string]decide.Answer, error) {
 	// 1. 将问题映射到 System One 的三种 criteria 表示。
 	fields := make(map[string]any, len(questions))
 	for name, q := range questions {
 		field := map[string]any{"instructions": q.Instructions, "type": q.Type}
 		switch q.Type {
-		case llm.QuestionYesNo:
+		case decide.QuestionYesNo:
 			field["type"] = noul
-		case llm.QuestionChoice:
+		case decide.QuestionChoice:
 			choices := make(map[string]*string, len(q.Choices))
 			for value, description := range q.Choices {
 				if description == "" {
@@ -90,7 +90,7 @@ func (c *singleCalls) systemOne(ctx context.Context, model, input string, questi
 				}
 			}
 			field["criteria"] = choices
-		case llm.QuestionScore:
+		case decide.QuestionScore:
 			field["criteria"] = q.Levels
 		}
 		fields[name] = field
@@ -108,7 +108,7 @@ func (c *singleCalls) systemOne(ctx context.Context, model, input string, questi
 	if len(result.Answers) != len(questions) {
 		return nil, errors.New(answerCountMismatch)
 	}
-	answers := make(map[string]llm.Answer, len(questions))
+	answers := make(map[string]decide.Answer, len(questions))
 	for name, q := range questions {
 		raw, ok := result.Answers[name]
 		if !ok {
@@ -134,7 +134,7 @@ func (c *singleCalls) systemOne(ctx context.Context, model, input string, questi
 }
 
 // decisions 固定问题与选项顺序，用发送时的顺序校验响应中的名称。
-func (c *singleCalls) decisions(ctx context.Context, model, input string, questions map[string]llm.Question, usage *singleUsage) (map[string]llm.Answer, error) {
+func (c *singleCalls) decisions(ctx context.Context, model, input string, questions map[string]decide.Question, usage *singleUsage) (map[string]decide.Answer, error) {
 	// 1. 按名称生成有序问题数组。
 	names := slices.Sorted(maps.Keys(questions))
 	fields := make([]map[string]any, 0, len(names))
@@ -142,9 +142,9 @@ func (c *singleCalls) decisions(ctx context.Context, model, input string, questi
 		q := questions[name]
 		field := map[string]any{"name": name, "instructions": q.Instructions, "type": q.Type}
 		switch q.Type {
-		case llm.QuestionYesNo:
+		case decide.QuestionYesNo:
 			field["type"] = predicate
-		case llm.QuestionChoice:
+		case decide.QuestionChoice:
 			choices := make([]map[string]string, 0, len(q.Choices))
 			for _, value := range slices.Sorted(maps.Keys(q.Choices)) {
 				choice := map[string]string{"value": value}
@@ -154,7 +154,7 @@ func (c *singleCalls) decisions(ctx context.Context, model, input string, questi
 				choices = append(choices, choice)
 			}
 			field["choices"] = choices
-		case llm.QuestionScore:
+		case decide.QuestionScore:
 			levels := make([]map[string]string, len(q.Levels))
 			for i, label := range q.Levels {
 				levels[i] = map[string]string{"label": label}
@@ -176,7 +176,7 @@ func (c *singleCalls) decisions(ctx context.Context, model, input string, questi
 	if len(result.Answers) != len(names) {
 		return nil, errors.New(answerCountMismatch)
 	}
-	answers := make(map[string]llm.Answer, len(names))
+	answers := make(map[string]decide.Answer, len(names))
 	for i, raw := range result.Answers {
 		name := names[i]
 		if raw.Name != name {
@@ -188,13 +188,13 @@ func (c *singleCalls) decisions(ctx context.Context, model, input string, questi
 			var key string
 			switch value := entry.Value.(type) {
 			case string:
-				if q.Type != llm.QuestionChoice {
+				if q.Type != decide.QuestionChoice {
 					return nil, errors.New("unexpected choice probability")
 				}
 				key = value
 			case float64:
 				index := int(value)
-				if q.Type != llm.QuestionScore || float64(index) != value || index < 0 || index >= len(q.Levels) || entry.Label != nil && *entry.Label != q.Levels[index] {
+				if q.Type != decide.QuestionScore || float64(index) != value || index < 0 || index >= len(q.Levels) || entry.Label != nil && *entry.Label != q.Levels[index] {
 					return nil, errors.New("invalid score level")
 				}
 				key = strconv.Itoa(index)
@@ -216,49 +216,49 @@ func (c *singleCalls) decisions(ctx context.Context, model, input string, questi
 }
 
 // answer 校验类型、必填值与完整的概率键集合，区分缺失和真实的零概率。
-func (raw decisionAnswer) answer(q llm.Question, yesNoType string, probability *float64, probabilities map[string]*float64) (llm.Answer, error) {
+func (raw decisionAnswer) answer(q decide.Question, yesNoType string, probability *float64, probabilities map[string]*float64) (decide.Answer, error) {
 	if raw.Type == refusal {
-		return llm.Answer{Refused: true}, nil
+		return decide.Answer{Refused: true}, nil
 	}
 	expected := string(q.Type)
-	if q.Type == llm.QuestionYesNo {
+	if q.Type == decide.QuestionYesNo {
 		expected = yesNoType
 	}
 	if raw.Type != expected {
-		return llm.Answer{}, errors.New("decision type mismatch")
+		return decide.Answer{}, errors.New("decision type mismatch")
 	}
 	if raw.Confidence != nil && !validProbability(raw.Confidence) {
-		return llm.Answer{}, errors.New("invalid decision confidence")
+		return decide.Answer{}, errors.New("invalid decision confidence")
 	}
-	answer := llm.Answer{Type: q.Type}
+	answer := decide.Answer{Type: q.Type}
 	switch q.Type {
-	case llm.QuestionYesNo:
+	case decide.QuestionYesNo:
 		if !validProbability(probability) || len(probabilities) != 0 {
-			return llm.Answer{}, errors.New("invalid yes/no probability")
+			return decide.Answer{}, errors.New("invalid yes/no probability")
 		}
 		answer.Probability = *probability
 		return answer, nil
-	case llm.QuestionChoice:
+	case decide.QuestionChoice:
 		if raw.Choice == nil || len(probabilities) != len(q.Choices) {
-			return llm.Answer{}, errors.New("invalid choice or probability count")
+			return decide.Answer{}, errors.New("invalid choice or probability count")
 		}
 		answer.Choice = *raw.Choice
 		if _, ok := q.Choices[answer.Choice]; !ok || !validProbability(probabilities[answer.Choice]) {
-			return llm.Answer{}, errors.New("unknown decision choice")
+			return decide.Answer{}, errors.New("unknown decision choice")
 		}
-	case llm.QuestionScore:
+	case decide.QuestionScore:
 		if raw.Score == nil || *raw.Score < 0 || *raw.Score > float64(len(q.Levels)-1) || len(probabilities) != len(q.Levels) {
-			return llm.Answer{}, errors.New("invalid score or probability count")
+			return decide.Answer{}, errors.New("invalid score or probability count")
 		}
 		answer.Score = *raw.Score
 	default:
-		return llm.Answer{}, errors.New("unknown decision answer type")
+		return decide.Answer{}, errors.New("unknown decision answer type")
 	}
 	var total float64
 	answer.Probabilities = make(map[string]float64, len(probabilities))
 	for key := range q.Choices {
 		if !validProbability(probabilities[key]) || *probabilities[key] > *probabilities[answer.Choice] {
-			return llm.Answer{}, errors.New("invalid choice distribution")
+			return decide.Answer{}, errors.New("invalid choice distribution")
 		}
 		answer.Probabilities[key] = *probabilities[key]
 		total += *probabilities[key]
@@ -266,13 +266,13 @@ func (raw decisionAnswer) answer(q llm.Question, yesNoType string, probability *
 	for i := range q.Levels {
 		key := strconv.Itoa(i)
 		if !validProbability(probabilities[key]) {
-			return llm.Answer{}, errors.New("invalid score distribution")
+			return decide.Answer{}, errors.New("invalid score distribution")
 		}
 		answer.Probabilities[key] = *probabilities[key]
 		total += *probabilities[key]
 	}
 	if total == 0 {
-		return llm.Answer{}, errors.New("probabilities sum to zero")
+		return decide.Answer{}, errors.New("probabilities sum to zero")
 	}
 	return answer, nil
 }

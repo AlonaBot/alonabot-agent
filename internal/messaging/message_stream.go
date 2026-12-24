@@ -12,7 +12,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/contracts/markdown"
-	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
@@ -26,8 +26,8 @@ type bodyStream struct {
 }
 
 // StreamConversation 在工具执行前等待当前正文的投递回执。
-func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery func(agentapi.TurnDelivery)) error {
-	markdownSupported := !r.scheduled && slices.ContainsFunc(r.description.Formats, func(f message.MessageFormat) bool {
+func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery func(turnapi.Delivery)) error {
+	markdownSupported := !r.scheduled && slices.ContainsFunc(r.description.Formats, func(f message.Format) bool {
 		return f.Name == string(message.StandardMarkdown) && f.Status == message.SupportSupported
 	})
 	editable := markdownSupported && slices.ContainsFunc(r.conversation.Event().Capabilities, func(c message.Capability) bool {
@@ -115,7 +115,7 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 }
 
 // sendBufferedBody 在工具执行前同步投递整段正文，历史保留模型原文。
-func (r *Round) sendBufferedBody(generation context.Context, text string, report func(agentapi.TurnDelivery)) error {
+func (r *Round) sendBufferedBody(generation context.Context, text string, report func(turnapi.Delivery)) error {
 	// 1. 只有明确拒绝才可重发，其他结果即使伴随错误也按原回执上报。
 	if r.fitsMarkdown(text) && hasMarkdownEntities(text, "") && generation.Err() == nil && r.context.Err() == nil {
 		result, err := r.conversation.Send(message.Markdown(text), sendapi.Options{ReplyConfig: true})
@@ -213,8 +213,8 @@ func (r *Round) renderBody(body *bodyStream) {
 }
 
 // recordBody 逐条报告平台消息的投递记录，并合并为一条历史。
-func (r *Round) recordBody(results []message.StreamMessage, err error, report func(agentapi.TurnDelivery)) {
-	deliveries := make([]agentapi.TurnDelivery, 0, len(results))
+func (r *Round) recordBody(results []message.StreamMessage, err error, report func(turnapi.Delivery)) {
+	deliveries := make([]turnapi.Delivery, 0, len(results))
 	for i, stream := range results {
 		receipts := make([]Receipt, 0, len(stream.Results))
 		for _, result := range stream.Results {

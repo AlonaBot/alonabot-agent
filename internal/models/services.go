@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 
+	aiapi "github.com/AlonaBot/AlonaBot/sdk/ai"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/rerank"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/speech"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -27,11 +29,11 @@ func serviceError(operation string, err error) error {
 }
 
 // Transcribe 保留原始文件名和媒体类型，仅记录转写文本。
-func (s *Registry) Transcribe(ctx context.Context, m *Model, audio []byte, part llm.MediaPart) (llm.TranscribeResponse, error) {
+func (s *Registry) Transcribe(ctx context.Context, m *Model, audio []byte, part aiapi.MediaPart) (speech.TranscribeResponse, error) {
 	call := m.startRequest(m, 0, "")
 	text, usage, err := m.Provider.strategy.(provider.Transcriber).Transcribe(call.wire.Context(ctx), m.Model, audio, part.MIME, part.Filename)
 	s.finishRequest(ctx, &call, usage, err, "", text)
-	return llm.TranscribeResponse{Text: text, Model: m.Name}, serviceError("transcription", err)
+	return speech.TranscribeResponse{Text: text, Model: m.Name}, serviceError("transcription", err)
 }
 
 // Synthesize 优先使用请求声音，仅记录待合成文本。
@@ -46,9 +48,9 @@ func (s *Registry) Synthesize(ctx context.Context, m *Model, text, voice string)
 }
 
 // Rerank 保留供应商策略校验并按分数排好序的文档下标。
-func (s *Registry) Rerank(ctx context.Context, m *Model, query string, documents []string) (llm.RerankResponse, error) {
+func (s *Registry) Rerank(ctx context.Context, m *Model, query string, documents []string) (rerank.Response, error) {
 	call := m.startRequest(m, 0, "")
 	results, usage, err := m.Provider.strategy.(provider.Reranker).Rerank(call.wire.Context(ctx), m.Model, query, documents)
 	s.finishRequest(ctx, &call, usage, err, query, snapshotJSON(results))
-	return llm.RerankResponse{Results: results, Model: m.Name}, serviceError("reranking", err)
+	return rerank.Response{Results: results, Model: m.Name}, serviceError("reranking", err)
 }

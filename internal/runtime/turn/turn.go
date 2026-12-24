@@ -15,10 +15,12 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	platformapi "github.com/AlonaBot/AlonaBot/sdk/platform"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
@@ -33,7 +35,7 @@ import (
 
 // Outcome 汇总一轮后台对话的结论，终态与失败快照由轮次服务补齐。
 type Outcome struct {
-	Result  agentapi.TurnResult
+	Result  turnapi.Result
 	Err     error
 	Skipped bool
 }
@@ -46,16 +48,16 @@ type Execution struct {
 	Input       agentmessaging.TurnInput
 	predecessor <-chan struct{} // predecessor 仅追加轮次等待，先于会话排队。
 	Call        Call
-	Publish     func(agentapi.TurnEvent) // Publish 把正文、投递与工具事件交给订阅者。
+	Publish     func(turnapi.Event) // Publish 把正文、投递与工具事件交给订阅者。
 	Run         *Run
-	Progress    func(agentapi.TurnResult) // Progress 保存尚未终止时已累计的模型与投递结果，供 Result 提前返回。
+	Progress    func(turnapi.Result) // Progress 保存尚未终止时已累计的模型与投递结果，供 Result 提前返回。
 }
 
 // Snapshot 复制当前会话步骤与投递事实，供保留结果在终止前逐步可见。
-func (o Outcome) Snapshot(h *agenthooks.Run) agentapi.TurnResult {
+func (o Outcome) Snapshot(h *agenthooks.Run) turnapi.Result {
 	run := h.Result
 	run.Steps = slices.Clone(run.Steps)
-	return agentapi.TurnResult{Model: o.Result.Model, Run: run, Deliveries: h.Deliveries()}
+	return turnapi.Result{Model: o.Result.Model, Run: run, Deliveries: h.Deliveries()}
 }
 
 // Service 拥有轮次状态、控制入口与事件订阅。
@@ -68,23 +70,23 @@ type Service struct {
 
 	mutex    sync.Mutex
 	endedIDs map[string]struct{}
-	runs     map[string]*Run // runs 按 ID 保存排队中、执行中和待领取的轮次。
+	runs     map[string]*Run // runs 按 ID 保存排队中、执行中和保留中的轮次。
 }
 
 // Run 保存一轮的相位、保留结果、控制入口与订阅者，字段由 Service.mutex 保护。
 type Run struct {
-	id     string
-	target turnTarget  // target 保留原会话、历史键与重置代次，追加时使用新延续的可信身份。
-	expiry *time.Timer // expiry 登记后等待回调开始，终态发布后改为结果保留计时，领取结果后停止。
-	caller string
-	status agentapi.TurnStatus
-	result agentapi.TurnResult
-	cancel context.CancelFunc
+	id         string
+	target     turnTarget  // target 保留原会话、历史键与重置代次，追加时使用新延续的可信身份。
+	startTimer *time.Timer // 延续开始或轮次提前结束时停止等待。
+	caller     string
+	status     turnapi.Status
+	result     turnapi.Result
+	cancel     context.CancelFunc
 	controlState
 	subs            []*turnSubscriber
-	ended           agentapi.TurnEvent        // ended 在发布期间保存下一序号和最近请求，关闭 done 前固定终态。
+	ended           turnapi.Event             // ended 在发布期间保存下一序号和最近请求，关闭 done 前固定终态。
 	ranTools        bool                      // done 关闭后供停止命令读取。
-	pluginCancelled bool                      // 仅 Turn.Cancel 由调用插件发起。
+	pluginCancelled bool                      // 仅 turn.Handle.Cancel 由调用插件发起。
 	stopContext     context.Context           // 旧实例收尾沿用 OnStop 的截止时间。
 	pendingInput    *agentmessaging.TurnInput // 供延续开始前取消或排队退出时保存输入。
 	cancelled       bool                      // cancelled 记录调用方请求取消，用于与插件中断区分。
@@ -96,7 +98,7 @@ type Run struct {
 
 // turnSubscriber 是一次事件订阅；events 由轮次顺序写入，done 关闭后丢弃后续事件。
 type turnSubscriber struct {
-	events chan agentapi.TurnEvent
+	events chan turnapi.Event
 	done   chan struct{}
 }
 
@@ -155,7 +157,7 @@ func (c Call) Config() config.Config { return c.Parent.Config() }
 func (c Call) T(key string, args ...any) string { return c.Parent.T(key, args...) }
 
 // AdapterFor 通过服务延续的调用身份解析本轮显式目标。
-func (c Call) AdapterFor(sid string) (*sdk.AdapterClient, error) {
+func (c Call) AdapterFor(sid string) (*platformapi.Client, error) {
 	return c.Parent.AdapterFor(sid)
 }
 
@@ -228,9 +230,9 @@ func (s *Service) Stop(ctx context.Context) error {
 }
 
 // Run 接受一轮新提交，登记后立即返回稳定 ID，由服务延续执行。
-func (s submission) Run(c *sdk.RPCContext, input agentapi.TurnSubmission) (agentapi.TurnReference, error) {
+func (s submission) Run(c *sdk.RPCContext, input turnapi.Submission) (turnapi.Reference, error) {
 	if err := generation.AllowModelService(c, s.configuration); err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 
 	// 1. 解析目标会话：缺省使用调用上下文继承的可信会话。
@@ -240,28 +242,28 @@ func (s submission) Run(c *sdk.RPCContext, input agentapi.TurnSubmission) (agent
 	}
 	target, err := readTurnTarget(c, session)
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 
 	// 2. 在本次调用的媒体授权失效前展开消息链并读取媒体。
 	turnInput, err := readTurnInput(c, input.Input)
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 	return s.submit(c, target, turnInput, input.Instruction, input.Metadata, nil)
 }
 
-// GetTurn 核对调用方对保留轮次的所有权。
-func (s *Service) GetTurn(c *sdk.RPCContext, input agentapi.TurnReference) (agentapi.TurnReference, error) {
+// Get 核对调用方对保留轮次的所有权。
+func (s *Service) Get(c *sdk.RPCContext, input turnapi.Reference) (turnapi.Reference, error) {
 	run, err := s.access(c, input.RunID)
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
-	return agentapi.TurnReference{RunID: run.id}, nil
+	return turnapi.Reference{RunID: run.id}, nil
 }
 
 // Status 查询轮次最新相位。
-func (s *Service) Status(c *sdk.RPCContext, input agentapi.TurnReference) (agentapi.TurnStatus, error) {
+func (s *Service) Status(c *sdk.RPCContext, input turnapi.Reference) (turnapi.Status, error) {
 	run, err := s.access(c, input.RunID)
 	if err != nil {
 		return "", err
@@ -269,32 +271,22 @@ func (s *Service) Status(c *sdk.RPCContext, input agentapi.TurnReference) (agent
 	return s.status(run), nil
 }
 
-// Result 等到终态后领取并移除结果；取消等待只返回已有快照，保留轮次。
-func (s *Service) Result(c *sdk.RPCContext, input agentapi.TurnReference) (agentapi.TurnResult, error) {
+// Result 在保留期内可重复读取终态结果；取消等待只返回已有快照，保留轮次。
+func (s *Service) Result(c *sdk.RPCContext, input turnapi.Reference) (turnapi.Result, error) {
 	run, err := s.access(c, input.RunID)
 	if err != nil {
-		return agentapi.TurnResult{}, err
+		return turnapi.Result{}, err
 	}
 	select {
 	case <-run.done:
-		s.mutex.Lock()
-		defer s.mutex.Unlock()
-		if err := c.Err(); err != nil {
-			return run.result, err
-		}
-		if s.runs[run.id] != run {
-			return agentapi.TurnResult{}, errcode.NotFound.New("agent turn not found")
-		}
-		run.expiry.Stop()
-		s.forget(run.id)
-		return run.result, nil
+		return run.result, c.Err()
 	case <-c.Done():
 		return s.partialResult(run), c.Err()
 	}
 }
 
 // Events 实时转交轮次事件并返回终态；订阅结束后仍可继续查询结果。
-func (s *Service) Events(c *sdk.RPCContext, input agentapi.TurnReference, emit func(agentapi.TurnEvent) error) (agentapi.TurnStatus, error) {
+func (s *Service) Events(c *sdk.RPCContext, input turnapi.Reference, emit func(turnapi.Event) error) (turnapi.Status, error) {
 	run, err := s.access(c, input.RunID)
 	if err != nil {
 		return "", err
@@ -323,7 +315,7 @@ func (s *Service) Events(c *sdk.RPCContext, input agentapi.TurnReference, emit f
 }
 
 // Cancel 请求终止后续工作并返回确认的相位，已终止的轮次保持不变。
-func (s *Service) Cancel(c *sdk.RPCContext, input agentapi.TurnReference) (agentapi.TurnStatus, error) {
+func (s *Service) Cancel(c *sdk.RPCContext, input turnapi.Reference) (turnapi.Status, error) {
 	run, err := s.access(c, input.RunID)
 	if err != nil {
 		return "", err
@@ -340,32 +332,32 @@ func (s *Service) Cancel(c *sdk.RPCContext, input agentapi.TurnReference) (agent
 }
 
 // FollowUp 沿用原会话和历史键，以本次调用的身份提交新轮次。
-func (s submission) FollowUp(c *sdk.RPCContext, input agentapi.TurnAddition) (agentapi.TurnReference, error) {
+func (s submission) FollowUp(c *sdk.RPCContext, input turnapi.Addition) (turnapi.Reference, error) {
 	if err := generation.AllowModelService(c, s.configuration); err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 	run, err := s.access(c, input.RunID)
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 	target, err := readTurnTarget(c, run.target.sid)
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 	if target.historyKey != run.target.historyKey {
-		return agentapi.TurnReference{}, errcode.FailedPrecondition.New("follow-up would change the original member history key")
+		return turnapi.Reference{}, errcode.FailedPrecondition.New("follow-up would change the original member history key")
 	}
 	target.Generation = run.target.Generation
 
 	turnInput, err := readTurnInput(c, input.Input)
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 	return s.submit(c, target, turnInput, "", nil, run.done)
 }
 
 // Steer 给当前轮追加输入；已终止或正在收尾的轮次拒绝，接受的输入交给下一次模型请求。
-func (s *Service) Steer(c *sdk.RPCContext, input agentapi.TurnAddition) (agentapi.SteerReceipt, error) {
+func (s *Service) Steer(c *sdk.RPCContext, input turnapi.Addition) (turnapi.SteerReceipt, error) {
 	if err := generation.AllowModelService(c, s.configuration); err != nil {
 		return "", err
 	}
@@ -399,45 +391,45 @@ func (s *Service) Steer(c *sdk.RPCContext, input agentapi.TurnAddition) (agentap
 		return "", err
 	}
 	if run.target.CheckSettings(settings) != nil {
-		return agentapi.SteerRejected, nil
+		return turnapi.SteerRejected, nil
 	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if !run.active() {
-		return agentapi.SteerRejected, nil
+		return turnapi.SteerRejected, nil
 	}
 	if err := run.offer(turnInput, policyAuto, time.Now()); err != nil {
 		return "", err
 	}
-	return agentapi.SteerAccepted, nil
+	return turnapi.SteerAccepted, nil
 }
 
 // submit 仅在 Core 接受延续后登记轮次，回调在本次 Handler 成功返回后启动。
-func (s submission) submit(c *sdk.RPCContext, target turnTarget, input agentmessaging.TurnInput, instruction string, metadata map[string]string, predecessor <-chan struct{}) (agentapi.TurnReference, error) {
+func (s submission) submit(c *sdk.RPCContext, target turnTarget, input agentmessaging.TurnInput, instruction string, metadata map[string]string, predecessor <-chan struct{}) (turnapi.Reference, error) {
 	// 1. 新轮次绑定当前代次，追加轮次沿用前驱的代次和历史键。
 	lock := s.memory.SessionLock(target.historyKey)
 	lock.Lock()
 	defer lock.Unlock()
 	settings, err := turnSettings(c, s.memory, target.historyKey)
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 	if predecessor == nil {
 		target.Generation = settings.ResetGeneration
 	} else if err := target.CheckSettings(settings); err != nil {
-		return agentapi.TurnReference{}, errcode.FailedPrecondition.New(err.Error())
+		return turnapi.Reference{}, errcode.FailedPrecondition.New(err.Error())
 	}
 
 	// 2. 只传递原 RPC 的重入标记，执行身份由 Core 在延续中恢复。
 	reentrant := c.Reentrant()
 	id, err := newTurnID()
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 	model := s.models.Model(c.Config().String("chat_model"))
 	run := &Run{
 		controlState: controlState{service: s.Service, owner: c.User(), admitted: time.Now(), phase: queued, vision: model != nil && model.AcceptsImages()},
-		pendingInput: &input, id: id, target: target, caller: c.Caller(), status: agentapi.TurnQueued, done: make(chan struct{}),
+		pendingInput: &input, id: id, target: target, caller: c.Caller(), status: turnapi.Queued, done: make(chan struct{}),
 	}
 	run.initializeTask(c.ProfileID(), model)
 	err = c.Continue(func(parent *sdk.ContinuationContext) error {
@@ -448,7 +440,7 @@ func (s submission) submit(c *sdk.RPCContext, target turnTarget, input agentmess
 			s.mutex.Unlock()
 			return nil
 		}
-		run.expiry.Stop()
+		run.startTimer.Stop()
 		run.cancel = cancel
 		s.mutex.Unlock()
 
@@ -456,23 +448,23 @@ func (s submission) submit(c *sdk.RPCContext, target turnTarget, input agentmess
 			HistoryKey: target.historyKey, Input: input, Instruction: instruction, Metadata: metadata,
 			predecessor: predecessor,
 			Call:        Call{Context: ctx, Parent: parent, Target: target, memory: s.memory, reentrant: reentrant},
-			Publish:     func(event agentapi.TurnEvent) { s.publish(ctx, run, event) },
+			Publish:     func(event turnapi.Event) { s.publish(ctx, run, event) },
 			Run:         run,
-			Progress:    func(result agentapi.TurnResult) { s.updateResult(run, result) },
+			Progress:    func(result turnapi.Result) { s.updateResult(run, result) },
 		}
 		return s.execute(run, execution)
 	})
 	if err != nil {
-		return agentapi.TurnReference{}, err
+		return turnapi.Reference{}, err
 	}
 
 	// 3. Core 在本次 Handler 成功后立即重发延续；保留时长内仍未开始的回调已被丢弃（如延续预算不足），按中断结束。
 	s.mutex.Lock()
 	s.runs[id] = run
-	run.expiry = time.AfterFunc(s.configuration.TurnResultRetention, func() { s.abandon(run) })
+	run.startTimer = time.AfterFunc(s.configuration.TurnResultRetention, func() { s.abandon(run) })
 	s.mutex.Unlock()
 	records.New(c, id, id, s.models.Sanitize).Event("queue", "queued")
-	return agentapi.TurnReference{RunID: id}, nil
+	return turnapi.Reference{RunID: id}, nil
 }
 
 // abandon 结束一直没有开始执行的轮次；回调已开始或轮次已终止时不做任何事。
@@ -556,18 +548,18 @@ func (s *Service) finish(ctx context.Context, run *Run, outcome Outcome) {
 		outcome.Err = errors.Join(outcome.Err, fmt.Errorf("agent turn continuation: %w", cause))
 	}
 	result.Failure = agenthooks.FailureOf(outcome.Err)
-	status := agentapi.TurnCompleted
+	status := turnapi.Completed
 	switch {
 	case run.cancelled:
-		status = agentapi.TurnCancelled
+		status = turnapi.Cancelled
 	case run.interrupted || cause != nil:
-		status = agentapi.TurnInterrupted
+		status = turnapi.Interrupted
 	case outcome.Skipped:
-		status = agentapi.TurnSilent
+		status = turnapi.Silent
 	case outcome.Err != nil || incomplete:
-		status = agentapi.TurnFailed
+		status = turnapi.Failed
 	case !delivered:
-		status = agentapi.TurnFailed
+		status = turnapi.Failed
 		result.Failure = &agentapi.Failure{Code: errcode.Internal.String(), Message: "the turn produced no output"}
 	}
 	result.Status = status
@@ -578,22 +570,22 @@ func (s *Service) finish(ctx context.Context, run *Run, outcome Outcome) {
 	run.closing = true
 	run.finished = true
 	run.cancel = nil
-	run.expiry.Stop()
-	run.expiry = time.AfterFunc(s.configuration.TurnResultRetention, func() {
+	run.startTimer.Stop()
+	time.AfterFunc(s.configuration.TurnResultRetention, func() {
 		s.mutex.Lock()
 		defer s.mutex.Unlock()
 		delete(s.runs, run.id)
 	})
 	run.pendingInput, run.stopContext = nil, nil
-	run.steers, run.consumed, run.round = nil, nil, nil
+	run.steers, run.historyInputs, run.round = nil, nil, nil
 	run.generation, run.cancelGeneration = nil, nil
 	run.subs = nil
-	run.ended.Kind, run.ended.RunID, run.ended.Status = agentapi.TurnEnded, run.id, status
+	run.ended.Kind, run.ended.RunID, run.ended.Status = turnapi.Ended, run.id, status
 	close(run.done)
 	s.mutex.Unlock()
-	if status == agentapi.TurnCancelled || status == agentapi.TurnInterrupted {
+	if status == turnapi.Cancelled || status == turnapi.Interrupted {
 		outcome.Err = context.Canceled
-	} else if status == agentapi.TurnFailed && outcome.Err == nil {
+	} else if status == turnapi.Failed && outcome.Err == nil {
 		outcome.Err = errcode.Internal.New("turn delivery incomplete")
 	}
 	if events := records.From(ctx); events != nil {
@@ -609,13 +601,13 @@ func (s *Service) Start(run *Run) {
 		return
 	}
 	run.pendingInput = nil
-	run.status = agentapi.TurnRunning
+	run.status = turnapi.Running
 	run.started = time.Now()
 	run.setPhase(planning)
 }
 
 // status 读取轮次当前相位。
-func (s *Service) status(run *Run) agentapi.TurnStatus {
+func (s *Service) status(run *Run) turnapi.Status {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	return run.status
@@ -636,13 +628,13 @@ func (s *Service) access(c *sdk.RPCContext, id string) (*Run, error) {
 }
 
 // subscribe 登记事件订阅；已结束的轮次直接返回终态且不建立订阅。
-func (s *Service) subscribe(run *Run) (*turnSubscriber, agentapi.TurnStatus, bool) {
+func (s *Service) subscribe(run *Run) (*turnSubscriber, turnapi.Status, bool) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if run.finished {
 		return nil, run.status, true
 	}
-	subscriber := &turnSubscriber{events: make(chan agentapi.TurnEvent), done: make(chan struct{})}
+	subscriber := &turnSubscriber{events: make(chan turnapi.Event), done: make(chan struct{})}
 	run.subs = append(run.subs, subscriber)
 	return subscriber, run.status, false
 }
@@ -659,7 +651,7 @@ func (s *Service) unsubscribe(run *Run, subscriber *turnSubscriber) {
 }
 
 // publish 按执行顺序把事件交给当前订阅者，订阅结束的订阅者不再接收。
-func (s *Service) publish(ctx context.Context, run *Run, event agentapi.TurnEvent) {
+func (s *Service) publish(ctx context.Context, run *Run, event turnapi.Event) {
 	s.mutex.Lock()
 	event.RunID, event.Sequence = run.id, run.ended.Sequence
 	run.ended.Sequence++
@@ -678,7 +670,7 @@ func (s *Service) publish(ctx context.Context, run *Run, event agentapi.TurnEven
 }
 
 // updateResult 保存尚未终止时的累计结果，使 Result 取消等待后能看到已产生的步骤与投递。
-func (s *Service) updateResult(run *Run, result agentapi.TurnResult) {
+func (s *Service) updateResult(run *Run, result turnapi.Result) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if run.finished {
@@ -689,7 +681,7 @@ func (s *Service) updateResult(run *Run, result agentapi.TurnResult) {
 }
 
 // partialResult 返回等待被取消时已累计的部分结果，未终止的轮次不带终态与失败原因。
-func (s *Service) partialResult(run *Run) agentapi.TurnResult {
+func (s *Service) partialResult(run *Run) turnapi.Result {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if run.finished {

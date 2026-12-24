@@ -164,7 +164,7 @@ type Configuration struct {
 	ProxyURL                 *url.URL
 	Providers                []Provider
 	Models                   []ModelSettings
-	TurnResultRetention      time.Duration // 插件轮次终态等待领取的最长时间。
+	TurnResultRetention      time.Duration // 插件轮次结束后的结果保留时长。
 	HistoryEntries           int           // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
 	MCPServers               []agentmcp.Server
 	SkillsDir                string

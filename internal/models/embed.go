@@ -4,28 +4,28 @@ import (
 	"context"
 	"fmt"
 
+	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // Embed 用首个连接生成同序向量。
-func (s *Registry) Embed(ctx context.Context, m *Model, inputs []string) (llm.EmbedResponse, error) {
+func (s *Registry) Embed(ctx context.Context, m *Model, inputs []string) (embedapi.Response, error) {
 	// 1. 向量请求沿用供应商的首个密钥，不参与聊天轮询。
 	embedder, ok := m.Provider.strategy.(provider.Embedder)
 	if !ok {
-		return llm.EmbedResponse{}, errcode.FailedPrecondition.New("configured model does not support embeddings")
+		return embedapi.Response{}, errcode.FailedPrecondition.New("configured model does not support embeddings")
 	}
 
 	call := m.startRequest(m, 0, "")
 	vectors, usage, err := m.embed(call.wire.Context(ctx), embedder, inputs)
 	s.finishRequest(ctx, &call, usage, err, "", "")
 	if err != nil {
-		return llm.EmbedResponse{}, serviceError("embedding", err)
+		return embedapi.Response{}, serviceError("embedding", err)
 	}
 
 	// 2. 区分未报告用量与明确报告零个令牌。
-	response := llm.EmbedResponse{Vectors: vectors, Model: m.Name}
+	response := embedapi.Response{Vectors: vectors, Model: m.Name}
 	if usage != nil {
 		response.InputTokens = usage.InputTokens
 	}

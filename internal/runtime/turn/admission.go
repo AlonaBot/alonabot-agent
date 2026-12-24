@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
@@ -68,7 +68,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 	// 2. 在媒体读取后复核代次，再决定追补或单独排队。
 	lock := service.memory.SessionLock(incoming.Session)
 	run := &Run{
-		id: id, cancel: cancel, done: make(chan struct{}), status: agentapi.TurnQueued,
+		id: id, cancel: cancel, done: make(chan struct{}), status: turnapi.Queued,
 		target:       turnTarget{sid: c.Session(), instance: c.Instance(), adapterID: c.AdapterID(), historyKey: incoming.Session, Generation: incoming.ResetGeneration},
 		controlState: controlState{service: service, owner: c.User(), admitted: incoming.Arrived, phase: queued, vision: incoming.Model.AcceptsImages()},
 	}

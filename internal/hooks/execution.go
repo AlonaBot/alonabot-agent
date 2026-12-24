@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
-	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
@@ -37,7 +37,7 @@ func (h *Run) contextEvent(start time.Time, system string, messages []hook.Messa
 }
 
 // deliveryEvent 只在回执明确确认正文时填写已送达内容。
-func (h *Run) deliveryEvent(d agent.TurnDelivery) {
+func (h *Run) deliveryEvent(d turnapi.Delivery) {
 	b := &execution.Body{Delivery: d.Text, Confirmed: d.Accepted}
 	e := execution.Report{Stage: "delivery", Name: fmt.Sprintf("part-%d", len(h.deliveries)), Status: "succeeded", Body: b}
 	if d.Unknown {

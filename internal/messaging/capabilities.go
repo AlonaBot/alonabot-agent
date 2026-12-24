@@ -64,12 +64,12 @@ func (r *Round) RecordCapabilities(scope memory.CapabilityScope, loaded []string
 }
 
 // formatRef 形成可跨轮次查找但仍须验证的消息格式标识。
-func formatRef(format message.MessageFormat) memory.FormatReference {
+func formatRef(format message.Format) memory.FormatReference {
 	return memory.FormatReference{Name: format.Name, Version: format.Version}
 }
 
 // inspectFormat 记录成功查看的扩展格式；不持久化参数或示例。
-func (r *Round) inspectFormat(format message.MessageFormat) {
+func (r *Round) inspectFormat(format message.Format) {
 	if r.inspectedFormats == nil {
 		r.inspectedFormats = make(map[memory.FormatReference]bool)
 	}
@@ -82,7 +82,7 @@ func (r *Round) EnableFormatRestoration(policy toolapi.Policy) {
 }
 
 // formatResult 编码格式工具响应，不把无法返回给模型的声明记为已查看。
-func (r *Round) formatResult(formats []map[string]any, rules []message.CombinationRule, inspected []message.MessageFormat) (string, error) {
+func (r *Round) formatResult(formats []map[string]any, rules []message.CombinationRule, inspected []message.Format) (string, error) {
 	raw, err := json.Marshal(map[string]any{"formats": formats, "combinations": rules})
 	if err != nil {
 		return "", err

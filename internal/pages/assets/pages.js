@@ -1,7 +1,7 @@
 // Agent 页面只通过套件桥读取数据，所有用户内容均作为文本节点呈现。
 'use strict';
 (() => {
-  const page = new URL(document.baseURI).pathname.split('/').pop();
+  const page = document.documentElement.dataset.page;
   const app = document.querySelector('#app');
   const dialog = document.querySelector('#dialog');
   const api = window.AlonaBot;
@@ -395,7 +395,7 @@
         const info = node('div');
         info.append(
           node('strong', item.name),
-          node('span', item.transport, 'ab-tag'),
+          node('span', item.transport, 'ab-badge'),
           node('div', item.transport === 'stdio' ? [item.command, ...(item.args || [])].join(' ') : item.url, 'muted mono secondary'),
         );
         cardEl.append(info);
@@ -792,7 +792,7 @@
     const content = node('div', undefined, 'tool-list');
     for (const tool of server.tools) {
       const row = node('article');
-      row.append(node('strong', tool.name, 'mono'), node('span', ['Unspecified', 'ReadOnly', 'Write', 'Destructive'][tool.effect], 'ab-tag'), node('p', tool.description));
+      row.append(node('strong', tool.name, 'mono'), node('span', ['Unspecified', 'ReadOnly', 'Write', 'Destructive'][tool.effect], 'ab-badge'), node('p', tool.description));
       content.append(row);
     }
     if (!server.tools.length) content.append(label('empty'));
@@ -942,7 +942,7 @@
     const row = node('article', undefined, 'list-row'), identity = node('div', undefined, 'identity');
     const titleLine = node('div', undefined, 'identity-head');
     titleLine.append(node('strong', primary));
-    if (badgeKey) titleLine.append(node('span', text(badgeKey), 'ab-tag'));
+    if (badgeKey) titleLine.append(node('span', text(badgeKey), 'ab-badge'));
     identity.append(titleLine);
     if (secondary) identity.append(node('div', secondary, 'muted secondary'));
     row.append(identity);

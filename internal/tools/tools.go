@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	platformapi "github.com/AlonaBot/AlonaBot/sdk/platform"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -132,7 +133,7 @@ func (c *Catalog) ReplaceDefinition(definition provider.Tool) {
 type DiscoveryContext interface {
 	context.Context
 	Config() config.Config
-	AdapterFor(string) (*sdk.AdapterClient, error)
+	AdapterFor(string) (*platformapi.Client, error)
 }
 
 // ListTools 汇总当前身份可用的 Core、MCP 与本地工具，明确标记常驻及延迟可见性。
@@ -311,7 +312,7 @@ func normalizedToolName(original string) string {
 	return result
 }
 
-// RunCatalog 只纳入 Core 允许 Agent 调用且归直接调用方所有的工具。目录未提供第三方工具的访问名单。
+// RunCatalog 收集 Core 开放给 Agent 的工具，后续由调用方的选择收窄范围。
 func (a *Reporter) RunCatalog(c *sdk.RPCContext) (Catalog, error) {
 	listed, err := toolapi.List(c)
 	if err != nil {

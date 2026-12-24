@@ -6,9 +6,9 @@ import (
 	"strconv"
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	platformapi "github.com/AlonaBot/AlonaBot/sdk/platform"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
@@ -21,7 +21,7 @@ type adapterSource struct {
 
 // adapterTools 使用可信显式目标查找已启用动作，不改变独立 RPC 能调用的工具范围。
 func adapterTools(c interface {
-	AdapterFor(string) (*sdk.AdapterClient, error)
+	AdapterFor(string) (*platformapi.Client, error)
 }, target string, interactive bool) ([]Tool, string, error) {
 	client, err := c.AdapterFor(target)
 	if err != nil {

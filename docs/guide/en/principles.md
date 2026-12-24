@@ -16,7 +16,7 @@ The Agent combines adjacent text records with their source numbers and splits th
 
 If an automatic summary request fails, returns empty or truncated output, or fails to shorten the context, the Agent logs a warning and continues answering when the input still fits. It saves the last shorter history summary as a checkpoint, or keeps the original history if no step helped. Later requests in this turn retry compression only when over budget. The usual threshold applies again next turn.
 
-The turn stops if the last usable input exceeds the budget or `BeforeCompact` fails. Manual `/compact` reports failures directly.
+The turn stops if the last usable input exceeds the budget or `compact.Before` fails. Manual `/compact` reports failures directly.
 
 Core retains original conversation entries alongside separate compression checkpoints, which later turns and process restarts reuse. The conversation page labels checkpoints with their mode and covered sequence. Raw tool results stay in the current run; their compressed view preserves call/result pairing and avoids repeating executed tools. `/new` clears original entries and checkpoints and invalidates compression already in progress. Scheduled conversations use the same mechanism.
 

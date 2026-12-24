@@ -2,7 +2,7 @@ package runtime
 
 import (
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 )
 

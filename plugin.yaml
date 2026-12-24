@@ -7,3 +7,11 @@ role: agent
 description: Official AI Agent with multi-LLM providers, personas, memory, MCP servers, skills, vision, scheduled tasks, and tools.
 source: github.com/AlonaBot/alonabot-agent
 icon: assets/icons/agent.svg
+pages:
+  dir: internal/pages/assets
+  items:
+    - {id: personas, title: Personas}
+    - {id: mcp, title: MCP}
+    - {id: skills, title: Skills}
+    - {id: memory, title: Memory}
+    - {id: tasks, title: User tasks}

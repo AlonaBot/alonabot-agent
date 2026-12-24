@@ -4,8 +4,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
@@ -32,7 +32,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	if err != nil {
 		return result, err
 	}
-	fallback := input.Input.Model == "" || input.Input.Fallback
+	input.Input.Fallback = input.Input.Model == "" || input.Input.Fallback
 	input.Input.Model = selected.Name
 	var inputs []hook.TurnInput
 	for _, m := range input.Input.Messages {
@@ -59,10 +59,11 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 			return result, err
 		}
 	}
+	initialTools := input.Tools
 	if err := h.BeforeRun(c, &input); err != nil {
 		return result, err
 	}
-	if h.RunRequestPatched {
+	if input.Tools != initialTools {
 		if err := selectRunTools(&catalog, input.Tools); err != nil {
 			return result, err
 		}
@@ -73,7 +74,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	for _, m := range input.Input.Messages {
 		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text})
 	}
-	stream := h.IndependentStream(c, input.Input, fallback, func(model *models.Model, targets []provider.Message) error {
+	stream := h.IndependentStream(c, input.Input, func(model *models.Model, targets []provider.Message) error {
 		return generator.AttachMedia(events.Context(c), c, model, targets, input.Input.Messages)
 	})
 	var sequence uint64

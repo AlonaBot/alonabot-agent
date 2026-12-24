@@ -87,7 +87,7 @@ func (s *Service) restore(ctx context.Context, db *gorm.DB, p *Interruption) err
 	}
 	if !p.Delivered {
 		text := messaging.FailureNotice(ctx, i18n.T(ctx, "agent.reload_interrupted"), p.RanTools)
-		if err := send.SendText(ctx, p.SID, text); err != nil {
+		if err := send.Text(ctx, p.SID, text); err != nil {
 			return err
 		}
 	}

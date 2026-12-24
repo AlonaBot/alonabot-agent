@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	aiapi "github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -17,11 +17,11 @@ import (
 type TurnInput struct {
 	Attachments map[string]message.MediaSource
 	References  []string
-	Text        string           // 按片段顺序展开的正文，含媒体与引用的位置标记。
-	Media       []llm.MediaPart  // 与片段同序的无令牌描述，供钩子与模型媒体使用。
-	Images      []provider.Image // 本次读取成功的图片，按片段顺序保存。
-	ImagePaths  []string         // 与 Images 同序的片段路径。
-	text        strings.Builder  // text 累积正文，导出时写入 Text。
+	Text        string            // 按片段顺序展开的正文，含媒体与引用的位置标记。
+	Media       []aiapi.MediaPart // 与片段同序的无令牌描述，供钩子与模型媒体使用。
+	Images      []provider.Image  // 本次读取成功的图片，按片段顺序保存。
+	ImagePaths  []string          // 与 Images 同序的片段路径。
+	text        strings.Builder   // text 累积正文，导出时写入 Text。
 }
 
 // ReadTurnChain 展开插件提交的消息链；图片读取失败直接返回带位置的完整原因。
@@ -49,7 +49,7 @@ func (input *TurnInput) read(ctx context.Context, chain message.Chain, path stri
 			if err != nil {
 				return fmt.Errorf("%s: %w", at, err)
 			}
-			input.Media = append(input.Media, llm.MediaPart{MIME: image.MediaType, Size: uint64(len(image.Data))})
+			input.Media = append(input.Media, aiapi.MediaPart{MIME: image.MediaType, Size: uint64(len(image.Data))})
 			input.Images = append(input.Images, image)
 			input.ImagePaths = append(input.ImagePaths, at)
 			input.text.WriteString(value.Caption)

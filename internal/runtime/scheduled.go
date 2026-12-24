@@ -13,9 +13,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
@@ -220,13 +220,13 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	}
 
 	// 4. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
-	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	if err := h.BeforeRun(c, &request); err != nil {
 		return err
 	}
 
 	selected = a.Models.Model(request.Input.Model)
-	prompt = request.Input.System
+	runInput := request.Input
 
 	// BeforeRun 要求静默结束时后台轮次同样不调用模型、不投递也不写历史。
 	if h.Skip {
@@ -316,7 +316,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		return nil
 	}
 
-	retry := h.HookStream(c, selected, prompt, func() ([]hook.Injection, error) {
+	retry := h.HookStream(c, selected, runInput, func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, nil, "")
 		return runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search")), err
 	}, func(request provider.Request) []provider.Message {

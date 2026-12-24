@@ -331,7 +331,7 @@ dialog h2 {
   border-radius: var(--ab-radius, var(--radius, 10px));
   background: var(--ab-surface-2, var(--color-surface-2));
 }
-.preview-item .ab-tag {
+.preview-item .ab-badge {
   margin-left: 8px;
 }
 .upload-drop {
@@ -674,7 +674,7 @@ dialog h2 {
   font-style: italic;
 }
 
-.tool-list .ab-tag {
+.tool-list .ab-badge {
   margin-left: 10px;
 }
 table {
