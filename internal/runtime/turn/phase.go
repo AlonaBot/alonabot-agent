@@ -55,6 +55,7 @@ type controlState struct {
 	regenerations    int
 	steers           []messaging.TurnInput
 	historyInputs    []messaging.TurnInput
+	PendingImages    bool // 仅执行协程记录本轮尚未成功送达模型的用户图片。
 	unknown          bool
 	historyStart     int // historyStart 固定本次生成前的回执边界，仅执行协程读写。
 	round            *messaging.Round
@@ -169,6 +170,7 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 		builtin.AddAttachments(r.round, catalog, input.Attachments)
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images, Inline: input.Inline})
 		r.historyInputs = append(r.historyInputs, input)
+		r.PendingImages = r.PendingImages || len(input.Images) > 0
 	}
 	r.historyStart = len(r.round.History)
 	return true, len(inputs) > 0

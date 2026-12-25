@@ -155,9 +155,12 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 	}
 	attached := make([]bool, len(entry.Images))
 
+	if entry.ImagesRejected {
+		result.Content = "[Images omitted because the previous request was too large. Do not claim to have seen them.]\n" + result.Content
+	}
 	for index, number := range entry.Images {
 		image, ok := images[number]
-		if enabled && ok && image.Seq == entry.Seq {
+		if enabled && !entry.ImagesRejected && ok && image.Seq == entry.Seq {
 			// 旧版历史可能保存原始 GIF；回放转换失败时沿用图片不可用语义并记录原因。
 			mediaType, _, err := mime.ParseMediaType(image.MIME)
 			var attachment provider.Image
