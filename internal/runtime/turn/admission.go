@@ -76,7 +76,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 			}
 		}
 	}
-	input, err := agentmessaging.ReadConversationInput(c, incoming.Chain, incoming.Explicit, path, save)
+	input, err := agentmessaging.ReadConversationInput(c, incoming.Chain, incoming.Explicit, path, save, service.models.AttachmentModalities(incoming.Model))
 	if err != nil {
 		return nil, c.Reply(models.FormatErrorSummary(c, "agent.input_error", err))
 	}
@@ -179,6 +179,7 @@ func (a *Admission) Collect(ctx context.Context, c *sdk.ContinuationContext, exp
 		for _, part := range additions {
 			input.Text += "\n" + part.Text
 			input.Images = append(input.Images, part.Images...)
+			input.Inline = append(input.Inline, part.Inline...)
 			input.Media = append(input.Media, part.Media...)
 			input.ImagePaths = append(input.ImagePaths, part.ImagePaths...)
 			maps.Copy(input.Attachments, part.Attachments)

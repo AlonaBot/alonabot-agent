@@ -167,7 +167,7 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 	}
 	for _, input := range inputs {
 		builtin.AddAttachments(r.round, catalog, input.Attachments)
-		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images})
+		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images, Inline: input.Inline})
 		r.historyInputs = append(r.historyInputs, input)
 	}
 	r.historyStart = len(r.round.History)

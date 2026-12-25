@@ -21,6 +21,10 @@ type conversationInput struct {
 	Media       []aiapi.MediaPart // 按片段顺序提供给钩子的无令牌描述。
 	text        strings.Builder
 	beforeSelf  []string // 以可信标记为分界，保留各段已转义正文。
+	Inline      []provider.InlineAttachment
+	forwarded   bool
+	modalities  map[string]bool
+	inlineUsed  int
 	Images      []provider.Image
 	ImagePaths  []string                       // 与 images 同序；跨消息合并时仍按原路径标识。
 	Attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
@@ -90,8 +94,8 @@ func resolveConversationChain(original message.Chain, forwards []message.Forward
 }
 
 // ReadConversationInput 读取当前轮次正文及媒体，转发失败停止，部分引用失败保留可读片段。save 为 nil 时不在本地保存附件。
-func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string, save SaveFile) (*TurnInput, error) {
-	input := &conversationInput{Attachments: make(map[string]message.MediaSource), save: save}
+func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string, save SaveFile, modalities map[string]bool) (*TurnInput, error) {
+	input := &conversationInput{Attachments: make(map[string]message.MediaSource), save: save, modalities: modalities}
 	var referenceError error
 	created, incoming := c.Event().Payload.(*message.CreatedPayload)
 	if incoming {
@@ -113,7 +117,7 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if referenceError != nil {
 		input.missing(path, referenceError)
 	}
-	return &TurnInput{Text: input.Text(), Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
+	return &TurnInput{Text: input.Text(), Inline: input.Inline, Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
 }
 
 // Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
@@ -177,6 +181,9 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		input.ImagePaths = append(input.ImagePaths, at)
 		fmt.Fprintf(&input.text, "\n[image: %s%s]\n", at, input.localPath(c, value.Source, ""))
 	case message.ForwardSegment:
+		prior := input.forwarded
+		input.forwarded = true
+		defer func() { input.forwarded = prior }()
 		for index, item := range value.Items {
 			path := fmt.Sprintf("%s.nodes[%d]", at, index)
 			if err := input.readNode(c, item, path, partial); err != nil {
@@ -191,13 +198,16 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		}
 	case message.FileSegment:
 		input.attachment(at, value.Source, value.MIME, value.Filename)
-		fmt.Fprintf(&input.text, "\n[file %s name=%q mime=%q%s] %s\n", at, value.Filename, value.MIME, input.localPath(c, value.Source, value.Filename), value.Caption)
+		marker := input.inlineMarker(c, at, "file")
+		fmt.Fprintf(&input.text, "\n%s name=%q mime=%q%s] %s\n", marker, value.Filename, value.MIME, input.localPath(c, value.Source, value.Filename), value.Caption)
 	case message.VideoSegment:
 		input.attachment(at, value.Source, "", "")
-		fmt.Fprintf(&input.text, "\n[video %s%s] %s\n", at, input.localPath(c, value.Source, ""), value.Caption)
+		marker := input.inlineMarker(c, at, "video")
+		fmt.Fprintf(&input.text, "\n%s%s] %s\n", marker, input.localPath(c, value.Source, ""), value.Caption)
 	case message.VoiceSegment:
 		input.attachment(at, value.Source, "", "")
-		fmt.Fprintf(&input.text, "\n[voice %s%s] %s\n", at, input.localPath(c, value.Source, ""), value.Caption)
+		marker := input.inlineMarker(c, at, "voice")
+		fmt.Fprintf(&input.text, "\n%s%s] %s\n", marker, input.localPath(c, value.Source, ""), value.Caption)
 	case message.MentionSegment:
 		fmt.Fprintf(&input.text, "@%s(%s)", value.Display, value.ExternalUserID)
 	}

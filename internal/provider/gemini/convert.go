@@ -33,6 +33,11 @@ func geminiBody(request provider.Request) (map[string]any, error) {
 				"mimeType": image.MediaType, "data": base64.StdEncoding.EncodeToString(image.Data),
 			}})
 		}
+		for _, part := range message.Inline {
+			parts = append(parts, map[string]any{"inlineData": map[string]any{
+				"mimeType": part.MediaType, "data": base64.StdEncoding.EncodeToString(part.Bytes),
+			}})
+		}
 		if message.Content != "" {
 			parts = append(parts, map[string]any{"text": message.Content})
 		}

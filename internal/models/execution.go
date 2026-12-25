@@ -16,7 +16,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
-// snapshot 只序列化模型可见的请求，排除图片载荷与协议私有重放材料。
+// snapshot 只序列化模型可见的请求，排除媒体载荷与协议私有重放材料。
 func snapshot(req provider.Request) string {
 	req.Messages = slices.Clone(req.Messages)
 	for i := range req.Messages {
