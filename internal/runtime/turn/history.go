@@ -16,6 +16,7 @@ type History struct {
 	Input           *messaging.TurnInput
 	Header, Speaker string
 	Caption         *string
+	ImagesRejected  bool
 	Round           *messaging.Round
 	Note            string
 	Delivered       bool
@@ -53,9 +54,9 @@ func (r *Run) Save(parent context.Context, h History) (bool, error) {
 	}
 
 	// 2. 只使用已确认的正文，另列结束原因，避免把提示当作模型输出。
-	user := memory.Entry{Role: provider.RoleUser, Content: h.Input.Text, EventHeader: h.Header, Speaker: h.Speaker, ImagePaths: h.Input.ImagePaths}
+	user := memory.Entry{Role: provider.RoleUser, Content: h.Input.Text, EventHeader: h.Header, Speaker: h.Speaker, ImagePaths: h.Input.ImagePaths, ImagesRejected: h.ImagesRejected}
 	images := h.Input.Images
-	if h.Caption != nil {
+	if h.Caption != nil && !h.ImagesRejected {
 		user.Content = *h.Caption + user.Content
 		images = nil
 		user.ImagePaths = nil

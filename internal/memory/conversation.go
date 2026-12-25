@@ -25,6 +25,7 @@ type Entry struct {
 	Speaker        string           `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
 	Content        string           `json:"content"`
 	DeliveryStatus string           `json:"delivery_status,omitempty"` // 投递结果状态，不包含未确认正文。
+	ImagesRejected bool             `json:"images_rejected,omitempty"` // 新图片随请求被拒时保留原件，重放时省略整条消息的图片。
 	Images         []uint64         `json:"images,omitempty"`
 	ImagePaths     []string         `json:"image_paths,omitempty"` // 与 Images 同序的片段路径，供模型区分合并和追补的图片。
 	ToolCalls      []ToolCallRecord `json:"tool_calls,omitempty"`
