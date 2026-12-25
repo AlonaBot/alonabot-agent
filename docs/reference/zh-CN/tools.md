@@ -38,7 +38,7 @@ Core 管理员在对话中发送、引用或转发的图片、文件、视频和
 
 链接按钮直接打开 URL；选项按钮把可见标签作为点击者的新一轮输入，使用点击者当前的权限与正常工具确认。`/new` 后点击旧选项仍按普通文字处理。
 
-`agent/shell` 向交互会话中的管理员开放，在 Core 主机的 `workspace` 临时目录中执行 shell 命令，需要长期保留的文件应写到别处：Unix 使用 `sh -c`，Windows 使用 Windows PowerShell 5.1，以 JSON 返回完整 stdout、stderr 和退出码，并随调用上下文取消或到期。在 WebUI 工具设置中可选择 allow、confirm 或 deny 策略。
+`agent/shell` 向交互会话中的管理员开放，在 Core 主机的 `workspace` 临时目录中执行 shell 命令，需要长期保留的文件应写到别处：Unix 使用 `sh -c`，Windows 使用 Windows PowerShell 5.1，以 JSON 返回完整 stdout、stderr 和退出码，并随调用上下文取消或到期。在 WebUI 工具设置中可选择 allow、confirm 或 deny 策略。工具说明会告诉模型主机的操作系统和架构。
 
 `agent/load_skill`（模型看到的名称是 Skill）读取技能正文和附属文件，也能执行技能目录中的脚本，对所有用户和定时任务开放。运行方式和限制见[技能格式](skills.md)。
 

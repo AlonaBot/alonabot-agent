@@ -38,7 +38,7 @@ Interactive rich messages use the configured reply behavior, including mentions,
 
 Link buttons open their URL. Choice buttons submit the visible label as a new turn under the clicking user's current permissions and normal tool confirmation. Clicking an old choice after `/new` still submits ordinary text.
 
-`agent/shell` is available to administrators in interactive conversations. It runs shell commands on the Core host in the temporary `workspace` directory, so write files to keep somewhere else. It uses `sh -c` on Unix or Windows PowerShell 5.1 on Windows, returning complete stdout, stderr, and the exit code as JSON. It follows the call's cancellation and deadline. The WebUI tool settings let administrators choose allow, confirm, or deny.
+`agent/shell` is available to administrators in interactive conversations. It runs shell commands on the Core host in the temporary `workspace` directory, so write files to keep somewhere else. It uses `sh -c` on Unix or Windows PowerShell 5.1 on Windows, returning complete stdout, stderr, and the exit code as JSON. It follows the call's cancellation and deadline. The WebUI tool settings let administrators choose allow, confirm, or deny. The tool description tells the model the host's operating system and architecture.
 
 `agent/load_skill`, which the model sees as Skill, reads skill instructions and supporting files and runs scripts in the skill directory. It is available to all users and scheduled tasks. See [Skill format](skills.md) for how scripts run and what they can access.
 

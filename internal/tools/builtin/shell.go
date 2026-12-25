@@ -37,9 +37,9 @@ func ShellAvailable(ctx context.Context) (bool, error) {
 
 // shellTool 绑定交互管理员可用的命令执行入口。
 func shellTool(seconds int64) tools.Tool {
-	platform := ""
+	platform := " This host runs " + runtime.GOOS + "/" + runtime.GOARCH + "."
 	if runtime.GOOS == windowsGOOS {
-		platform = " This Windows host runs Windows PowerShell 5.1. Use ; or if ($?) instead of && or ||."
+		platform += " Commands run in Windows PowerShell 5.1. Use ; or if ($?) instead of && or ||."
 	}
 	return tools.NewLocal(shellOperation, provider.Tool{
 		Name:        shellToolName,
