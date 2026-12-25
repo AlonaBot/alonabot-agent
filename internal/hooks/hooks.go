@@ -343,6 +343,9 @@ func hookMessages(messages []provider.Message) []hook.Message {
 		for _, image := range m.Images {
 			v.Media = append(v.Media, hook.MediaMetadata{Modality: agentconfig.ModalityImage, MIME: image.MediaType, Size: uint64(len(image.Data))})
 		}
+		for _, part := range m.Inline {
+			v.Media = append(v.Media, hook.MediaMetadata{Modality: part.Modality(), MIME: part.MediaType, Size: uint64(len(part.Bytes))})
+		}
 		for _, c := range m.ToolCalls {
 			v.ToolCalls = append(v.ToolCalls, agentapi.ToolCall{Name: c.Name, CallID: c.ID, Arguments: c.Arguments})
 			v.Replay = c.Replay
@@ -471,10 +474,13 @@ func (h *Run) IndependentStream(ctx context.Context, input llm.Request, attach f
 	}, nil, nil, input.Messages, input.Fallback)
 }
 
-// restoreMessagePayloads 按已校验的位置恢复图片，按调用 ID 恢复原始 Replay；钩子只改写工具名和参数。
+// restoreMessagePayloads 按已校验的位置恢复媒体，按调用 ID 恢复原始 Replay；钩子只改写工具名和参数。
 func restoreMessagePayloads(model *models.Model, patched, original []provider.Message) {
 	originals := make(map[string]provider.ToolCall)
 	for index, message := range original {
+		if len(message.Inline) > 0 {
+			patched[index].Inline = message.Inline
+		}
 		if len(message.Images) > 0 {
 			if model.AcceptsImages() {
 				patched[index].Images = message.Images

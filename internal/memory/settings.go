@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"sync"
@@ -113,7 +114,7 @@ func (a *Store) SetReasoningLevel(c context.Context, session, model, level strin
 	})
 }
 
-// ResetConversation 在会话锁内递增代次并清空 Core 历史、目录与图片，阻止旧轮次重新追加。
+// ResetConversation 在会话锁内递增代次并清空 Core 历史、目录、图片与本地附件，阻止旧轮次重新追加。
 func (a *Store) ResetConversation(c context.Context, session string, cancelOld func(context.Context, string, uint64)) error {
 	lock := a.SessionLock(session)
 	lock.Lock()
@@ -134,12 +135,16 @@ func (a *Store) ResetConversation(c context.Context, session string, cancelOld f
 	if err != nil {
 		return err
 	}
-	return db.WithContext(c).Transaction(func(tx *gorm.DB) error {
+	err = db.WithContext(c).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("session = ?", session).Delete(&Image{}).Error; err != nil {
 			return err
 		}
 		return tx.Model(&Settings{}).Where("session = ?", session).Update("image_count", 0).Error
 	})
+	if removeErr := removeAttachments(c, session); removeErr != nil {
+		err = errors.Join(err, fmt.Errorf("remove conversation attachments: %w", removeErr))
+	}
+	return err
 }
 
 // Store 拥有固定会话分片锁，串行保护历史追加、重置与管理页清空。

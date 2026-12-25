@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -215,7 +216,12 @@ func (s Skill) Command(ctx context.Context, raw string, args []string) (command 
 	command = exec.CommandContext(ctx, argv[0], argv[1:]...)
 	command.Dir = s.root
 	command.Env = []string{}
-	for _, key := range scriptEnvironment {
+	environment := scriptEnvironment
+	if runtime.GOOS == "windows" {
+		environment = append(environment, "PATHEXT", "USERPROFILE", "COMSPEC", "APPDATA", "LOCALAPPDATA")
+		command.Env = append(command.Env, "PYTHONIOENCODING=utf-8")
+	}
+	for _, key := range environment {
 		if value, ok := os.LookupEnv(key); ok {
 			command.Env = append(command.Env, key+"="+value)
 		}
@@ -254,6 +260,10 @@ func scriptCommand(name string, source []byte, mode os.FileMode) ([]string, erro
 				}
 			}
 		}
+	}
+	if runtime.GOOS == "windows" && strings.EqualFold(extension, ".ps1") {
+		shell := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+		return []string{shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"}, nil
 	}
 	runners, ok := scriptRunners[extension]
 	if !ok {

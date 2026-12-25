@@ -32,7 +32,8 @@ func (l *Loop) generate(ctx context.Context, request provider.Request) (provider
 				return err
 			}
 		}
-		if event.ToolCall != nil {
+		// 总结请求保留工具定义，只重放正文，避免追补时留下没有结果的调用。
+		if event.ToolCall != nil && l.stopReason == nil {
 			reply.ToolCalls = append(reply.ToolCalls, *event.ToolCall)
 		}
 		return nil

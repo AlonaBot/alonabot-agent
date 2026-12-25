@@ -31,7 +31,7 @@ func chatParams(official bool, request provider.Request) openai.ChatCompletionNe
 		for _, result := range message.ToolResults {
 			params.Messages = append(params.Messages, openai.ToolMessage(result.Content, result.ToolCallID))
 		}
-		if len(message.ToolResults) > 0 && message.Content == "" && len(message.Images) == 0 {
+		if len(message.ToolResults) > 0 && message.Content == "" && len(message.Images) == 0 && len(message.Inline) == 0 {
 			continue
 		}
 		var encoded openai.ChatCompletionMessageParamUnion
@@ -40,11 +40,16 @@ func chatParams(official bool, request provider.Request) openai.ChatCompletionNe
 			encoded = openai.SystemMessage(message.Content)
 		case provider.RoleUser:
 			encoded = openai.UserMessage(message.Content)
-			if len(message.Images) > 0 {
+			if len(message.Images) > 0 || len(message.Inline) > 0 {
 				var parts []openai.ChatCompletionContentPartUnionParam
 				for _, image := range message.Images {
 					parts = append(parts, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{
 						URL: "data:" + image.MediaType + ";base64," + base64.StdEncoding.EncodeToString(image.Data),
+					}))
+				}
+				for _, part := range message.Inline {
+					parts = append(parts, openai.InputAudioContentPart(openai.ChatCompletionContentPartInputAudioInputAudioParam{
+						Data: base64.StdEncoding.EncodeToString(part.Bytes), Format: part.ChatAudioFormat(),
 					}))
 				}
 				if message.Content != "" {

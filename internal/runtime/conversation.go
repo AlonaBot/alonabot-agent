@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -343,6 +342,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 			continue
 		}
 		userIndex = i
+		turnMessages[i].Inline = input.Inline
 		turnMessages[i].Content = header + turnMessages[i].Content
 		plainText = header + plainText
 		if h.MessagesPatched && len(incoming) > 0 {
@@ -365,7 +365,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	}
 	prepare := func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
-		current := provider.Message{Role: provider.RoleUser, Content: plainText}
+		current := provider.Message{Role: provider.RoleUser, Content: plainText, Inline: input.Inline}
 		h.RestoreImages(model, &current)
 		if model.AcceptsImages() {
 			current.Content = agentmemory.ImageLegend(plainText, input.ImagePaths, attached)
@@ -462,9 +462,11 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		return model, result, err
 	}
 
+	limit := c.Config().Int("tool_call_limit")
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
 		loop := toolloop.Loop{
-			Stream: stream, Catalog: &catalog, Hooks: h,
+			CallLimit: limit,
+			Stream:    stream, Catalog: &catalog, Hooks: h,
 			Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: run,
 		}
 		return loop.Run(call, provider.Request{})
@@ -488,9 +490,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	case errors.Is(providerError, errEmptyReply):
 		reported = providerError
 		return reply(c.T("agent.empty_reply"))
-	case errors.Is(providerError, toolloop.ErrToolLimit):
+	case errors.Is(providerError, toolloop.ErrToolFailures), errors.Is(providerError, toolloop.ErrToolLimit):
 		reported = providerError
-		return reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolloop.StepLimit)))
+		return reply(toolStopNotice(c, providerError, limit))
 	case errors.Is(providerError, agentcompression.ErrCompression):
 		reported = providerError
 		slog.Error("Agent could not process conversation context", "error", providerError)

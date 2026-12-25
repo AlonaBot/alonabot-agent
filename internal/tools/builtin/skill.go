@@ -16,7 +16,7 @@ import (
 const loadSkillToolName = "Skill"
 
 // addSkillTool 仅在本轮目录有可用技能时登记技能入口；shell 表示本轮同时提供 Shell，正文附带技能目录。
-func addSkillTool(catalog *tools.Catalog, available []skills.Skill, shell bool) {
+func addSkillTool(catalog *tools.Catalog, available []skills.Skill, shell bool, seconds int64) {
 	if len(available) == 0 {
 		return
 	}
@@ -53,7 +53,7 @@ func addSkillTool(catalog *tools.Catalog, available []skills.Skill, shell bool) 
 			if err := approve(tools.ConfirmSummary(summary), toolapi.Destructive, false); err != nil {
 				return "", err
 			}
-			return runCommand(ctx, command)
+			return runCommand(ctx, command, seconds)
 		}
 		if err := approve(*input.Name, toolapi.ReadOnly, false); err != nil {
 			return "", err

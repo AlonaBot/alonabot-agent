@@ -8,6 +8,7 @@ package builtin
 
 import (
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
@@ -49,16 +50,20 @@ var Operations = []toolapi.OperationSpec{
 
 // ListTools 按交互身份加入 Shell，再为已发现的目录登记技能和任务工具。
 func ListTools(reporter *tools.Reporter, c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
+	if err := config.ValidateToolLimits(c.Config()); err != nil {
+		return tools.Catalog{}, err
+	}
+	seconds := c.Config().Int("command_timeout_seconds")
 	interactive := actor.Creator.User != ""
 	var local []tools.Tool
 	if interactive && actor.Admin {
-		local = append(local, shellTool())
+		local = append(local, shellTool(seconds))
 	}
 	catalog, err := reporter.ListTools(c, target, interactive, local...)
 	if err != nil {
 		return catalog, err
 	}
-	addSkillTool(&catalog, available, interactive && actor.Admin)
+	addSkillTool(&catalog, available, interactive && actor.Admin, seconds)
 	addTaskTools(c, actor, &catalog)
 	return catalog, nil
 }

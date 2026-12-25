@@ -1,13 +1,16 @@
 package messaging
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	aiapi "github.com/AlonaBot/AlonaBot/sdk/ai"
+	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -18,15 +21,40 @@ type conversationInput struct {
 	Media       []aiapi.MediaPart // 按片段顺序提供给钩子的无令牌描述。
 	text        strings.Builder
 	beforeSelf  []string // 以可信标记为分界，保留各段已转义正文。
+	Inline      []provider.InlineAttachment
+	forwarded   bool
+	modalities  map[string]bool
+	inlineUsed  int
 	Images      []provider.Image
 	ImagePaths  []string                       // 与 images 同序；跨消息合并时仍按原路径标识。
 	Attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
+	save        SaveFile
 }
+
+// SaveFile 将附件保存到 Core 主机并返回绝对路径，filename 只用于确定扩展名。
+type SaveFile func(filename string, content io.Reader) (string, error)
 
 // attachment 将可复用来源与钩子可见的描述分开保存。
 func (input *conversationInput) attachment(at string, source message.MediaSource, mime, filename string) {
 	input.Attachments[at] = source
 	input.Media = append(input.Media, mediaMetadata(source, mime, filename))
+}
+
+// localPath 保存附件并返回占位中的路径字段；本轮不能使用 Shell 时为空，失败时写明原因。
+func (input *conversationInput) localPath(ctx context.Context, source message.MediaSource, filename string) string {
+	if input.save == nil {
+		return ""
+	}
+	reader, err := media.Open(ctx, source)
+	var path string
+	if err == nil {
+		path, err = input.save(filename, reader)
+		err = errors.Join(err, reader.Close())
+	}
+	if err != nil {
+		return fmt.Sprintf(" path_error=%q", turnImageError(source, err))
+	}
+	return fmt.Sprintf(" path=%q", path)
 }
 
 // mediaMetadata 按片段声明、来源声明、入站声明的顺序回填 MIME 并记录入站体积。
@@ -65,9 +93,9 @@ func resolveConversationChain(original message.Chain, forwards []message.Forward
 	return chain
 }
 
-// ReadConversationInput 读取当前轮次正文及媒体，转发失败停止，部分引用失败保留可读片段。
-func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string) (*TurnInput, error) {
-	input := &conversationInput{Attachments: make(map[string]message.MediaSource)}
+// ReadConversationInput 读取当前轮次正文及媒体，转发失败停止，部分引用失败保留可读片段。save 为 nil 时不在本地保存附件。
+func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string, save SaveFile, modalities map[string]bool) (*TurnInput, error) {
+	input := &conversationInput{Attachments: make(map[string]message.MediaSource), save: save, modalities: modalities}
 	var referenceError error
 	created, incoming := c.Event().Payload.(*message.CreatedPayload)
 	if incoming {
@@ -89,7 +117,7 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if referenceError != nil {
 		input.missing(path, referenceError)
 	}
-	return &TurnInput{Text: input.Text(), Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
+	return &TurnInput{Text: input.Text(), Inline: input.Inline, Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
 }
 
 // Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
@@ -151,8 +179,11 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 			input.Media[len(input.Media)-1].MIME = image.MediaType
 		}
 		input.ImagePaths = append(input.ImagePaths, at)
-		fmt.Fprintf(&input.text, "\n[image: %s]\n", at)
+		fmt.Fprintf(&input.text, "\n[image: %s%s]\n", at, input.localPath(c, value.Source, ""))
 	case message.ForwardSegment:
+		prior := input.forwarded
+		input.forwarded = true
+		defer func() { input.forwarded = prior }()
 		for index, item := range value.Items {
 			path := fmt.Sprintf("%s.nodes[%d]", at, index)
 			if err := input.readNode(c, item, path, partial); err != nil {
@@ -167,13 +198,16 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		}
 	case message.FileSegment:
 		input.attachment(at, value.Source, value.MIME, value.Filename)
-		fmt.Fprintf(&input.text, "\n[file %s name=%q mime=%q] %s\n", at, value.Filename, value.MIME, value.Caption)
+		marker := input.inlineMarker(c, at, "file")
+		fmt.Fprintf(&input.text, "\n%s name=%q mime=%q%s] %s\n", marker, value.Filename, value.MIME, input.localPath(c, value.Source, value.Filename), value.Caption)
 	case message.VideoSegment:
 		input.attachment(at, value.Source, "", "")
-		fmt.Fprintf(&input.text, "\n[video %s] %s\n", at, value.Caption)
+		marker := input.inlineMarker(c, at, "video")
+		fmt.Fprintf(&input.text, "\n%s%s] %s\n", marker, input.localPath(c, value.Source, ""), value.Caption)
 	case message.VoiceSegment:
 		input.attachment(at, value.Source, "", "")
-		fmt.Fprintf(&input.text, "\n[voice %s] %s\n", at, value.Caption)
+		marker := input.inlineMarker(c, at, "voice")
+		fmt.Fprintf(&input.text, "\n%s%s] %s\n", marker, input.localPath(c, value.Source, ""), value.Caption)
 	case message.MentionSegment:
 		fmt.Fprintf(&input.text, "@%s(%s)", value.Display, value.ExternalUserID)
 	}

@@ -19,6 +19,8 @@
 | `memory_profile_scope` | string | `global` | — | 管理员设置用户记忆范围。`global` 全局共享，`per_chat` 按聊天隔开。本人私聊始终带入全部用户记忆。 |
 | `chat_model` | string | — | ✓ | 对话模型 |
 | `models` | list | — | — | 模型 |
+| `tool_call_limit` | int | 0 | ✓ | 每轮工具调用上限。0 表示不限，追补共用。 |
+| `command_timeout_seconds` | int | 180 | ✓ | 命令超时（秒）。适用于 Shell 和技能脚本，0 表示不限。 |
 | `tool_search` | bool | true | ✓ | 工具搜索 |
 | `cooldown_enabled` | bool | true | — | 默认启用限流冷却 |
 | `fallback_chat_models` | list | [] | — | 回退对话模型 |
