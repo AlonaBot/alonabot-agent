@@ -7,6 +7,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/internal/httpapi"
+	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
@@ -17,21 +18,40 @@ const ViewImageToolName = "ViewImage"
 
 // addImageTools 绑定本轮附件，渲染策略允许时才探测服务。
 func addImageTools(r *messaging.Round, catalog *tools.Catalog) {
-	catalog.AddLocal(tools.NewLocal(viewImageOperation, provider.Tool{
+	definition := provider.Tool{
 		Name:        ViewImageToolName,
 		Description: "Inspect one authorized image from this round. Images follow tool results in call order and consume vision tokens.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"attachment":{"type":"string","minLength":1}},"required":["attachment"],"additionalProperties":false}`),
-	}, func(_ context.Context, approve tools.Approval, raw json.RawMessage) (string, error) {
+	}
+	if catalog.HasTool(shellToolName) {
+		definition.Description += " Provide exactly one of attachment or path. path is an image file on the Core host. To inspect visual content such as scanned pages or video frames, export it as images with Shell and view them by path."
+		definition.InputSchema = json.RawMessage(`{"type":"object","properties":{"attachment":{"type":"string","minLength":1},"path":{"type":"string","minLength":1}},"additionalProperties":false}`)
+	}
+	catalog.AddLocal(tools.NewLocal(viewImageOperation, definition, func(ctx context.Context, approve tools.Approval, raw json.RawMessage) (string, error) {
 		var input struct {
-			Attachment string `json:"attachment"`
+			Attachment string `json:"attachment,omitempty"`
+			Path       string `json:"path,omitempty"`
 		}
 		if err := httpapi.DecodeMessageArguments(raw, &input); err != nil {
 			return "", err
 		}
+		if (input.Attachment == "") == (input.Path == "") {
+			return "", errcode.InvalidArgument.New("provide exactly one of attachment or path")
+		}
+		// 钩子可能在登记后移除 Shell，本地路径须按调用时的目录复核。
+		if input.Path != "" && !catalog.HasTool(shellToolName) {
+			return "", errcode.PermissionDenied.New("path requires the Shell tool")
+		}
 		if err := approve(tools.ConfirmSummary(string(raw)), toolapi.ReadOnly, false); err != nil {
 			return "", err
 		}
-		image, err := r.AttachmentImage(input.Attachment)
+		var image provider.Image
+		var err error
+		if input.Path != "" {
+			image, err = agentmemory.ReadImageFile(ctx, input.Path)
+		} else {
+			image, err = r.AttachmentImage(input.Attachment)
+		}
 		if err != nil {
 			return "", err
 		}

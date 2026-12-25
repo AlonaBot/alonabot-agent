@@ -330,7 +330,7 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 		}
 		force = false
 		if err == nil && !changed {
-			if estimated > budget {
+			if estimated > budget && !candidate.fitToolImages(model, current, budget) {
 				return provider.Request{}, fmt.Errorf("%w: model %s context still exceeds input budget %d after processing (estimated %d tokens)", ErrCompression, model.Name, budget, estimated)
 			}
 			break
@@ -339,6 +339,9 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 		if err == nil {
 			reduced = next.Build(model, prefix, suffix, request, false)
 			if estimateRequest(reduced) >= estimateRequest(current) {
+				if s.agent.Estimate(model, current) > budget && candidate.fitToolImages(model, current, budget) {
+					break
+				}
 				err = fmt.Errorf("%w: model %s summary did not reduce context size", errSummary, model.Name)
 			}
 		}
@@ -362,7 +365,10 @@ func (s *Context) Prepare(model *models.Model, prefix, suffix []provider.Message
 			return provider.Request{}, fmt.Errorf("%w: %w", ErrCompression, err)
 		}
 		if published {
+			// 清理缓存后刷新历史图片，保留本次请求已经选好的工具图。
+			working := current.Messages[len(current.Messages)-len(candidate.Working):]
 			current = candidate.Build(model, prefix, suffix, request, false)
+			copy(current.Messages[len(current.Messages)-len(working):], working)
 			for _, outcome := range candidate.pending {
 				candidate.Hooks.AfterCompact(s.ctx, outcome)
 			}
@@ -509,6 +515,37 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 		}
 	}
 	return false, nil
+}
+
+// fitToolImages 只修改 Build 生成的发送副本，保留 Working 的完整批次供下一次模型尝试。
+func (s *Context) fitToolImages(model *models.Model, current provider.Request, budget int) bool {
+	working := current.Messages[len(current.Messages)-len(s.Working):]
+	for i, batch := range slices.Backward(working) {
+		if len(batch.ToolCalls) > 0 {
+			break
+		}
+		if len(batch.ToolResults) == 0 || len(batch.Images) == 0 {
+			continue
+		}
+		if !model.AcceptsImages() {
+			working[i].Images = nil
+			return s.agent.Estimate(model, current) <= budget
+		}
+		text := batch.Content
+		if text != "" {
+			text += "\n"
+		}
+		for keep := len(batch.Images) - 1; keep >= 0; keep-- {
+			working[i].Images = batch.Images[:keep]
+			working[i].Content = text + fmt.Sprintf("Sent first %d of %d images in successful ViewImage order. Remaining images unseen. Request fewer or smaller images.", keep, len(batch.Images))
+			if s.agent.Estimate(model, current) <= budget {
+				return true
+			}
+		}
+		working[i] = batch
+		break
+	}
+	return false
 }
 
 // publish 持会话锁核对重置代次，返回是否已追加检查点。已有同模式检查点覆盖更远时跳过追加，追加后图片清理失败则返回 true 和错误。

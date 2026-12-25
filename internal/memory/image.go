@@ -70,7 +70,7 @@ func ReadImage(ctx context.Context, source message.MediaSource) (provider.Image,
 
 // ReadTokenImage 读取已授权的媒体，统一规范化入站和插件图片。
 func ReadTokenImage(ctx context.Context, source message.MediaSource, declared string) (provider.Image, error) {
-	// 1. 完整读取并关闭媒体流。
+	// 完整读取并关闭媒体流。
 	reader, err := mediaapi.Open(ctx, source)
 	if err != nil {
 		return provider.Image{}, err
@@ -79,11 +79,16 @@ func ReadTokenImage(ctx context.Context, source message.MediaSource, declared st
 	if err := errors.Join(readErr, reader.Close()); err != nil {
 		return provider.Image{}, err
 	}
+	return decodeImage(content, declared)
+}
+
+// decodeImage 识别图片类型并规范化内容，空内容和不支持的类型返回错误。
+func decodeImage(content []byte, declared string) (provider.Image, error) {
 	if len(content) == 0 {
 		return provider.Image{}, fmt.Errorf("image is empty")
 	}
 
-	// 2. 规范化声明，优先采用可识别的字节头，修正缺失或误报的 MIME。
+	// 1. 规范化声明，优先采用可识别的字节头，修正缺失或误报的 MIME。
 	mediaType, _, parseError := mime.ParseMediaType(declared)
 	if detected := http.DetectContentType(content); supportedImageMIME(detected) {
 		mediaType = detected
@@ -94,18 +99,18 @@ func ReadTokenImage(ctx context.Context, source message.MediaSource, declared st
 		return provider.Image{}, fmt.Errorf("unsupported image MIME: %q", declared)
 	}
 
-	// 3. 每张 GIF 转换为一张 PNG，保持图片编号与附件路径的一一对应。
+	// 2. 每张 GIF 转换为一张 PNG，保持图片编号与附件路径的一一对应。
 	return normalizeImage(mediaType, content)
 }
 
 // normalizeImage 将 GIF 转换为 PNG，其余已支持的格式保留原始字节。
 func normalizeImage(mediaType string, content []byte) (provider.Image, error) {
 	if mediaType == provider.ImageGIF {
-		converted, err := gifPNG(content)
+		converted, legend, err := gifPNG(content)
 		if err != nil {
 			return provider.Image{}, fmt.Errorf("convert gif image: %w", err)
 		}
-		return provider.Image{MediaType: provider.ImagePNG, Data: converted}, nil
+		return provider.Image{MediaType: provider.ImagePNG, Data: converted, Legend: legend}, nil
 	}
 	return provider.Image{MediaType: mediaType, Data: content}, nil
 }
@@ -150,9 +155,12 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 	}
 	attached := make([]bool, len(entry.Images))
 
+	if entry.ImagesRejected {
+		result.Content = "[Images omitted because the previous request was too large. Do not claim to have seen them.]\n" + result.Content
+	}
 	for index, number := range entry.Images {
 		image, ok := images[number]
-		if enabled && ok && image.Seq == entry.Seq {
+		if enabled && !entry.ImagesRejected && ok && image.Seq == entry.Seq {
 			// 旧版历史可能保存原始 GIF；回放转换失败时沿用图片不可用语义并记录原因。
 			mediaType, _, err := mime.ParseMediaType(image.MIME)
 			var attachment provider.Image
@@ -160,6 +168,9 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 				attachment, err = normalizeImage(mediaType, image.Bytes)
 			}
 			if err == nil {
+				if mediaType == provider.ImagePNG {
+					attachment.Legend = entry.ImageLegends[number]
+				}
 				result.Images = append(result.Images, attachment)
 				attached[index] = true
 				continue
@@ -193,8 +204,14 @@ func (a *Store) AppendImages(ctx context.Context, db *gorm.DB, session string, g
 		if settings.ResetGeneration != generation {
 			return ErrConversationReset
 		}
-		for range images {
+		for _, image := range images {
 			settings.ImageCount++
+			if image.Legend != "" {
+				if user.ImageLegends == nil {
+					user.ImageLegends = make(map[uint64]string)
+				}
+				user.ImageLegends[settings.ImageCount] = image.Legend
+			}
 			user.Images = append(user.Images, settings.ImageCount)
 		}
 

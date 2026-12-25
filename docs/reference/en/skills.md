@@ -27,7 +27,7 @@ The first matching rule selects the command:
 
 1. A `.py` file with inline dependencies (`# /// script`) uses `uv run --script` when uv is installed.
 2. The interpreter in the `#!` line.
-3. The extension: `.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.sh`, or `.bash`. The host needs a matching runtime.
+3. The extension: `.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.sh`, or `.bash`. Windows also supports `.ps1` via Windows PowerShell 5.1. Save the script as UTF-8 with a BOM and set `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` in it. The host needs a matching runtime.
 4. A program with execute permission runs directly.
 
 Everyone who can use the Agent can trigger skill scripts, and so can scheduled tasks. Scripts can access any file or network the system user can, so review them before adding a skill. To restrict access, turn the skill off, or set Skill to Confirm or Deny in **Profiles → AI → Tools**.

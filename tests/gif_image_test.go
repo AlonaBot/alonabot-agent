@@ -32,7 +32,7 @@ func TestGIFImages(t *testing.T) {
 	oversized := bytes.Clone(static)
 	binary.LittleEndian.PutUint16(oversized[6:8], 65535)
 	binary.LittleEndian.PutUint16(oversized[8:10], 65535)
-	tooMany := repeatedGIF(t, 257, 1, 1)
+	long := repeatedGIF(t, 300, 1, 1)
 	tooManyPixels := repeatedGIF(t, 5, 4096, 4096)
 	legacy87 := bytes.Clone(static)
 	copy(legacy87[:6], "GIF87a")
@@ -62,8 +62,8 @@ func TestGIFImages(t *testing.T) {
 		{name: "corrupt", mime: "image/gif", content: []byte("GIF89a broken"), invalid: true},
 		{name: "truncated", mime: "image/gif", content: animated[:len(animated)-2], invalid: true},
 		{name: "oversized_canvas", mime: "image/gif", content: oversized, invalid: true},
-		{name: "too_many_frames", mime: "image/gif", content: tooMany, invalid: true},
-		{name: "too_many_pixels", mime: "image/gif", content: tooManyPixels, invalid: true},
+		{name: "long_animation", mime: "image/gif", content: long, blackBounds: image.Rect(0, 0, 1, 1)},
+		{name: "pixel_limit_prefix", mime: "image/gif", content: tooManyPixels, blackBounds: image.Rect(0, 0, 1024, 1024)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -83,7 +83,7 @@ func TestGIFImages(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				reply := "gif recognized"
 				if request.Model == "caption" {
-					reply = "four animation keyframes"
+					reply = "six animation keyframes"
 				}
 				if _, err := fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", reply); err != nil {
 					t.Error(err)
@@ -146,12 +146,18 @@ func TestGIFImages(t *testing.T) {
 			mu.Unlock()
 			first := captured[0]
 			if test.caption {
-				if len(captured) != 2 || first.Model != "caption" || captured[1].Model != "chat" || !strings.Contains(string(captured[1].Messages[len(captured[1].Messages)-1].Content), "four animation keyframes") {
+				if len(captured) != 2 || first.Model != "caption" || captured[1].Model != "chat" || !strings.Contains(string(captured[1].Messages[len(captured[1].Messages)-1].Content), "six animation keyframes") {
 					t.Errorf("caption chain = %+v", captured)
 				}
 				if images := modelGIFImages(t, captured[1]); len(images) != 0 {
 					t.Errorf("text model received %d images", len(images))
 				}
+			}
+			if test.animation && !strings.Contains(string(first.Messages[len(first.Messages)-1].Content), "Animated GIF (6 frames)") {
+				t.Error("missing animation legend")
+			}
+			if test.name == "pixel_limit_prefix" && !strings.Contains(string(first.Messages[len(first.Messages)-1].Content), "5 frames, first 4 frames only") {
+				t.Error("missing partial animation legend")
 			}
 			images := modelGIFImages(t, first)
 			if len(images) != 1 {
@@ -171,6 +177,9 @@ func TestGIFImages(t *testing.T) {
 					t.Fatalf("historical image count = %d", len(images))
 				}
 				assertGIFPixels(t, images[0], test.animation, test.transparent, test.blackBounds)
+				if test.animation && !strings.Contains(string(last.Messages[1].Content), "Animated GIF (6 frames)") {
+					t.Error("missing historical animation legend")
+				}
 			}
 			if test.legacy {
 				h.Text(chat, owner, "/legacygif broken").RequireReply(t, "history seeded")
@@ -280,7 +289,7 @@ func repeatedGIF(t *testing.T, count, width, height int) []byte {
 	return encoded.Bytes()
 }
 
-// assertGIFPixels 核对整张静态图或四帧拼图的尺寸、时间顺序、透明与背景恢复。
+// assertGIFPixels 核对整张静态图或六帧拼图的尺寸、时间顺序、透明与背景恢复。
 func assertGIFPixels(t *testing.T, decoded image.Image, animated, transparent bool, blackBounds image.Rectangle) {
 	t.Helper()
 	if !blackBounds.Empty() {
@@ -294,7 +303,7 @@ func assertGIFPixels(t *testing.T, decoded image.Image, animated, transparent bo
 	}
 	wantBounds := image.Rect(0, 0, 8, 6)
 	if animated {
-		wantBounds = image.Rect(0, 0, 22, 18)
+		wantBounds = image.Rect(0, 0, 32, 18)
 	}
 	if decoded.Bounds() != wantBounds {
 		t.Fatalf("png bounds = %v, want %v", decoded.Bounds(), wantBounds)
@@ -312,8 +321,10 @@ func assertGIFPixels(t *testing.T, decoded image.Image, animated, transparent bo
 			image.Pt(3, 11):  red,
 			image.Pt(6, 10):  background,
 			image.Pt(2, 14):  {R: 255, G: 255, A: 255},
-			image.Pt(16, 14): background,
-			image.Pt(18, 12): {R: 255, G: 255, B: 255, A: 255},
+			image.Pt(26, 14): background,
+			image.Pt(28, 12): {R: 255, G: 255, B: 255, A: 255},
+			image.Pt(16, 14): {G: 255, B: 255, A: 255},
+			image.Pt(26, 2):  {G: 255, A: 255},
 			image.Pt(12, 14): {R: 255, G: 255, A: 255},
 		}
 		if transparent {

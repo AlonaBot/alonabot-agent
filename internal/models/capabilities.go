@@ -5,14 +5,17 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm/clause"
@@ -117,9 +120,24 @@ func (row ModelCapability) view(m Model) capabilityView {
 	if window.Value == 0 {
 		window.Source = "default"
 	}
+	inputs := effective(a.InputModalities, b.InputModalities, c.InputModalities, nil, func(v []string) bool { return v != nil })
+	if a.InputModalities == nil {
+		// 图片沿用上游优先级，其他自动输入只信任官方 Gemini 的目录声明。
+		inputs.Value = slices.DeleteFunc(slices.Clone(inputs.Value), func(v string) bool { return v != config.ModalityImage })
+		if m.Provider.Protocol == provider.GeminiGenerateContent && len(c.InputModalities) > 0 {
+			base, _ := url.Parse(row.BaseURL)
+			if base.Scheme == "https" && officialHosts[strings.ToLower(base.Host)] == "google" {
+				for _, modality := range c.InputModalities {
+					if modality != config.ModalityImage {
+						inputs.Value = append(inputs.Value, modality)
+					}
+				}
+			}
+		}
+	}
 	return capabilityView{Provider: m.Provider.Name, Name: m.Name, Model: m.Model, catalogMatch: row.Match, SyncedAt: row.SyncedAt, ContextWindow: window,
 		MaxOutputTokens: effective(a.MaxTokens, b.MaxTokens, c.MaxTokens, defaultOutput, positive),
-		InputModalities: effective(a.InputModalities, b.InputModalities, c.InputModalities, nil, func(v []string) bool { return v != nil }),
+		InputModalities: inputs,
 		Reasoning:       reasoning,
 		ToolCall:        effective(a.ToolCall, b.ToolCall, c.ToolCall, nil, declared), StructuredOutput: effective(a.StructuredOutput, b.StructuredOutput, c.StructuredOutput, nil, declared)}
 }

@@ -2,6 +2,7 @@ package turn
 
 import (
 	"context"
+	"io"
 	"maps"
 	"strings"
 	"time"
@@ -9,9 +10,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 	"gorm.io/gorm"
 )
 
@@ -60,7 +64,19 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 		path += "." + id
 	}
 	service.mutex.Unlock()
-	input, err := agentmessaging.ReadConversationInput(c, incoming.Chain, incoming.Explicit, path)
+	var save agentmessaging.SaveFile
+	if c.User() != "" && c.Has(permissionapi.Admin) {
+		allowed, err := builtin.ShellAvailable(c)
+		if err != nil {
+			return nil, c.Reply(models.FormatServiceError(c, "agent.tools_error", err))
+		}
+		if allowed {
+			save = func(filename string, content io.Reader) (string, error) {
+				return agentmemory.SaveAttachment(c, incoming.Session, filename, content)
+			}
+		}
+	}
+	input, err := agentmessaging.ReadConversationInput(c, incoming.Chain, incoming.Explicit, path, save, service.models.AttachmentModalities(incoming.Model))
 	if err != nil {
 		return nil, c.Reply(models.FormatErrorSummary(c, "agent.input_error", err))
 	}
@@ -163,6 +179,7 @@ func (a *Admission) Collect(ctx context.Context, c *sdk.ContinuationContext, exp
 		for _, part := range additions {
 			input.Text += "\n" + part.Text
 			input.Images = append(input.Images, part.Images...)
+			input.Inline = append(input.Inline, part.Inline...)
 			input.Media = append(input.Media, part.Media...)
 			input.ImagePaths = append(input.ImagePaths, part.ImagePaths...)
 			maps.Copy(input.Attachments, part.Attachments)
