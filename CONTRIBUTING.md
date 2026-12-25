@@ -67,7 +67,7 @@ The root [`.pre-commit-config.yaml`](.pre-commit-config.yaml) runs `gofmt -w` an
 
 Replace `/path/to/AlonaBot` with the local Core checkout; passing `main.go` runs its checker from the component module.
 
-Select checks by the affected behavior. CI runs the following Go checks for Go, dependency, and CI gate changes; component resources and checking workflows also trigger `alonabot check .`.
+Select checks by the affected behavior. CI runs the following Go checks for Go, dependency, and CI gate changes; component resources and checking workflows also trigger `alonabot check .`. PR runs omit race detection and five-target builds. Release and manual runs enable race detection; release packaging builds the five targets.
 
 ```fish
 gofmt -l .
@@ -108,7 +108,7 @@ alonabot check .
 alonabot pack . --target linux/amd64 --out bin
 ```
 
-Maintainers prepare `plugin.yaml` and `changelog/<version>/en-US.md` plus `zh-CN.md`. Follow the [AlonaBot changelog guide](https://github.com/AlonaBot/AlonaBot/blob/main/changelog/README.md): describe outcomes, put linked PR numbers in parentheses, and mention only actions readers need to take. After review, publish the matching `v<version>` tag. The release workflow checks the version, builds five archives, verifies their LICENSE, and publishes notes under `## English` and `## 简体中文`. It removes the first version heading and uses `###` for category headings while retaining body text and fenced code.
+Maintainers prepare `plugin.yaml` and `changelog/<version>/en-US.md` plus `zh-CN.md`. Follow the [AlonaBot changelog guide](https://github.com/AlonaBot/AlonaBot/blob/main/changelog/README.md): describe outcomes, put linked PR numbers in parentheses, and mention only actions readers need to take. After review, publish the matching `v<version>` tag. The release workflow first runs the full component checks with race detection, then checks the version, builds five archives, verifies their LICENSE, and publishes notes under `## English` and `## 简体中文`. It removes the first version heading and uses `###` for category headings while retaining body text and fenced code.
 
 Release assets contain platform `.tar.gz` archives; GitHub provides source downloads. Core reads component identity and version from the packaged `plugin.yaml` and binds the repository source. Agent v0.4.0 requires Core v0.5.0 or later; stop the component and back up its data before replacement, retaining its ID, source, and data directory.
 
