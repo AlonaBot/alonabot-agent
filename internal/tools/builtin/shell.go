@@ -37,9 +37,13 @@ func ShellAvailable(ctx context.Context) (bool, error) {
 
 // shellTool 绑定交互管理员可用的命令执行入口。
 func shellTool(seconds int64) tools.Tool {
+	platform := ""
+	if runtime.GOOS == windowsGOOS {
+		platform = " This Windows host runs Windows PowerShell 5.1. Use ; or if ($?) instead of && or ||."
+	}
 	return tools.NewLocal(shellOperation, provider.Tool{
 		Name:        shellToolName,
-		Description: "Run a shell command on the Core host. Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. For formats you cannot read directly, such as documents, archives, audio or video, use programs or scripting languages on the host. Check what is installed before telling the user that a file cannot be read. The working directory is temporary: files unchanged for 24 hours are deleted, so save files the user wants to keep elsewhere.",
+		Description: "Run a shell command on the Core host." + platform + " Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. For formats you cannot read directly, such as documents, archives, audio or video, use programs or scripting languages on the host. Check what is installed before telling the user that a file cannot be read. The working directory is temporary: files unchanged for 24 hours are deleted, so save files the user wants to keep elsewhere.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 	}, func(ctx context.Context, approve tools.Approval, arguments json.RawMessage) (string, error) {
 		return runShell(ctx, approve, arguments, seconds)
@@ -63,20 +67,15 @@ func runShell(ctx context.Context, approve tools.Approval, arguments json.RawMes
 	if err := approve(*input.Command, toolapi.Destructive, false); err != nil {
 		return "", err
 	}
-	command := exec.CommandContext(ctx, "sh", "-c", *input.Command)
-	if runtime.GOOS == windowsGOOS {
-		command = exec.CommandContext(ctx, "cmd", "/C", *input.Command)
-	}
-	var err error
-	if command.Dir, err = agentmemory.Workspace(ctx); err != nil {
+	dir, err := agentmemory.Workspace(ctx)
+	if err != nil {
 		return "", err
 	}
-	return runCommand(ctx, command, seconds)
+	return runShellScript(ctx, dir, *input.Command, seconds)
 }
 
 // runCommand 只对已启动的命令计时。非零退出码随输出返回，超时则同时返回已有输出和失败原因。
 func runCommand(ctx context.Context, command *exec.Cmd, seconds int64) (string, error) {
-	killTreeOnCancel(command)
 	out, outWriter, err := os.Pipe()
 	if err != nil {
 		return "", err
@@ -89,7 +88,7 @@ func runCommand(ctx context.Context, command *exec.Cmd, seconds int64) (string, 
 	}
 	defer func() { _ = errOut.Close() }()
 	command.Stdout, command.Stderr = outWriter, errWriter
-	err = command.Start()
+	release, err := startCommand(command)
 	_ = outWriter.Close()
 	_ = errWriter.Close()
 	if err != nil {
@@ -122,15 +121,20 @@ func runCommand(ctx context.Context, command *exec.Cmd, seconds int64) (string, 
 	go read(&stderr, errOut)
 	err = command.Wait()
 	readErr := errors.Join(<-done, <-done)
-	var timeout error
+	var stopErr, releaseErr error
 	if !stop() {
 		killErr := <-stopped
 		if ctx.Err() == nil {
-			timeout = fmt.Errorf("command exceeded the %d-second timeout and was stopped", seconds)
+			stopErr = fmt.Errorf("command exceeded the %d-second timeout and was stopped", seconds)
 			if killErr != nil {
-				timeout = fmt.Errorf("command exceeded %d seconds, failed to stop process tree: %w", seconds, killErr)
+				stopErr = fmt.Errorf("command exceeded %d seconds, failed to stop process tree: %w", seconds, killErr)
 			}
+		} else if runtime.GOOS == windowsGOOS {
+			stopErr = errors.Join(ctx.Err(), killErr)
 		}
+	}
+	if release != nil {
+		releaseErr = release()
 	}
 	exitCode := 0
 	var exitError *exec.ExitError
@@ -143,5 +147,5 @@ func runCommand(ctx context.Context, command *exec.Cmd, seconds int64) (string, 
 		Stderr   string `json:"stderr"`
 		ExitCode int    `json:"exit_code"`
 	}{stdout.String(), stderr.String(), exitCode})
-	return string(result), errors.Join(timeout, err, readErr, encodeErr)
+	return string(result), errors.Join(stopErr, err, readErr, releaseErr, encodeErr)
 }

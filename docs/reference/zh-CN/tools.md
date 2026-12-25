@@ -8,7 +8,7 @@
 
 同一工具连续失败或因重复被跳过累计 8 次，Agent 请求总结并提示停止。未知工具共用一个失败计数。已知工具成功后清零自身和未知工具的计数。用户拒绝确认和命令非零退出码不计失败。
 
-`Shell` 和技能脚本从进程启动起默认限时 180 秒，等待确认不计时。超时或取消时，Agent 终止进程组并停止等待已脱离进程组的子进程输出。超时时模型收到已读输出和超时说明，可继续处理。将 `command_timeout_seconds` 设为 0 可取消时限。
+`Shell` 和技能脚本从进程启动起默认限时 180 秒，等待确认不计时。超时或取消时，Agent 终止进程组（Windows 上为 Job Object）并停止等待已脱离进程组的子进程输出。超时时模型收到已读输出和超时说明，可继续处理。将 `command_timeout_seconds` 设为 0 可取消时限。
 
 工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、RenderImage、ViewImage、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。下一轮会按仍保留的历史恢复已加载或调用的工具、已查看的消息格式，并重新检查当前 Profile 和目标。不会把完整 Schema 写进会话；压缩会移除较旧的历史，`/new` 清空工作集。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>`、`mcp__<server>__<tool>` 或 `adapter__<qualified_action>__v<version>`，权限仍使用原 Core 操作键。
 
@@ -24,7 +24,7 @@ Agent 只为当前会话或定时任务配置的目标发现平台动作。包�
 
 媒体来源可用 HTTPS URL、已上传的 `media_ref`，或本轮附件路径（例如 `message[0]`、`message[1].nodes[0].chain[2]`）。交互会话中的 Core 管理员还可用绝对 `local_path`：Agent 展示完整路径和目标，获得确认后才读取并上传。即使发送工具策略为 allow，本地文件也需要确认；定时任务和其他用户使用前三种来源，定时任务没有输入附件，但可发送本次生成的图片。
 
-Core 管理员在对话中发送、引用或转发的图片、文件、视频和语音会保存到 Agent 数据目录的 `workspace`，消息中注明本地路径，模型可用 `Shell` 和主机上已安装的程序读取。管理员还可让 `ViewImage` 用 `path` 查看主机上的图片，例如视频截图。当前 Profile 禁用 `agent/shell`、主机没有 `sh`（如官方 Docker 镜像）或发送者不是管理员时不保存附件。`workspace` 也是 `Shell` 的工作目录，其中的附件和临时文件 24 小时未变动后删除，每小时检查一次；`/new` 和清空会话会立即删除该会话的附件。文件下载失败时，消息中写明原因，对话继续。
+Core 管理员在对话中发送、引用或转发的图片、文件、视频和语音会保存到 Agent 数据目录的 `workspace`，消息中注明本地路径，模型可用 `Shell` 和主机上已安装的程序读取。管理员还可让 `ViewImage` 用 `path` 查看主机上的图片，例如视频截图。当前 Profile 禁用 `agent/shell`、Unix 主机没有 `sh`（如官方 Docker 镜像）或发送者不是管理员时不保存附件。`workspace` 也是 `Shell` 的工作目录，其中的附件和临时文件 24 小时未变动后删除，每小时检查一次；`/new` 和清空会话会立即删除该会话的附件。文件下载失败时，消息中写明原因，对话继续。
 
 `RenderImage` 和 `ViewImage` 分别由 Profile 的 `agent/render_image` 和 `agent/view_image` 控制，默认允许。只有全局渲染已开启、地址已配置且服务支持受限 Chromium 时，模型才能使用 `RenderImage`。传入 `html`（可含 CSS、SVG）或 `markdown`，二选一；可用 `width` 指定正整数像素宽度。脚本和外部资源已禁用。用 `<img src="attachment:message[0]">` 或 CSS `url(attachment:message[0])` 引用本轮授权图片，Agent 会嵌入原图。无效引用会让整次渲染失败。
 
@@ -38,7 +38,7 @@ Core 管理员在对话中发送、引用或转发的图片、文件、视频和
 
 链接按钮直接打开 URL；选项按钮把可见标签作为点击者的新一轮输入，使用点击者当前的权限与正常工具确认。`/new` 后点击旧选项仍按普通文字处理。
 
-`agent/shell` 向交互会话中的管理员开放，在 Core 主机的 `workspace` 临时目录中执行 shell 命令，需要长期保留的文件应写到别处：Unix 使用 `sh -c`，Windows 使用 `cmd /C`，以 JSON 返回完整 stdout、stderr 和退出码，并随调用上下文取消或到期。在 WebUI 工具设置中可选择 allow、confirm 或 deny 策略。
+`agent/shell` 向交互会话中的管理员开放，在 Core 主机的 `workspace` 临时目录中执行 shell 命令，需要长期保留的文件应写到别处：Unix 使用 `sh -c`，Windows 使用 Windows PowerShell 5.1，以 JSON 返回完整 stdout、stderr 和退出码，并随调用上下文取消或到期。在 WebUI 工具设置中可选择 allow、confirm 或 deny 策略。
 
 `agent/load_skill`（模型看到的名称是 Skill）读取技能正文和附属文件，也能执行技能目录中的脚本，对所有用户和定时任务开放。运行方式和限制见[技能格式](skills.md)。
 
