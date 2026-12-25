@@ -147,14 +147,14 @@ func (r *Run) collect(ctx context.Context) ([]messaging.TurnInput, error) {
 	}
 }
 
-// BeginModel 原子地取走追补并登记本次生成，收尾时同步关闭接纳窗口。
-func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Request, catalog *tools.Catalog) bool {
+// BeginModel 原子地取走追补并登记本次生成，返回是否开始生成、是否接纳了追补。
+func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Request, catalog *tools.Catalog) (started, redirected bool) {
 	r.service.mutex.Lock()
 	if closing && len(r.steers) == 0 {
 		r.closing = true
 		r.setPhase(finishing)
 		r.service.mutex.Unlock()
-		return false
+		return false, false
 	}
 	inputs := r.steers
 	r.steers = nil
@@ -171,7 +171,7 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 		r.historyInputs = append(r.historyInputs, input)
 	}
 	r.historyStart = len(r.round.History)
-	return true
+	return true, len(inputs) > 0
 }
 
 // Output 让插件草稿在投递前保持可中断，普通对话从首个正文增量开始流式投递。

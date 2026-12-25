@@ -2,6 +2,7 @@ package toolloop
 
 import (
 	"context"
+	"crypto/sha512"
 	"encoding/json"
 	"errors"
 
@@ -44,15 +45,23 @@ func (l *Loop) executeTools(ctx context.Context, calls []provider.ToolCall) ([]p
 
 // invoke 在认领前改写调用副本，认领后即使被拦截或确认作废也占用次数。
 func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, bool, bool, error) {
-	// 1. 已有追补直接跳过，钩子期间到达的输入由 BeginTool 再检查。
+	// 已有追补直接跳过，钩子期间到达的输入由 BeginTool 再检查。
 	tool, exists := l.Catalog.ToolForCall(&call, l.Hooks.RequestTools)
 	if l.Turn != nil && l.Turn.Pending() {
 		return skippedOperation, false, false, nil
 	}
-	if l.steps == StepLimit {
-		return "", false, false, ErrToolLimit
-	}
 	outcome := &agentapi.ToolResult{Call: agentapi.ToolCall{Name: tool.FullName(), CallID: call.ID, Arguments: call.Arguments}}
+	skip := func(text string) (string, bool, bool, error) {
+		*l.Records = append(*l.Records, tool.Skipped(l.Hooks.Records, outcome.Call.Arguments, text))
+		return text, false, false, nil
+	}
+	if l.stopReason == ErrToolFailures {
+		return skip(failuresReached)
+	}
+	if l.CallLimit > 0 && l.steps == l.CallLimit {
+		l.stopReason = ErrToolLimit
+		return skip(limitReached)
+	}
 	var denial, err error
 	var stop bool
 	if exists {
@@ -68,7 +77,25 @@ func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, bool
 		l.steps++
 	}
 
-	// 2. 开始事件和执行共用最终参数，发布失败也要退出确认阶段。
+	key := identify(outcome.Call.Name, outcome.Call.Arguments)
+	key.unknown = !exists
+	if denial == nil && l.repeats.block(key) {
+		if l.Turn != nil {
+			_, err = l.Turn.EndTool()
+			if err != nil {
+				return "", false, false, err
+			}
+		}
+		return skip(l.observe(key, "repeated", repeatBlocked, nil))
+	}
+	return l.execute(ctx, tool, outcome, key, denial, stop)
+}
+
+// execute 保留钩子拦截和未知工具的调用事件、失败信息及步骤。
+func (l *Loop) execute(ctx context.Context, tool agenttools.Tool, outcome *agentapi.ToolResult, key invocation, denial error, stop bool) (string, bool, bool, error) {
+	var err error
+
+	// 1. 开始事件和执行共用最终参数，发布失败也要退出确认阶段。
 	if l.Publish != nil {
 		if err := l.Publish(agentapi.RunEvent{Kind: agentapi.ToolStarted, Call: &outcome.Call}); err != nil {
 			if l.Turn != nil {
@@ -78,6 +105,7 @@ func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, bool
 			return "", false, false, err
 		}
 	}
+	firstImage := len(l.Catalog.ResultImages)
 	record, deliveries, terminate := tool.Invoke(l.Hooks.Records.Context(ctx), outcome, denial)
 	l.Hooks.ToolDeliveries = append(l.Hooks.ToolDeliveries, deliveries...)
 	if l.Turn != nil {
@@ -87,12 +115,12 @@ func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, bool
 	if l.Turn == nil && l.Publish == nil && len(outcome.Raw) == 0 {
 		outcome.Raw, _ = json.Marshal(outcome.Text) // 字符串编码不会失败。
 	}
-	if exists && record.Status == "ok" {
+	if !key.unknown && record.Status == "ok" {
 		l.Catalog.RecordUse(record.OriginalName)
 	}
 
-	// 3. 过滤完成后才保存摘要，过滤失败仍发布已执行的步骤和回执。
-	if exists && denial == nil && record.Status != "skipped" {
+	// 2. 过滤完成后才保存摘要，过滤失败仍发布已执行的步骤和回执。
+	if !key.unknown && denial == nil && record.Status != "skipped" {
 		changed, hookErr := l.Hooks.AfterToolCall(ctx, outcome)
 		// 搜索成功时历史只留固定摘要，不保存第三方工具定义。
 		if changed && (record.OriginalName != agenttools.SearchToolsName || record.Status != "ok") {
@@ -108,7 +136,8 @@ func (l *Loop) invoke(ctx context.Context, call provider.ToolCall) (string, bool
 	if l.Publish != nil {
 		err = errors.Join(err, l.Publish(agentapi.RunEvent{Kind: agentapi.ToolFinished, Result: outcome}))
 	}
-	return outcome.Text, stop || terminate && record.Status == "ok", denial != nil, errors.Join(err, ctx.Err())
+	text := l.observe(key, record.Status, outcome.Text, l.Catalog.ResultImages[firstImage:])
+	return text, stop || terminate && record.Status == "ok", denial != nil, errors.Join(err, ctx.Err())
 }
 
 // endTool 等待确认撤销结束，区分追补跳过、明确取消和执行结果未知。
@@ -128,4 +157,18 @@ func (l *Loop) endTool(ctx context.Context, content string, record *agentmemory.
 		}
 	}
 	return content, voidError
+}
+
+// observe 只比较本次调用新增的图片，摘要不进入模型正文和历史。
+func (l *Loop) observe(key invocation, status, text string, images []provider.Image) string {
+	var fingerprints string
+	for _, image := range images {
+		digest := sha512.Sum384(image.Data)
+		fingerprints += string(digest[:])
+	}
+	text, reached := l.repeats.observe(key, status, text, fingerprints)
+	if reached {
+		l.stopReason = ErrToolFailures
+	}
+	return text
 }

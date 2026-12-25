@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -456,9 +455,11 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		return model, result, err
 	}
 
+	limit := c.Config().Int("tool_call_limit")
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
 		loop := toolloop.Loop{
-			Stream: stream, Catalog: &catalog, Hooks: h,
+			CallLimit: limit,
+			Stream:    stream, Catalog: &catalog, Hooks: h,
 			Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: run,
 		}
 		return loop.Run(call, provider.Request{})
@@ -482,9 +483,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	case errors.Is(providerError, errEmptyReply):
 		reported = providerError
 		return reply(c.T("agent.empty_reply"))
-	case errors.Is(providerError, toolloop.ErrToolLimit):
+	case errors.Is(providerError, toolloop.ErrToolFailures), errors.Is(providerError, toolloop.ErrToolLimit):
 		reported = providerError
-		return reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolloop.StepLimit)))
+		return reply(toolStopNotice(c, providerError, limit))
 	case errors.Is(providerError, agentcompression.ErrCompression):
 		reported = providerError
 		slog.Error("Agent could not process conversation context", "error", providerError)

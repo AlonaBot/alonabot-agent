@@ -53,10 +53,13 @@ func (a *Engine) executeTurn(execution *turn.Execution, outcome *turn.Outcome) {
 			outcome.Err = errors.Join(outcome.Err, c.Err())
 		}
 		saved.Delivered, saved.Note, outcome.Err = finishRound(h, saved.Round, outcome.Err)
-		if outcome.Err != nil && !saved.Delivered && c.Err() == nil && !errors.Is(outcome.Err, agentmemory.ErrConversationReset) {
-			text := c.T("agent.internal_error")
-			if errors.Is(outcome.Err, errEmptyReply) {
-				text = c.T("agent.empty_reply")
+		text := toolStopNotice(c, outcome.Err, c.Config().Int("tool_call_limit"))
+		if outcome.Err != nil && (!saved.Delivered || text != "") && c.Err() == nil && !errors.Is(outcome.Err, agentmemory.ErrConversationReset) {
+			if text == "" {
+				text = c.T("agent.internal_error")
+				if errors.Is(outcome.Err, errEmptyReply) {
+					text = c.T("agent.empty_reply")
+				}
 			}
 			_, notifyErr := c.SendTo(c.Session(), message.Text(agentmessaging.FailureNotice(c, text, saved.Round.RanTools())))
 			outcome.Err = errors.Join(outcome.Err, notifyErr)
@@ -345,15 +348,11 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		return nil
 	}
 	loop := toolloop.Loop{
-		Stream: stream, Catalog: &catalog, Hooks: h,
+		CallLimit: c.Config().Int("tool_call_limit"),
+		Stream:    stream, Catalog: &catalog, Hooks: h,
 		Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: execution.Run, Publish: toolEvent,
 	}
-	runError := loop.Run(c, provider.Request{})
-	if errors.Is(runError, toolloop.ErrToolLimit) {
-		runError = errors.Join(runError, flush())
-	}
-
-	return runError
+	return loop.Run(c, provider.Request{})
 }
 
 // attachedImages 标记本次请求可附带的图片位置，供图例说明原图是否已提供。
