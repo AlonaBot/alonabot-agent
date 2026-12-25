@@ -3,7 +3,6 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -19,7 +18,7 @@ type adapterSource struct {
 	base string
 }
 
-// adapterTools 使用可信显式目标查找已启用动作，不改变独立 RPC 能调用的工具范围。
+// adapterTools 只为可信显式目标提供每个动作的最高可用版本，不改变独立 RPC 能调用的工具范围。
 func adapterTools(c interface {
 	AdapterFor(string) (*platformapi.Client, error)
 }, target string, interactive bool) ([]Tool, string, error) {
@@ -38,15 +37,22 @@ func adapterTools(c interface {
 		return nil, "", fmt.Errorf("discover adapter tools: %w", err)
 	}
 	actions := discovery.Actions()
-	entries := make([]Tool, 0, len(actions))
-	for _, action := range actions {
+	selected := make(map[string]int)
+	for i, action := range actions {
 		if action.Status == message.SupportUnsupported || action.Availability == message.SupportUnsupported ||
 			action.Policy == toolapi.PolicyDeny || (!interactive && action.Policy == toolapi.PolicyConfirm) {
 			continue
 		}
-		key := adapterops.ActionOperation(action.Name, action.Version)
+		if prev, ok := selected[action.Name]; !ok || action.Version > actions[prev].Version {
+			selected[action.Name] = i
+		}
+	}
+	entries := make([]Tool, 0, len(selected))
+	for _, i := range selected {
+		action := actions[i]
+		key := adapterops.ActionOperation(action.Name)
 		source := &adapterSource{
-			base: "adapter__" + normalizedToolName(action.Name) + "__v" + strconv.FormatUint(uint64(action.Version), 10),
+			base: "adapter__" + normalizedToolName(action.Name),
 			call: func(args json.RawMessage) (json.RawMessage, error) {
 				return client.Call(action.Name, action.Version, args)
 			},
