@@ -438,6 +438,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		return append(viewTurn, request.Messages...)
 	}
 
+	run.PendingImages = len(incoming) > 0
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		if err := call.CheckGeneration(); err != nil {
 			return "", provider.Result{}, err
@@ -446,8 +447,14 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		attempt.Context = run.Generation()
 		model, result, err := h.HookStream(attempt, selected, runInput, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
-			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
+			actual := a.Models.Model(model)
+			a.Compression.Calibrate(actual, compression.LastRequest, result.Usage)
 			usedModel = model
+			if actual.AcceptsImages() {
+				run.PendingImages = false
+			}
+		} else if run.PendingImages && models.AttemptedModel(err) && !errors.Is(err, agentcompression.ErrCompression) {
+			saved.ImagesRejected = a.Models.Model(model).AcceptsImages() && provider.ClassifyError(err).Category == provider.ErrorRequestTooLarge
 		}
 		if err == nil && attemptCaption != nil {
 			saved.Caption = attemptCaption
@@ -493,7 +500,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	case models.AttemptedModel(providerError):
 		reported = providerError
 		slog.Error("Agent model request failed", "error", providerError)
-		return reply(models.FormatProviderError(c, providerError))
+		return reply(models.FormatProviderError(c, providerError, saved.ImagesRejected))
 	default:
 		return providerError
 	}

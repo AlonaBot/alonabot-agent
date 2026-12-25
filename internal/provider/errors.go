@@ -28,6 +28,8 @@ const (
 	ErrorNotFound ErrorCategory = "not_found"
 	// ErrorContextLength 标记输入超过模型上下文容量。
 	ErrorContextLength ErrorCategory = "context_length"
+	// ErrorRequestTooLarge 标记上游拒收过大的请求体。
+	ErrorRequestTooLarge ErrorCategory = "request_too_large"
 	// ErrorBadRequest 标记 Provider 拒绝请求参数。
 	ErrorBadRequest ErrorCategory = "bad_request"
 	// ErrorTimeout 标记请求执行超时。
@@ -81,7 +83,9 @@ func ClassifyError(err error) ErrorReport {
 		return ErrorReport{Category: ErrorRateLimit, StatusCode: status, Summary: summary, RetryAt: transport.RetryAt(err)}
 	case status == http.StatusNotFound:
 		return ErrorReport{Category: ErrorNotFound, StatusCode: status, Summary: summary}
-	case status == http.StatusRequestEntityTooLarge || (status == http.StatusBadRequest && looksLikeContextLength(lower)):
+	case status == http.StatusRequestEntityTooLarge:
+		return ErrorReport{Category: ErrorRequestTooLarge, StatusCode: status, Summary: summary}
+	case status == http.StatusBadRequest && looksLikeContextLength(lower):
 		return ErrorReport{Category: ErrorContextLength, StatusCode: status, Summary: summary}
 	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
 		return ErrorReport{Category: ErrorBadRequest, StatusCode: status, Summary: summary}
