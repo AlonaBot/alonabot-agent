@@ -2,6 +2,7 @@ package models
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	_ "image/gif"
 	"image/jpeg"
@@ -15,16 +16,24 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// fitImages 按需复制切片，移除无视觉能力模型的工具结果附图，或缩放超限图片。缩放失败时保留原图，无需调整时可返回原切片。
+// fitImages 按本次请求实际附图的顺序补充图例，移除无视觉能力模型的工具附图，缩放失败时保留原图。
 func (m *Model) fitImages(messages []provider.Message) []provider.Message {
-	if m.ImageMaxEdge == 0 && m.AcceptsImages() {
-		return messages
-	}
-	out := slices.Clone(messages)
+	var out []provider.Message
 	for i, msg := range messages {
+		if len(msg.Images) == 0 {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(messages)
+		}
 		if len(msg.ToolResults) > 0 && !m.AcceptsImages() {
 			out[i].Images = nil
 			continue
+		}
+		for j, src := range msg.Images {
+			if src.Legend != "" {
+				out[i].Content += fmt.Sprintf("\nimage %d: %s\n", j+1, src.Legend)
+			}
 		}
 		if m.ImageMaxEdge == 0 {
 			continue
@@ -38,6 +47,9 @@ func (m *Model) fitImages(messages []provider.Message) []provider.Message {
 			}
 			out[i].Images[j] = resized
 		}
+	}
+	if out == nil {
+		return messages
 	}
 	return out
 }
