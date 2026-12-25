@@ -101,11 +101,11 @@ func ReadTokenImage(ctx context.Context, source message.MediaSource, declared st
 // normalizeImage 将 GIF 转换为 PNG，其余已支持的格式保留原始字节。
 func normalizeImage(mediaType string, content []byte) (provider.Image, error) {
 	if mediaType == provider.ImageGIF {
-		converted, err := gifPNG(content)
+		converted, legend, err := gifPNG(content)
 		if err != nil {
 			return provider.Image{}, fmt.Errorf("convert gif image: %w", err)
 		}
-		return provider.Image{MediaType: provider.ImagePNG, Data: converted}, nil
+		return provider.Image{MediaType: provider.ImagePNG, Data: converted, Legend: legend}, nil
 	}
 	return provider.Image{MediaType: mediaType, Data: content}, nil
 }
@@ -160,6 +160,9 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 				attachment, err = normalizeImage(mediaType, image.Bytes)
 			}
 			if err == nil {
+				if mediaType == provider.ImagePNG {
+					attachment.Legend = entry.ImageLegends[number]
+				}
 				result.Images = append(result.Images, attachment)
 				attached[index] = true
 				continue
@@ -193,8 +196,14 @@ func (a *Store) AppendImages(ctx context.Context, db *gorm.DB, session string, g
 		if settings.ResetGeneration != generation {
 			return ErrConversationReset
 		}
-		for range images {
+		for _, image := range images {
 			settings.ImageCount++
+			if image.Legend != "" {
+				if user.ImageLegends == nil {
+					user.ImageLegends = make(map[uint64]string)
+				}
+				user.ImageLegends[settings.ImageCount] = image.Legend
+			}
 			user.Images = append(user.Images, settings.ImageCount)
 		}
 

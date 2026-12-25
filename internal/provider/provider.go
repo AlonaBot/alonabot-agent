@@ -48,6 +48,7 @@ func ReasoningLevelAllowed(protocol Protocol, level string) bool {
 
 // Image 保留输入图片的原始内容及其归属信息。
 type Image struct {
+	Legend    string `json:",omitempty"` // 随实际附图提供给模型的画面说明。
 	MediaType string // image/jpeg、image/png、image/gif 或 image/webp
 	Data      []byte // 图片的原始字节，编码时转为 base64
 }
