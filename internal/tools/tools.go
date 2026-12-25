@@ -100,6 +100,12 @@ func (c *Catalog) Policy(operation string) toolapi.Policy {
 	return c.policies[operation]
 }
 
+// HasTool 报告本轮目录是否仍提供该工具。
+func (c *Catalog) HasTool(name string) bool {
+	_, ok := c.ByName[name]
+	return ok
+}
+
 // NewLocal 绑定本地操作的模型定义与执行入口，策略由目录登记时确定。
 func NewLocal(operation string, definition provider.Tool, run func(context.Context, Approval, json.RawMessage) (string, error)) Tool {
 	return Tool{original: operation, Definition: definition, Local: run, Visibility: VisibilityAlways}

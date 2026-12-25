@@ -2,7 +2,7 @@
 
 [架构](README.md) · [维护入口](../README.md)
 
-会话历史、重置代次和图片归属由 memory.Store 在会话分片锁下维护。排查重置后旧请求回写时，先比对轮次读取的代次和提交时的代次，再查投递回执。压缩估算的 EMA 由 compression.Coordinator 共享，窗口与检查点属于单轮 Context。
+会话历史、重置代次和图片归属由 memory.Store 在会话分片锁下维护。管理员附件按会话写入插件数据目录的 `workspace`，重置会话时删除；该目录也是 Shell 的工作目录，过期文件由 `memory.SweepWorkspace` 清理。排查重置后旧请求回写时，先比对轮次读取的代次和提交时的代次，再查投递回执。压缩估算的 EMA 由 compression.Coordinator 共享，窗口与检查点属于单轮 Context。
 
 `config.Configuration` 保存校验后的配置。`models.Registry` 管理运行中的模型目录，`models.Provider` 为同一供应商的模型共享连接池和密钥轮询起点。能力同步先持久化再发布快照，刷新时保留各模型的密钥冷却时间。
 
