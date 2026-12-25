@@ -143,6 +143,9 @@ func (input *conversationInput) readChain(c *sdk.ContinuationContext, chain mess
 		}
 
 		at := fmt.Sprintf("%s[%d]", path, index)
+		if index > 0 && repeatsMarkdown(chain[index-1], segment) {
+			continue
+		}
 		if err := input.readSegment(c, segment, at, partial); err != nil {
 			if !partial {
 				return err
@@ -210,8 +213,20 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 		fmt.Fprintf(&input.text, "\n%s%s] %s\n", marker, input.localPath(c, value.Source, ""), value.Caption)
 	case message.MentionSegment:
 		fmt.Fprintf(&input.text, "@%s(%s)", value.Display, value.ExternalUserID)
+	case message.ExtensionSegment:
+		fmt.Fprintf(&input.text, "\n[segment %s name=%q] %s\n", at, value.Name, value.PayloadJSON)
 	}
 	return nil
+}
+
+// repeatsMarkdown 识别紧跟在 Markdown 正文后、携带同一内容的平台原始载荷。
+func repeatsMarkdown(previous, segment message.Segment) bool {
+	extension, ok := segment.(message.ExtensionSegment)
+	if !ok || !strings.HasSuffix(extension.Name, ".markdown") {
+		return false
+	}
+	_, ok = previous.(message.MarkdownSegment)
+	return ok
 }
 
 // readNode 记录转发节点的来源与时间，来源属于本机器人账号时标记 self=true，再展开其有序消息链。
