@@ -108,7 +108,11 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		if code := errcode.Of(round.SendError); code == errcode.NotFound || code == errcode.PermissionDenied {
 			return
 		}
-		text := agentmessaging.FailureNotice(c, c.T("agent.scheduled_failed", "task", key), round.RanTools())
+		text := toolStopNotice(c, turnError, c.Config().Int("tool_call_limit"))
+		if text == "" {
+			text = c.T("agent.scheduled_failed", "task", key)
+		}
+		text = agentmessaging.FailureNotice(c, text, round.RanTools())
 		if _, notifyErr := call.SendTo(task.Target.SID, message.Text(text)); notifyErr != nil && !errors.Is(notifyErr, agentmemory.ErrConversationReset) {
 			turnError = errors.Join(turnError, fmt.Errorf("send scheduled failure notice: %w", notifyErr))
 		}
@@ -280,7 +284,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	}
 
 	// 5. 每次调用工具前按目标文本限额分块发送累计正文并记录回执。
-	// 循环正常结束或返回 ErrToolLimit 时发送剩余正文，其他错误退出时丢弃未发正文。
+	// 循环正常结束或工具限制触发总结时发送剩余正文，其他错误退出时丢弃未发正文。
 	var assistant strings.Builder
 	flush := func() error {
 		if assistant.Len() == 0 {
@@ -341,11 +345,12 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		return nil
 	}
 	loop := toolloop.Loop{
-		Stream: stream, Catalog: &catalog, Hooks: h,
+		CallLimit: c.Config().Int("tool_call_limit"),
+		Stream:    stream, Catalog: &catalog, Hooks: h,
 		Emit: emitDelta, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"),
 	}
 	runError := loop.Run(c, provider.Request{})
-	if runError == nil || errors.Is(runError, toolloop.ErrToolLimit) {
+	if runError == nil || errors.Is(runError, toolloop.ErrToolLimit) || errors.Is(runError, toolloop.ErrToolFailures) {
 		runError = errors.Join(runError, flush())
 	}
 

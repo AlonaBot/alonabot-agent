@@ -6,6 +6,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
@@ -28,6 +29,9 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	events.Event("run", "running")
 	var filtered bool
 	defer func() { events.Finish(result.Text, filtered && result.Text == "", runError) }()
+	if err := config.ValidateToolLimits(c.Config()); err != nil {
+		return result, err
+	}
 	generator := a.generation()
 	selected, _, err := generator.Prepare(c, input.Input)
 	if err != nil {
@@ -92,7 +96,8 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		return publish(agent.RunEvent{Kind: agent.TextDelta, Text: delta.Text})
 	}
 	loop := toolloop.Loop{
-		Stream: stream, Catalog: &catalog, Hooks: h,
+		CallLimit: c.Config().Int("tool_call_limit"),
+		Stream:    stream, Catalog: &catalog, Hooks: h,
 		Emit: emitDelta, Records: &records, Publish: publish,
 	}
 	err = loop.Run(c, request)

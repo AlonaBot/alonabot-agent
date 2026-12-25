@@ -21,7 +21,7 @@
 | `tasks` | `httpapi`、`messaging` |
 | `messaging` | `httpapi`、`memory`、`provider`、`tools` |
 | `tools` | `mcp`、`memory`、`provider`、`records` |
-| `tools/builtin` | `httpapi`、`memory`、`messaging`、`provider`、`skills`、`tasks`、`tools` |
+| `tools/builtin` | `config`、`httpapi`、`memory`、`messaging`、`provider`、`skills`、`tasks`、`tools` |
 | `memory` | `config`、`httpapi`、`models`、`provider` |
 | `config` | `mcp`、`provider` |
 | `models` | `config`、`httpapi`、根 `i18n`、`provider`、`provider/anthropic`、`provider/gemini`、`provider/ollama`、`provider/openai`、`records` |

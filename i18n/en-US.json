@@ -59,6 +59,7 @@
     "agent.reload_interrupted": "The agent reloaded and interrupted this task.",
     "agent.scheduled_failed": "Scheduled task {task} failed.",
     "agent.partial_actions": "Some actions may already have been performed.",
+    "agent.tool_failures": "This turn stopped after 8 consecutive tool failures or repeat skips.",
     "agent.tool_limit": "The tool call limit ({limit}) was reached for this turn. Send another message to continue.",
     "agent.tools_error": "Tool services are temporarily unavailable. Please try again later.",
     "agent.no_model": "No chat model is enabled right now.",
@@ -755,6 +756,14 @@
           "hint": "Keep JPEG or PNG. GIF and WebP use PNG with transparency, JPEG otherwise."
         }
       }
+    },
+    "tool_call_limit": {
+      "description": "Tool calls per turn",
+      "hint": "0 for unlimited. Follow-ups share the limit."
+    },
+    "command_timeout_seconds": {
+      "description": "Command timeout (seconds)",
+      "hint": "Shell and skill scripts. 0 for unlimited."
     },
     "tool_search": {
       "description": "Tool search",
