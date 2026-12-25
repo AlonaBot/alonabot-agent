@@ -343,6 +343,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 			continue
 		}
 		userIndex = i
+		turnMessages[i].Inline = input.Inline
 		turnMessages[i].Content = header + turnMessages[i].Content
 		plainText = header + plainText
 		if h.MessagesPatched && len(incoming) > 0 {
@@ -365,7 +366,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	}
 	prepare := func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
-		current := provider.Message{Role: provider.RoleUser, Content: plainText}
+		current := provider.Message{Role: provider.RoleUser, Content: plainText, Inline: input.Inline}
 		h.RestoreImages(model, &current)
 		if model.AcceptsImages() {
 			current.Content = agentmemory.ImageLegend(plainText, input.ImagePaths, attached)

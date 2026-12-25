@@ -52,13 +52,21 @@ type Image struct {
 	Data      []byte // 图片的原始字节，编码时转为 base64
 }
 
-// Message 保存统一角色、正文、图片和当前轮次工具活动。
+// InlineAttachment 保存本轮直发或引用的附件，Marker 对应正文中的占位前缀。
+type InlineAttachment struct {
+	Marker    string
+	MediaType string
+	Bytes     []byte
+}
+
+// Message 保存统一角色、正文、媒体和当前轮次工具活动。
 type Message struct {
 	Role        string // system、user 或 assistant
 	Content     string
-	ToolCalls   []ToolCall   // 只出现在 assistant 消息中
-	ToolResults []ToolResult // 只出现在 user 消息中
-	Images      []Image      // 只出现在 user 消息中
+	ToolCalls   []ToolCall         // 只出现在 assistant 消息中
+	ToolResults []ToolResult       // 只出现在 user 消息中
+	Inline      []InlineAttachment `json:"-"`
+	Images      []Image            // 只出现在 user 消息中
 }
 
 // Tool 声明当前模型可调用的名称、说明和完整参数 Schema。

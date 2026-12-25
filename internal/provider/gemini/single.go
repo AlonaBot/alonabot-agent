@@ -112,7 +112,7 @@ func (c *GeminiProvider) Synthesize(ctx context.Context, model, text, voice stri
 		if part.InlineData == nil {
 			continue
 		}
-		declared := cmp.Or(part.InlineData.MIMEType, waveMediaType)
+		declared := cmp.Or(part.InlineData.MIMEType, provider.AudioWAV)
 		if !strings.HasPrefix(declared, "audio/") || mediaType != "" && mediaType != declared {
 			return nil, "", usage, errors.New("provider returned inconsistent audio media type")
 		}
@@ -124,15 +124,12 @@ func (c *GeminiProvider) Synthesize(ctx context.Context, model, text, voice stri
 	}
 	if base, parameters, err := mime.ParseMediaType(mediaType); err == nil && base == linearPCM {
 		audio, err = waveFile(audio, parameters["rate"])
-		return audio, waveMediaType, usage, err
+		return audio, provider.AudioWAV, usage, err
 	}
 	return audio, mediaType, usage, nil
 }
 
-const (
-	linearPCM     = "audio/l16"
-	waveMediaType = "audio/wav"
-)
+const linearPCM = "audio/l16"
 
 // waveFile 为单声道 16 位小端 PCM 补 WAV 头。Gemini 3.8 之前的语音模型只返回裸 PCM，未声明采样率时为 24 kHz。
 func waveFile(samples []byte, declaredRate string) ([]byte, error) {

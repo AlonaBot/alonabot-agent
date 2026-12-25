@@ -60,9 +60,8 @@ func AttemptedModel(err error) bool {
 	return errors.As(err, &failure)
 }
 
-// RetryStream 固定去重的回退链，按配置尝试当前模型；reasoning 保存会话对各模型的思考等级选择。
-func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, reasoning map[string]string, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
-	// 1. 固定去重后的回退链，保持配置中的候选顺序。
+// chatCandidates 按配置顺序去重，接纳附件和发送请求共用候选范围。
+func (s *Registry) chatCandidates(selected *Model, fallback bool) []*Model {
 	models := []*Model{selected}
 	seen := map[string]bool{selected.Name: true}
 	for _, name := range s.fallbackChatModels {
@@ -71,9 +70,16 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 			seen[name] = true
 		}
 	}
+	return models
+}
+
+// RetryStream 固定去重的回退链，按配置尝试当前模型；reasoning 保存会话对各模型的思考等级选择。
+func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bool, messages []llm.Message, reasoning map[string]string, prepare func(*Model, provider.Request) (provider.Request, error)) ConversationStream {
+	// 1. 固定本次请求的回退链。
+	models := s.chatCandidates(selected, fallback)
 
 	return func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
-		// 2. 每次尝试只按实际模型准备容量与图片，钩子 Patch 已在外层完成。
+		// 2. 每次尝试只按实际模型准备容量与媒体，钩子 Patch 已在外层完成。
 		var lastError error
 		var lastModel string
 		var lastResult provider.Result
@@ -147,6 +153,7 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				}
 
 				current.Messages = model.fitImages(current.Messages)
+				current.Messages = model.fitAttachments(current.Messages)
 				// 插件轮次在请求准备完成后复核代次，覆盖转述、摘要及主模型的重试与回退。
 				if turn, ok := ctx.(interface{ CheckGeneration() error }); ok {
 					if err := turn.CheckGeneration(); err != nil {

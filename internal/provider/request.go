@@ -38,6 +38,9 @@ func ValidateRequest(request Request) error {
 		if len(m.ToolResults) > 0 && m.Role != RoleUser {
 			return errors.New("tool results require user role")
 		}
+		if len(m.Inline) > 0 && m.Role != RoleUser {
+			return errors.New("inline attachments require user role")
+		}
 		if len(m.Images) > 0 && m.Role != RoleUser {
 			return errors.New("images require user role")
 		}
@@ -83,7 +86,7 @@ func ValidateModel(model string) error {
 func (request Request) JoinUserText() []Message {
 	messages := make([]Message, 0, len(request.Messages))
 	for _, m := range request.Messages {
-		if m.Role == RoleUser && len(m.Images) == 0 && len(m.ToolResults) == 0 && len(messages) > 0 {
+		if m.Role == RoleUser && len(m.Images) == 0 && len(m.Inline) == 0 && len(m.ToolResults) == 0 && len(messages) > 0 {
 			previous := &messages[len(messages)-1]
 			if previous.Role == RoleUser && len(previous.ToolResults) == 0 {
 				previous.Content += "\n\n" + m.Content
