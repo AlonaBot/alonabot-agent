@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -343,6 +342,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 			continue
 		}
 		userIndex = i
+		turnMessages[i].Inline = input.Inline
 		turnMessages[i].Content = header + turnMessages[i].Content
 		plainText = header + plainText
 		if h.MessagesPatched && len(incoming) > 0 {
@@ -365,7 +365,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	}
 	prepare := func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
 		var suffix []provider.Message
-		current := provider.Message{Role: provider.RoleUser, Content: plainText}
+		current := provider.Message{Role: provider.RoleUser, Content: plainText, Inline: input.Inline}
 		h.RestoreImages(model, &current)
 		if model.AcceptsImages() {
 			current.Content = agentmemory.ImageLegend(plainText, input.ImagePaths, attached)
@@ -438,6 +438,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		return append(viewTurn, request.Messages...)
 	}
 
+	run.PendingImages = len(incoming) > 0
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		if err := call.CheckGeneration(); err != nil {
 			return "", provider.Result{}, err
@@ -446,8 +447,14 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		attempt.Context = run.Generation()
 		model, result, err := h.HookStream(attempt, selected, runInput, base, currentMessages, prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
-			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
+			actual := a.Models.Model(model)
+			a.Compression.Calibrate(actual, compression.LastRequest, result.Usage)
 			usedModel = model
+			if actual.AcceptsImages() {
+				run.PendingImages = false
+			}
+		} else if run.PendingImages && models.AttemptedModel(err) && !errors.Is(err, agentcompression.ErrCompression) {
+			saved.ImagesRejected = a.Models.Model(model).AcceptsImages() && provider.ClassifyError(err).Category == provider.ErrorRequestTooLarge
 		}
 		if err == nil && attemptCaption != nil {
 			saved.Caption = attemptCaption
@@ -455,9 +462,11 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		return model, result, err
 	}
 
+	limit := c.Config().Int("tool_call_limit")
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
 		loop := toolloop.Loop{
-			Stream: stream, Catalog: &catalog, Hooks: h,
+			CallLimit: limit,
+			Stream:    stream, Catalog: &catalog, Hooks: h,
 			Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: run,
 		}
 		return loop.Run(call, provider.Request{})
@@ -481,9 +490,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	case errors.Is(providerError, errEmptyReply):
 		reported = providerError
 		return reply(c.T("agent.empty_reply"))
-	case errors.Is(providerError, toolloop.ErrToolLimit):
+	case errors.Is(providerError, toolloop.ErrToolFailures), errors.Is(providerError, toolloop.ErrToolLimit):
 		reported = providerError
-		return reply(c.T("agent.tool_limit", "limit", strconv.Itoa(toolloop.StepLimit)))
+		return reply(toolStopNotice(c, providerError, limit))
 	case errors.Is(providerError, agentcompression.ErrCompression):
 		reported = providerError
 		slog.Error("Agent could not process conversation context", "error", providerError)
@@ -491,7 +500,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	case models.AttemptedModel(providerError):
 		reported = providerError
 		slog.Error("Agent model request failed", "error", providerError)
-		return reply(models.FormatProviderError(c, providerError))
+		return reply(models.FormatProviderError(c, providerError, saved.ImagesRejected))
 	default:
 		return providerError
 	}

@@ -174,9 +174,23 @@ type Configuration struct {
 	ImageCaptionPrompt       string
 }
 
+// ValidateToolLimits 在加载默认配置和读取本轮配置文件时校验工具限制。
+func ValidateToolLimits(values config.Config) error {
+	if values.Int("tool_call_limit") < 0 {
+		return fmt.Errorf("$.tool_call_limit: expected a non-negative integer")
+	}
+	if seconds := values.Int("command_timeout_seconds"); seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
+		return fmt.Errorf("$.command_timeout_seconds: expected non-negative seconds within duration range")
+	}
+	return nil
+}
+
 // ReadConfiguration 校验供应商、模型和全局配置，按字段标注错误路径，MCP 配置错误原样返回。
 func ReadConfiguration(values config.Config) (Configuration, error) {
 	// 1. 读取全局字段并校验 timezone；逐个读取提供商，要求名称唯一、BaseURL 合法，已添加的密钥不得为空白。
+	if err := ValidateToolLimits(values); err != nil {
+		return Configuration{}, err
+	}
 	result := Configuration{HistoryEntries: int(values.Int("history_entries"))}
 	seconds := values.Int("turn_result_retention_seconds")
 	if seconds <= 0 || seconds > math.MaxInt64/int64(time.Second) {

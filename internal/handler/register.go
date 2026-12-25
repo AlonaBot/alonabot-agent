@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/rerank"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/speech"
+	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
@@ -114,12 +115,17 @@ func Register(p *sdk.Plugin) {
 		operations.Reset()
 		return nil
 	})
+	stopSweep := func() {}
 	p.OnActivated(func(ctx context.Context) {
+		var sweep context.Context
+		sweep, stopSweep = context.WithCancel(context.Background())
+		go memory.SweepWorkspace(sweep, component.DataDir(ctx))
 		registry.Activate(ctx)
 		engine.Turns.Recover(ctx)
 		operations.PublishOperations(ctx)
 	})
 	p.OnStop(func(ctx context.Context) error {
+		stopSweep()
 		registry.Stop()
 		return errors.Join(engine.Turns.Stop(ctx), connections.CloseMCP(ctx))
 	})

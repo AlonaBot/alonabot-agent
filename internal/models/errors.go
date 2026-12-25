@@ -13,7 +13,7 @@ import (
 )
 
 // FormatProviderError 按最终 Provider 失败类别生成用户提示，管理员私聊附上脱敏诊断与尝试记录。
-func FormatProviderError(c *sdk.ContinuationContext, err error) string {
+func FormatProviderError(c *sdk.ContinuationContext, err error, imagesRejected bool) string {
 	var failure *attemptFailure
 	interrupted := false
 	var attempts []modelAttempt
@@ -27,7 +27,7 @@ func FormatProviderError(c *sdk.ContinuationContext, err error) string {
 		report = attempts[len(attempts)-1].report
 	}
 
-	userMessage := userProviderMessage(c, report.Category, interrupted)
+	userMessage := userProviderMessage(c, report.Category, interrupted, imagesRejected)
 	if !showDiagnostics(c) {
 		return userMessage
 	}
@@ -48,7 +48,7 @@ func FormatProviderError(c *sdk.ContinuationContext, err error) string {
 }
 
 // userProviderMessage 按错误分类选择用户提示，已开始回调正文或工具调用时提示中断。
-func userProviderMessage(c *sdk.ContinuationContext, category provider.ErrorCategory, interrupted bool) string {
+func userProviderMessage(c *sdk.ContinuationContext, category provider.ErrorCategory, interrupted, imagesRejected bool) string {
 	if interrupted {
 		return c.T("agent.error.interrupted")
 	}
@@ -61,6 +61,12 @@ func userProviderMessage(c *sdk.ContinuationContext, category provider.ErrorCate
 		return c.T("agent.error.quota")
 	case provider.ErrorContextLength:
 		return c.T("agent.error.context_length")
+	case provider.ErrorRequestTooLarge:
+		advice := "agent.error.new_conversation"
+		if imagesRejected {
+			advice = "agent.error.images_not_resent"
+		}
+		return c.T("agent.error.request_too_large") + "\n" + c.T(advice)
 	case provider.ErrorBadRequest:
 		return c.T("agent.error.bad_request")
 	case provider.ErrorTimeout:
@@ -110,6 +116,8 @@ func categoryLabel(c *sdk.ContinuationContext, category provider.ErrorCategory) 
 		return c.T("agent.diag.category.not_found")
 	case provider.ErrorContextLength:
 		return c.T("agent.diag.category.context_length")
+	case provider.ErrorRequestTooLarge:
+		return c.T("agent.diag.category.request_too_large")
 	case provider.ErrorBadRequest:
 		return c.T("agent.diag.category.bad_request")
 	case provider.ErrorTimeout:
@@ -134,6 +142,8 @@ func adminSuggestion(c *sdk.ContinuationContext, category provider.ErrorCategory
 		return c.T("agent.diag.suggest.not_found")
 	case provider.ErrorContextLength:
 		return c.T("agent.diag.suggest.context_length")
+	case provider.ErrorRequestTooLarge:
+		return c.T("agent.diag.suggest.request_too_large")
 	case provider.ErrorTimeout, provider.ErrorNetwork:
 		return c.T("agent.diag.suggest.network")
 	default:

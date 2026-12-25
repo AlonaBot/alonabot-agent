@@ -19,6 +19,8 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `memory_profile_scope` | string | `global` | — | Administrator setting for user memory. `global` shares entries across chats. `per_chat` limits groups to their own entries. The speaker’s private chat includes all entries. |
 | `chat_model` | string | — | ✓ | Chat model |
 | `models` | list | — | — | Models |
+| `tool_call_limit` | int | 0 | ✓ | Tool calls per turn. 0 for unlimited. Follow-ups share the limit. |
+| `command_timeout_seconds` | int | 180 | ✓ | Command timeout (seconds). Shell and skill scripts. 0 for unlimited. |
 | `tool_search` | bool | true | ✓ | Tool search |
 | `cooldown_enabled` | bool | true | — | Enable rate limit cooldown by default |
 | `fallback_chat_models` | list | [] | — | Fallback chat models |

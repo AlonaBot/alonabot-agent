@@ -100,6 +100,12 @@ func (c *Catalog) Policy(operation string) toolapi.Policy {
 	return c.policies[operation]
 }
 
+// HasTool 报告本轮目录是否仍提供该工具。
+func (c *Catalog) HasTool(name string) bool {
+	_, ok := c.ByName[name]
+	return ok
+}
+
 // NewLocal 绑定本地操作的模型定义与执行入口，策略由目录登记时确定。
 func NewLocal(operation string, definition provider.Tool, run func(context.Context, Approval, json.RawMessage) (string, error)) Tool {
 	return Tool{original: operation, Definition: definition, Local: run, Visibility: VisibilityAlways}
@@ -351,11 +357,8 @@ func (t Tool) ResultSummary(text string) string {
 	return t.summarize(text, resultSummaryLimit)
 }
 
-// Invoke 在同一出口记录拦截或实际执行，保留原始结果、回执和成功工具的结束请求。
-func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial error) (record agentmemory.ToolCallRecord, deliveries []*message.SendResult, terminate bool) {
-	started := time.Now()
-	arguments := outcome.Call.Arguments
-	var content string
+// callRecord 对已执行和跳过的调用使用相同的参数脱敏规则。
+func (t Tool) callRecord(arguments json.RawMessage) agentmemory.ToolCallRecord {
 	// 未展开的转发参数含二次编码的 JSON，摘要只读取目标名。
 	args := string(arguments)
 	if t.original == CallDeferredName {
@@ -367,7 +370,25 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 			args = target.Name
 		}
 	}
-	record = agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, Status: "ok", ArgsSummary: t.summarize(args, argumentSummaryLimit)}
+	return agentmemory.ToolCallRecord{Name: t.Definition.Name, OriginalName: t.original, ArgsSummary: t.summarize(args, argumentSummaryLimit)}
+}
+
+// Skipped 记录未执行的请求，跳过工具执行、回执和完成钩子。
+func (t Tool) Skipped(run *records.Run, arguments json.RawMessage, reason string) agentmemory.ToolCallRecord {
+	record := t.callRecord(arguments)
+	record.Status = "skipped"
+	record.ResultSummary = t.ResultSummary(reason)
+	run.Send(time.Now(), execution.Report{Stage: "tool", Name: t.original, Status: "skipped", Body: &execution.Body{Arguments: string(arguments), Result: reason}})
+	return record
+}
+
+// Invoke 在同一出口记录拦截或实际执行，保留原始结果、回执和成功工具的结束请求。
+func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial error) (record agentmemory.ToolCallRecord, deliveries []*message.SendResult, terminate bool) {
+	started := time.Now()
+	arguments := outcome.Call.Arguments
+	var content string
+	record = t.callRecord(arguments)
+	record.Status = "ok"
 	slog.Info("Agent started a tool call", "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
 	var failure error
 	var preview string

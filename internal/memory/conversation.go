@@ -19,18 +19,20 @@ const (
 
 // Entry 保存 Core 会话条目及安全工具调用摘要；Category 沿用已发布的 kind JSON 键，Seq 仅供本轮校验。
 type Entry struct {
-	EventHeader    string           `json:"event_header,omitempty"` // 事件身份与外部显示字段，独立于原始正文。
-	Role           string           `json:"role"`
-	Category       string           `json:"kind,omitempty"`
-	Speaker        string           `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
-	Content        string           `json:"content"`
-	DeliveryStatus string           `json:"delivery_status,omitempty"` // 投递结果状态，不包含未确认正文。
-	Images         []uint64         `json:"images,omitempty"`
-	ImagePaths     []string         `json:"image_paths,omitempty"` // 与 Images 同序的片段路径，供模型区分合并和追补的图片。
-	ToolCalls      []ToolCallRecord `json:"tool_calls,omitempty"`
-	Capabilities   *Capabilities    `json:"capabilities,omitempty"`
-	Compression    *Checkpoint      `json:"compression,omitempty"`
-	Seq            uint64           `json:"-"` // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
+	EventHeader    string            `json:"event_header,omitempty"` // 事件身份与外部显示字段，独立于原始正文。
+	Role           string            `json:"role"`
+	Category       string            `json:"kind,omitempty"`
+	Speaker        string            `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
+	Content        string            `json:"content"`
+	DeliveryStatus string            `json:"delivery_status,omitempty"` // 投递结果状态，不包含未确认正文。
+	ImagesRejected bool              `json:"images_rejected,omitempty"` // 新图片随请求被拒时保留原件，重放时省略整条消息的图片。
+	Images         []uint64          `json:"images,omitempty"`
+	ImageLegends   map[uint64]string `json:"image_legends,omitempty"` // 按会话图片编号保存拼图说明。
+	ImagePaths     []string          `json:"image_paths,omitempty"`   // 与 Images 同序的片段路径，供模型区分合并和追补的图片。
+	ToolCalls      []ToolCallRecord  `json:"tool_calls,omitempty"`
+	Capabilities   *Capabilities     `json:"capabilities,omitempty"`
+	Compression    *Checkpoint       `json:"compression,omitempty"`
+	Seq            uint64            `json:"-"` // 读取时保留 Core 序号，校验图片所属条目；不写入 JSON。
 }
 
 // ModelText 返回模型可见的条目正文；投递不完整时说明用户实际看到的范围。

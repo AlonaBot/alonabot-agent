@@ -18,6 +18,9 @@
     "agent.error.rate_limit": "Too many requests right now. Please try again shortly.",
     "agent.error.quota": "The model quota or credit balance is exhausted. Please contact an administrator or try again later.",
     "agent.error.context_length": "This conversation exceeds the model's context limit. Send /new to start a fresh conversation and try again.",
+    "agent.error.request_too_large": "Request too large. Reduce image size or send in batches.",
+    "agent.error.images_not_resent": "These images won't be resent automatically.",
+    "agent.error.new_conversation": "If it still fails, send /new to start a fresh conversation.",
     "agent.error.bad_request": "This request was rejected by the model. Try simplifying the message or sending /new.",
     "agent.error.timeout": "The model request timed out. Please try again later.",
     "agent.error.unavailable": "The chat service is temporarily unavailable. Please try again later.",
@@ -33,6 +36,7 @@
     "agent.diag.category.rate_limit": "model rate limit exceeded",
     "agent.diag.category.not_found": "model or endpoint not found",
     "agent.diag.category.context_length": "context length limit exceeded",
+    "agent.diag.category.request_too_large": "request too large",
     "agent.diag.category.bad_request": "invalid model request",
     "agent.diag.category.timeout": "request timed out",
     "agent.diag.category.network": "network connection failed",
@@ -42,6 +46,7 @@
     "agent.diag.suggest.quota": "Check provider billing, quota, or switch models with /provider.",
     "agent.diag.suggest.not_found": "Verify the model ID and provider base URL in WebUI Models.",
     "agent.diag.suggest.context_length": "Send /new to clear conversation history or lower history_entries.",
+    "agent.diag.suggest.request_too_large": "Check the request size limit on the provider or gateway.",
     "agent.diag.suggest.network": "Check network connectivity, proxy settings, and the provider base URL.",
     "agent.personas": "Personas: {names}",
     "agent.unknown_persona": "Unknown persona: {name}",
@@ -59,6 +64,7 @@
     "agent.reload_interrupted": "The agent reloaded and interrupted this task.",
     "agent.scheduled_failed": "Scheduled task {task} failed.",
     "agent.partial_actions": "Some actions may already have been performed.",
+    "agent.tool_failures": "This turn stopped after 8 consecutive tool failures or repeat skips.",
     "agent.tool_limit": "The tool call limit ({limit}) was reached for this turn. Send another message to continue.",
     "agent.tools_error": "Tool services are temporarily unavailable. Please try again later.",
     "agent.no_model": "No chat model is enabled right now.",
@@ -755,6 +761,14 @@
           "hint": "Keep JPEG or PNG. GIF and WebP use PNG with transparency, JPEG otherwise."
         }
       }
+    },
+    "tool_call_limit": {
+      "description": "Tool calls per turn",
+      "hint": "0 for unlimited. Follow-ups share the limit."
+    },
+    "command_timeout_seconds": {
+      "description": "Command timeout (seconds)",
+      "hint": "Shell and skill scripts. 0 for unlimited."
     },
     "tool_search": {
       "description": "Tool search",
