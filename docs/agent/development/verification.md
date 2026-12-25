@@ -10,7 +10,7 @@
 
 将 `/path/to/AlonaBot` 替换为本机 Core checkout 路径；直接传 `main.go` 可在组件模块中运行 Core 的检查器。
 
-按影响选择检查。Go、依赖和 CI 门禁变更触发以下 Go 检查；组件资源和检查工作流变更也触发 `alonabot check .`。
+按影响选择检查。Go、依赖和 CI 门禁变更触发以下 Go 检查；组件资源和检查工作流变更也触发 `alonabot check .`。PR 不启用 race，也不构建五个平台；发布流程和手动触发启用 race，五平台构建由发布打包完成。
 
 ```fish
 gofmt -l .
