@@ -13,5 +13,6 @@ pages:
     - {id: personas, title: Personas, icon: icons/personas.svg}
     - {id: mcp, title: MCP, icon: icons/mcp.svg}
     - {id: skills, title: Skills, icon: icons/skills.svg}
-    - {id: memory, title: Memory, icon: icons/memory.svg}
+    # 记忆系统完善中，暂时隐藏扩展页入口，保留页面资源与样式以便后续恢复。
+    # - {id: memory, title: Memory, icon: icons/memory.svg}
     - {id: tasks, title: User tasks, icon: icons/tasks.svg}
