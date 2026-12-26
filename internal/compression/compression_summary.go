@@ -46,10 +46,13 @@ func (s *Context) summarize(model *models.Model, previous string, sources []prov
 		return "", fmt.Errorf("configure context_window for compression model %s", model.Name)
 	}
 
-	// 1. 拼出摘要指令，计算单批输出上限。
+	// 1. 拼出摘要指令（自定义提示词整体替换内置指令，留空时回退内置指令），再附加本轮临时重点并计算单批输出上限。
 	instruction := summaryInstructions
-	if s.Policy.Prompt != "" {
-		instruction += "\nAdditional preservation priorities:\n" + s.Policy.Prompt
+	if custom := strings.TrimSpace(s.Policy.Prompt); custom != "" {
+		instruction = custom
+	}
+	if len(s.extraPriorities) > 0 {
+		instruction += "\nAdditional preservation priorities:\n" + strings.Join(s.extraPriorities, "\n")
 	}
 	base := provider.Request{Messages: []provider.Message{{Role: provider.RoleSystem, Content: instruction}}}
 	limit := min(model.MaxOutputTokens, max(1, outputBudget), (model.ContextWindow-s.agent.Estimate(model, base))/summaryCapacityParts)

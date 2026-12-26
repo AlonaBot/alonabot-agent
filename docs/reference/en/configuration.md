@@ -41,7 +41,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `compression_mode` | string | "summary" | ✓ | Context compression |
 | `compression_model` | string | — | ✓ | Compression model |
 | `compression_threshold` | int | 80 | ✓ | Compression threshold (%) |
-| `compression_prompt` | text | — | ✓ | Summary preservation priorities |
+| `compression_prompt` | text | — | ✓ | Context compression prompt (replaces built-in prompt when set) |
 | `hook_allowed_plugins` | list | ["*"] | — | Plugins whose AI hooks run |
 | `datetime_prompt` | bool | true | ✓ | Include the date and time after the current input |
 | `timezone` | string | "" | ✓ | IANA timezone for the date and time prompt |

@@ -1243,8 +1243,8 @@
   },
   "compression_prompt": {
     "type": "text",
-    "description": "Summary preservation priorities",
-    "hint": "Additional facts and details to preserve.",
+    "description": "Context compression prompt",
+    "hint": "Replaces the built-in summary prompt when set. Leave empty to use the built-in prompt.",
     "profile": true
   },
   "hook_allowed_plugins": {

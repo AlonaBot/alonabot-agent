@@ -827,8 +827,8 @@
       "description": "Compression threshold (%)"
     },
     "compression_prompt": {
-      "description": "Summary preservation priorities",
-      "hint": "Additional facts and details to preserve."
+      "description": "Context compression prompt",
+      "hint": "Replaces the built-in summary prompt when set. Leave empty to use the built-in prompt."
     }
   },
   "pages": {

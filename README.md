@@ -75,7 +75,7 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `compression_mode` | Context mode: `truncate` or `summary` | `summary` |
 | `compression_model` | Compression model; empty uses the actual current chat model | Unspecified |
 | `compression_threshold` | Trigger percentage of input budget, 51–99 | `80` |
-| `compression_prompt` | Additional summary preservation priorities | Unspecified |
+| `compression_prompt` | Custom context compression prompt (replaces the built-in summary prompt when set; leave empty to use the built-in prompt) | Unspecified |
 | `triggers` | Free conversation triggers: `mention`, `wake_word`, `private` | `["private", "mention"]` |
 | `wake_words` | Words that trigger a conversation | `[]` |
 | `member_sessions` | Keep separate group conversations per member | `false` |

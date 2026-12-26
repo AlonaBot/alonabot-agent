@@ -906,8 +906,8 @@
       "description": "压缩触发比例（%）"
     },
     "compression_prompt": {
-      "description": "摘要保留重点",
-      "hint": "补充需要在摘要中保留的事实与细节。"
+      "description": "压缩上下文提示词",
+      "hint": "填写后替换内置摘要提示词；留空则使用内置提示词。"
     }
   },
   "pages": {
