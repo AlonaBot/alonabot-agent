@@ -863,7 +863,8 @@
   "memory_enabled": {
     "type": "bool",
     "description": "Enable built-in memory",
-    "default": true,
+    "default": false,
+    "invisible": true,
     "profile": true
   },
   "memory_profile_scope": {
@@ -874,7 +875,8 @@
       "global",
       "per_chat"
     ],
-    "default": "global"
+    "default": "global",
+    "invisible": true
   },
   "chat_model": {
     "type": "string",

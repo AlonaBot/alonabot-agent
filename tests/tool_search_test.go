@@ -89,10 +89,13 @@ func TestToolSearch(t *testing.T) {
 						system.WriteString(entry.Content)
 					}
 				}
-				for _, name := range []string{"Shell", "Memory", "SendMessage", "GetMessageFormat", "Skill", "ScheduleTask", "ListTasks", "CancelTask"} {
+				for _, name := range []string{"Shell", "SendMessage", "GetMessageFormat", "Skill", "ScheduleTask", "ListTasks", "CancelTask"} {
 					if _, ok := definitions[name]; !ok {
 						t.Errorf("builtin %s is missing at step %d", name, step)
 					}
+				}
+				if _, ok := definitions["Memory"]; ok {
+					t.Errorf("builtin Memory should be hidden at step %d", step)
 				}
 				if search {
 					if _, ok := definitions["ToolSearch"]; !ok {
@@ -195,19 +198,12 @@ func TestToolSearch(t *testing.T) {
 							t.Error("definitions did not remain loaded")
 						}
 						delta["content"] = "running"
-						calls = []any{call(0, "remember", "Memory", `{"operations":[{"op":"add","target":"user","text":"remembered through Core"},{"op":"add","target":"memory","text":"weekly meeting"}]}`), call(1, "echo", "CallDeferred", `{"name":"mcp__echo__echo","arguments":"{\"external_schema_marker\":\"`+secret+`\"}"}`), call(2, "failure", external, `{}`)}
+						calls = []any{call(0, "echo", "CallDeferred", `{"name":"mcp__echo__echo","arguments":"{\"external_schema_marker\":\"`+secret+`\"}"}`), call(1, "failure", external, `{}`)}
 					case 8:
 						if strings.Contains(restored.String(), "[Saved notes of this chat") || strings.Contains(restored.String(), "[Saved profile of the current speaker") {
 							t.Error("memory changed during the tool loop")
 						}
 					case 9:
-						textView := restored.String()
-						inputAt := strings.Index(textView, "next turn")
-						notesAt := strings.Index(textView, "[Saved notes of this chat")
-						profileAt := strings.Index(textView, "[Saved profile of the current speaker")
-						if inputAt < 0 || notesAt <= inputAt || profileAt <= notesAt || !strings.Contains(textView[notesAt:profileAt], "weekly meeting") || !strings.Contains(textView[profileAt:], "remembered through Core") {
-							t.Errorf("turn memory = %s", textView)
-						}
 						for _, name := range []string{echo, weather, external} {
 							if !strings.Contains(restored.String(), name+": ") {
 								t.Errorf("retained tool %s was not restored", name)
@@ -215,7 +211,7 @@ func TestToolSearch(t *testing.T) {
 						}
 						raw, _ := json.Marshal(request.Messages)
 						text := string(raw)
-						for _, fragment := range []string{"remembered through Core", "[Tool mcp__echo__echo", "[Tool " + external, "fixture inspection failed", "error,"} {
+						for _, fragment := range []string{"[Tool mcp__echo__echo", "[Tool " + external, "fixture inspection failed", "error,"} {
 							if !strings.Contains(text, fragment) {
 								t.Errorf("history is missing %q: %s", fragment, text)
 							}
@@ -326,7 +322,7 @@ func TestToolSearch(t *testing.T) {
 				records = append(records, entry.ToolCalls...)
 			}
 
-			if len(records) != 9 || records[6].Name != "Memory" || records[7].Name != echo || records[8].Status != "error" {
+			if len(records) != 8 || records[6].Name != echo || records[7].Status != "error" {
 				t.Fatalf("ordered tool records = %+v", records)
 			}
 			for _, record := range records {

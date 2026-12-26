@@ -141,7 +141,8 @@ func Register(p *sdk.Plugin) {
 	p.HTTP(http.MethodPost, "/models/test").Permission(request.WebUI).Handle(http.HandlerFunc(registry.TestModel))
 	p.HTTP(http.MethodPost, "/providers/keys/test").Permission(request.WebUI).Handle(http.HandlerFunc(registry.TestProviderKeys))
 	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
-	builtin.RegisterMemory(p)
+	// 记忆系统完善中，暂时移除记忆工具声明，保留底层实现以便后续恢复。
+	// builtin.RegisterMemory(p)
 	p.RPC(agent.RunService).Permission(caller.Any).Reentrant().Handle(engine.Run)
 	p.RPCStream(agent.RunStreamService).Permission(caller.Any).Reentrant().Handle(engine.RunStream)
 	p.RPC(agent.ContextService).Permission(caller.Any).Reentrant().Handle(engine.Context)
