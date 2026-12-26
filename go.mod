@@ -1,13 +1,13 @@
 module github.com/AlonaBot/alonabot-agent
 
-go 1.27.1
+go 1.27.5
 
 tool google.golang.org/protobuf/cmd/protoc-gen-go
 
 require (
-	github.com/AlonaBot/AlonaBot v0.6.2-0.20261225150423-9169dbc35e9b
+	github.com/AlonaBot/AlonaBot v0.6.2-0.20261226075012-1919954dff06
 	github.com/anthropics/anthropic-sdk-go/v2 v2.9.0
-	github.com/modelcontextprotocol/go-sdk v1.3.1
+	github.com/modelcontextprotocol/go-sdk v1.4.1
 	github.com/openai/openai-go/v3 v3.98.0
 	go.yaml.in/yaml/v3 v3.0.5
 	golang.org/x/image v0.49.0
@@ -48,7 +48,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.33.0 // indirect
 	go.opentelemetry.io/otel/trace v1.33.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
-	golang.org/x/oauth2 v0.30.0 // indirect
+	golang.org/x/oauth2 v0.34.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
