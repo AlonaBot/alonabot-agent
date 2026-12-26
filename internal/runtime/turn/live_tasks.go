@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -32,7 +33,7 @@ func (r *Run) initializeTask(profile string, model *models.Model) {
 	_, _, chat, _, _ := message.ParseSID(r.target.sid)
 	plugin := r.caller
 	if plugin == "" {
-		plugin = execution.OfficialAgentID
+		plugin = agentconfig.AgentPluginID
 	}
 	r.Task = execution.LiveTask{
 		RunID: r.id, TurnID: r.id, ProfileID: profile, InstanceID: r.target.instance,
