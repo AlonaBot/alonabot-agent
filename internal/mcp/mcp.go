@@ -19,6 +19,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+	"github.com/AlonaBot/alonabot-agent/internal/environment"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -188,8 +189,8 @@ func (p *Peer) connect(ctx context.Context) error {
 	switch p.Config.Transport {
 	case mcpStdio:
 		command := exec.Command(p.Config.Command, p.Config.Args...)
-		// 只传本服务器的变量；不继承 Core 管理凭证、插件认证与其他服务器的秘密。
-		command.Env = []string{}
+		// 只传基本变量和本服务器的变量，同名时以后者为准；不继承 Core 管理凭证、插件认证与其他服务器的秘密。
+		command.Env = environment.Basic()
 		for _, pair := range p.Config.Env {
 			command.Env = append(command.Env, pair.Name+"="+pair.Value)
 		}
