@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/alonabot-agent/internal/environment"
 )
 
 // File 描述技能目录中的一个文件，路径相对技能目录并以 / 分隔。
@@ -35,9 +36,6 @@ var scriptRunners = map[string][][]string{
 	".sh":   {{"bash"}, {"sh"}},
 	".bash": {{"bash"}},
 }
-
-// scriptEnvironment 是脚本能看到的全部环境变量，组件会话凭据等其余变量一律不传。
-var scriptEnvironment = []string{"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG", "TZ"}
 
 // hiddenResource 判断路径是否含隐藏项或依赖目录；其中可能有 .env 等凭据，不列出也不读取。
 func hiddenResource(name string) bool {
@@ -215,16 +213,9 @@ func (s Skill) Command(ctx context.Context, raw string, args []string) (command 
 	argv = append(append(argv, target), args...)
 	command = exec.CommandContext(ctx, argv[0], argv[1:]...)
 	command.Dir = s.root
-	command.Env = []string{}
-	environment := scriptEnvironment
+	command.Env = environment.Basic()
 	if runtime.GOOS == "windows" {
-		environment = append(environment, "PATHEXT", "USERPROFILE", "COMSPEC", "APPDATA", "LOCALAPPDATA")
 		command.Env = append(command.Env, "PYTHONIOENCODING=utf-8")
-	}
-	for _, key := range environment {
-		if value, ok := os.LookupEnv(key); ok {
-			command.Env = append(command.Env, key+"="+value)
-		}
 	}
 	return command, nil
 }

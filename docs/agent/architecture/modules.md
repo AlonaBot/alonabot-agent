@@ -22,6 +22,7 @@
 | `compression` | `Coordinator` 拥有并发 EMA 状态；`Context` 拥有单轮窗口视图、裁剪、摘要及检查点发布。 |
 | `skills` | `Directory` 拥有编辑锁与目录快照；技能由 `catalog.go` 读取目录、`document.go` 校验正文；`files.go` 和 `archive.go` 负责落盘，`importing.go` 查找并链接本机技能，`directory.go` 发布快照，`state.go` 保存技能页的停用设置，`resources.go` 限定在技能目录内读写附属文件并组装脚本命令，`page.go` 提供管理页面，`tool.go` 生成技能提示和正文。 |
 | `mcp` | `Connections` 拥有文件管理锁与连接快照锁；`Peer` 的门禁保护连接、发现、重连和关闭。 |
+| `environment` | 列出技能脚本和 stdio MCP 进程可见的基本环境变量。 |
 | `tasks` | 任务调度、载荷、旧目标解码及管理接口；工具与页面共用触发规则校验，后台轮次由 runtime 执行。 |
 | `personas` | 人格存储、基础人格快照锁及 Core Profile 引用维护。 |
 | `hooks` | `Run` 持有轮次路由快照，按身份合并压缩重点。`compression` 经 `CompactHooks` 在移出历史前派发 BeforeCompact，检查点发布并解锁后派发 AfterCompact。`RewriteStream` 包在模型重试之外、投递之前，`toolloop` 在认领工具前后派发 BeforeToolCall 和 AfterToolCall，`Run.EndReason` 记录工具或钩子的主动结束，由 `finishRound` 统一判断。媒体授权留在 runtime，钩子只接收描述。 |

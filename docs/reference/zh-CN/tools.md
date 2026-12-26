@@ -24,7 +24,7 @@ Agent 只为当前会话或定时任务配置的目标发现平台动作。同�
 
 媒体来源可用 HTTPS URL、已上传的 `media_ref`，或本轮附件路径（例如 `message[0]`、`message[1].nodes[0].chain[2]`）。交互会话中的 Core 管理员还可用绝对 `local_path`：Agent 展示完整路径和目标，获得确认后才读取并上传。即使发送工具策略为 allow，本地文件也需要确认；定时任务和其他用户使用前三种来源，定时任务没有输入附件，但可发送本次生成的图片。
 
-Core 管理员在对话中发送、引用或转发的图片、文件、视频和语音会保存到 Agent 数据目录的 `workspace`，消息中注明本地路径，模型可用 `Shell` 和主机上已安装的程序读取。管理员还可让 `ViewImage` 用 `path` 查看主机上的图片，例如视频截图。当前 Profile 禁用 `agent/shell`、Unix 主机没有 `sh`（如官方 Docker 镜像）或发送者不是管理员时不保存附件。`workspace` 也是 `Shell` 的工作目录，其中的附件和临时文件 24 小时未变动后删除，每小时检查一次；`/new` 和清空会话会立即删除该会话的附件。文件下载失败时，消息中写明原因，对话继续。
+Core 管理员在对话中发送、引用或转发的图片、文件、视频和语音会保存到 Agent 数据目录的 `workspace`，消息中注明本地路径，模型可用 `Shell` 和主机上已安装的程序读取。管理员还可让 `ViewImage` 用 `path` 查看主机上的图片，例如视频截图。当前 Profile 禁用 `agent/shell`、Unix 主机没有 `sh`或发送者不是管理员时不保存附件。`workspace` 也是 `Shell` 的工作目录，其中的附件和临时文件 24 小时未变动后删除，每小时检查一次；`/new` 和清空会话会立即删除该会话的附件。文件下载失败时，消息中写明原因，对话继续。
 
 `RenderImage` 和 `ViewImage` 分别由 Profile 的 `agent/render_image` 和 `agent/view_image` 控制，默认允许。只有全局渲染已开启、地址已配置且服务支持受限 Chromium 时，模型才能使用 `RenderImage`。传入 `html`（可含 CSS、SVG）或 `markdown`，二选一；可用 `width` 指定正整数像素宽度。脚本和外部资源已禁用。用 `<img src="attachment:message[0]">` 或 CSS `url(attachment:message[0])` 引用本轮授权图片，Agent 会嵌入原图。无效引用会让整次渲染失败。
 
@@ -44,4 +44,4 @@ Core 管理员在对话中发送、引用或转发的图片、文件、视频和
 
 Agent 启动后向 Core 上报内置工具，并连接已配置的 MCP 服务器、上报其工具；MCP 配置变化或重新连接后更新目录。因此首次调用前即可在 WebUI 工具设置中选择策略。`deny` 的工具不提供给模型，`confirm` 的工具在执行前请求确认。连接失败的服务器不影响其他工具，下一轮对话或手动重连成功后补充上报。定时任务没有可确认的用户，不能调用 MCP 工具。
 
-MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_data>/<agent>/mcp.json`）。可在 MCP 管理页增删改，或直接编辑文件后点击重新读取。支持 `stdio`、`streamable-http` 和 `sse`：stdio 配置 command、args 和 env，HTTP/SSE 配置 URL 和 headers。env / headers 中的密钥以明文保存；Agent 写入时将文件权限设为 `0600`（仅文件所有者可读写）。请勿将该文件提交到版本库或分享给他人。只配置可信服务并按实际权限开放工具。Agent 启动时若文件缺失，自动迁移旧 `mcp_servers` 配置及 SQLite 托管记录，同名以 SQLite 为准；旧数据保留，之后以 `mcp.json` 为准。
+MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_data>/<agent>/mcp.json`）。可在 MCP 管理页增删改，或直接编辑文件后点击重新读取。支持 `stdio`、`streamable-http` 和 `sse`：stdio 配置 command、args 和 env，服务器进程只能看到 `PATH`、`HOME` 等基本环境变量和 env 中的变量，HTTP/SSE 配置 URL 和 headers。env / headers 中的密钥以明文保存；Agent 写入时将文件权限设为 `0600`（仅文件所有者可读写）。请勿将该文件提交到版本库或分享给他人。只配置可信服务并按实际权限开放工具。Agent 启动时若文件缺失，自动迁移旧 `mcp_servers` 配置及 SQLite 托管记录，同名以 SQLite 为准；旧数据保留，之后以 `mcp.json` 为准。
