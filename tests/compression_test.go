@@ -138,6 +138,84 @@ func TestContextCompression(t *testing.T) {
 	}
 }
 
+// TestCompressionPromptReplacesBuiltin 验证自定义 compression_prompt 替换内置摘要指令，同时仍附加手动压缩重点。
+func TestCompressionPromptReplacesBuiltin(t *testing.T) {
+	const customPrompt = "CUSTOM_COMPACT_PROMPT_ONLY"
+	var mu sync.Mutex
+	var summarySystemPrompts []string
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
+		var request map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		content := "answer"
+		if request["model"] == "small" {
+			content = "custom summary"
+			if msgs, ok := request["messages"].([]any); ok && len(msgs) > 0 {
+				if sys, ok := msgs[0].(map[string]any); ok {
+					if text, ok := sys["content"].(string); ok {
+						mu.Lock()
+						summarySystemPrompts = append(summarySystemPrompts, text)
+						mu.Unlock()
+					}
+				}
+			}
+		}
+		chunk, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": content}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 5}})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if _, err := fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk); err != nil {
+			t.Error(err)
+		}
+	})
+	defer upstream.Close()
+	p := agent.New()
+	configuration, err := json.Marshal(map[string]any{
+		"providers": []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": "test"}}}}},
+		"models": []any{
+			map[string]any{"name": "chat", "provider": "scripted", "model": "chat", "type": "chat", "max_output_tokens": 1024, "context_window": 100000},
+			map[string]any{"name": "small", "provider": "scripted", "model": "small", "type": "chat", "max_output_tokens": 512, "context_window": 4096},
+		},
+		"chat_model":         "chat",
+		"compression_model":  "small",
+		"compression_prompt": customPrompt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := plugintest.New(t).Plugin(p).Config(p, string(configuration)).Admin("owner").AllowedInstances(p).Start()
+	chat, owner := plugintest.Group("compression-custom"), plugintest.User{ID: "owner"}
+	for i := 0; i < 3; i++ {
+		h.Text(chat, owner, fmt.Sprintf("/ask turn-%d %s", i, strings.Repeat("detail ", 1000))).RequireReply(t, "answer")
+	}
+	manual := h.Text(chat, owner, "/compact keep-id-42")
+	if len(manual.Sends) == 0 || !strings.Contains(manual.Sends[0].Text(), "Context processed") {
+		t.Fatalf("manual compaction failed: %+v", manual)
+	}
+	mu.Lock()
+	prompts := append([]string(nil), summarySystemPrompts...)
+	mu.Unlock()
+	if len(prompts) == 0 {
+		t.Fatal("expected at least one summary request")
+	}
+	for _, sys := range prompts {
+		if !strings.HasPrefix(sys, customPrompt) {
+			t.Fatalf("expected custom prompt to replace built-in instructions, got: %q", sys)
+		}
+		if strings.Contains(sys, "Summarize the supplied conversation records") {
+			t.Fatalf("built-in summary instructions leaked alongside custom prompt: %q", sys)
+		}
+		if !strings.Contains(sys, "keep-id-42") {
+			t.Fatalf("manual compaction focus missing from system prompt: %q", sys)
+		}
+	}
+}
+
 // requireModelUsage 逐模型核对真实 Core 在本次调用期间保存的请求数和输入用量。
 func requireModelUsage(t *testing.T, h *plugintest.Harness, from int64, model string, requests, input int) {
 	t.Helper()
