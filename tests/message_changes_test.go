@@ -14,17 +14,20 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/tool"
 	agent "github.com/AlonaBot/alonabot-agent"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
-// TestMessageChanges 从模型可见的上一轮回执取句柄，经 Core 原地编辑后再撤回。
+// TestMessageChanges 核对撤回的默认确认、显式放行、目录同步失败和恢复，编辑始终沿用原策略。
 func TestMessageChanges(t *testing.T) {
-	for _, policy := range []string{"default", "allow"} {
-		t.Run(policy, func(t *testing.T) { testMessageChanges(t, policy == "allow") })
+	for _, mode := range []string{"default", "allow", "unpublished", "recovered"} {
+		t.Run(mode, func(t *testing.T) { testMessageChanges(t, mode) })
 	}
 }
 
-func testMessageChanges(t *testing.T, allow bool) {
+func testMessageChanges(t *testing.T, mode string) {
+	allow := mode == "allow" || mode == "recovered"
 	updated := strings.Repeat("正文", 200) + "END"
 	sid := message.SID(plugintest.InstanceID, message.ChatGroup, "changes", "")
 	id := strings.Repeat("x", 1000)
@@ -80,9 +83,22 @@ func testMessageChanges(t *testing.T, allow bool) {
 	})
 	defer upstream.Close()
 	config := fmt.Sprintf(`{"providers":[{"custom":{"name":"s","protocol":"openai-compatible","base_url":%q,"api_keys":[{"key":"test"}]}}],"models":[{"name":"chat","provider":"s","model":"chat","type":"chat","max_output_tokens":1024}],"chat_model":"chat"}`, upstream.URL)
+	// 仅给故障实例附加无效声明，让 SDK 拒绝整份目录。
+	original := builtin.Operations
+	if mode == "unpublished" || mode == "recovered" {
+		builtin.Operations = append(slices.Clone(original), tool.OperationSpec{})
+	}
+	operations := builtin.Operations
 	p := agent.New()
+	builtin.Operations = original
 	h := plugintest.New(t).Plugin(p).Config(p, config).AllowedInstances(p).Capabilities("message.send", "message.edit", "message.delete", "message.buttons", "message.reference").Start()
 	chat, user := plugintest.Group("changes"), plugintest.User{ID: "alice"}
+	if mode == "recovered" {
+		// 先完整经历一次同步失败，再触发新一轮发现，待 Core 识别操作后才可配置策略。
+		h.Text(plugintest.Group("warmup"), user, "/ask warmup").RequireReply(t, "ok")
+		operations[len(operations)-1].Name = "test/recovered"
+		step.Store(0)
+	}
 	first := h.Text(chat, user, "/ask reply")
 	first.RequireReply(t, "ok")
 	if allow {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,9 +80,10 @@ func TextResult(text string) AgentToolResult {
 
 // Tool 固定本轮工具定义、执行来源和显式可见性，Core 操作键始终保留原值。
 type Tool struct {
-	confirm    bool // 有效策略要求交互确认。
-	Visibility Visibility
-	sanitize   func(string) string
+	confirm      bool // 有效策略要求交互确认。
+	forceConfirm bool // Core 尚未接收本地操作的默认确认声明。
+	Visibility   Visibility
+	sanitize     func(string) string
 
 	original   string // Core 完整服务名、agent/shell 或 mcp/<server>/<tool>，执行和确认始终使用它。
 	Definition provider.Tool
@@ -106,7 +108,8 @@ type Catalog struct {
 	called       map[string]bool // 本轮实际使用的工具，可独立于更早的历史条目继续执行。
 	retained     map[string]bool // 先前在同一目标与 Profile 下加载或调用的身份。
 	sanitize     func(string) string
-	policies     map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
+	policies     map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略。
+	unpublished  []toolapi.OperationSpec   // 本代次首次同步成功前，按内置声明补足默认确认。
 }
 
 // Contains 报告当前目录仍包含该操作，包括钩子的收窄结果。
@@ -143,6 +146,13 @@ func NewLocalResult(operation string, definition provider.Tool, run func(context
 	return Tool{original: operation, Definition: definition, Local: run, Visibility: VisibilityAlways}
 }
 
+// requiresConfirmation 仅在 Core 可能按未声明操作放行时强制执行内置确认要求。
+func (c *Catalog) requiresConfirmation(operation string) bool {
+	return slices.ContainsFunc(c.unpublished, func(spec toolapi.OperationSpec) bool {
+		return spec.Name == operation && spec.DefaultPolicy == toolapi.DefaultConfirm
+	})
+}
+
 // AddLocal 加入 Agent 自身执行的工具；策略禁止时不展示给模型。
 func (c *Catalog) AddLocal(tool Tool) {
 	operation := tool.original
@@ -150,6 +160,7 @@ func (c *Catalog) AddLocal(tool Tool) {
 		return
 	}
 	tool.confirm = c.policies[operation] == toolapi.PolicyConfirm
+	tool.forceConfirm = c.requiresConfirmation(operation)
 	tool.sanitize = c.sanitize
 	c.ByName[tool.Definition.Name] = tool
 	c.Definitions = append(c.Definitions, tool.Definition)
@@ -223,15 +234,21 @@ func (a *Reporter) ListTools(c DiscoveryContext, target string, interactive bool
 		tools = append(tools, additions...)
 	}
 
-	a.SyncOperations(c)
+	builtinsPublished := a.SyncOperations(c)
 
 	// 3. 统一分配模型可用名称，绑定当前目录的脱敏规则。
 	catalog := mapTools(tools)
+	if !builtinsPublished {
+		catalog.unpublished = a.Builtins
+	}
 	catalog.AccountID = accountID
 	catalog.policies = policies
 	catalog.sanitize = a.Sanitize
 	for name, tool := range catalog.ByName {
 		tool.sanitize = a.Sanitize
+		if tool.Local != nil {
+			tool.forceConfirm = catalog.requiresConfirmation(tool.original)
+		}
 		catalog.ByName[name] = tool
 	}
 

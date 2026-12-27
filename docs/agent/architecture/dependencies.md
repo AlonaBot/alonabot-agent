@@ -32,7 +32,7 @@
 | `mcp` | `environment`、`httpapi` |
 | `personas` | `httpapi` |
 | `provider/internal/transport` | `records` |
-| `tests` | 根 `agent`、`tests/modelservicecaller`、`memory`（解码历史记录） |
+| `tests` | 根 `agent`、`tests/modelservicecaller`、`memory`（解码历史记录）、`tools/builtin`（注入操作目录同步故障） |
 | 根 `i18n`、`environment`、`httpapi`、`records`、`tests/modelservicecaller`、`tests/mcptest` | 叶子包 |
 
 `provider/internal/transport` 通过 `records.Sent` 标记 HTTP 请求及状态码。`models` 将模型、耗时和用量交给 `records` 上报 Core。对话决策沿用 `RetryStream` 的记录，Gemini 批量向量改为逐条请求时合并上报一次。
