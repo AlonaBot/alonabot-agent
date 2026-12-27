@@ -4,7 +4,7 @@
 
 `BeforeRun` 和 `BeforeRequest` 只提供媒体模态、MIME、大小和文件名。替换消息时保持媒体所在位置和角色，Agent 沿用原授权。
 
-自动压缩（`auto`）和 `/compact`（`manual`，有 Session、无 RunID）沿用 `hook_allowed_plugins`。每批移出记录先同步调用 `compact.Before`，按 `compression_prompt`、用户重点、带插件 ID 的追加段落排列。后续插件可读前序贡献。裁剪（`trim`）忽略重点，摘要（`summary`）使用重点。检查点发布后、模型请求发出前同步调用 `compact.After`，裁剪时摘要为空；重置或更大检查点使本次发布作废时跳过通知。
+自动压缩（`auto`）和 `/compact`（`manual`，有 Session、无 RunID）沿用 `hook_allowed_plugins`。每批移出记录先同步调用 `compact.Before`；摘要基础指令在 `compression_prompt` 非空时直接替换内置提示词（留空沿用内置提示词），其后按用户重点、带插件 ID 的追加段落排列。后续插件可读前序贡献。裁剪（`trim`）忽略重点，摘要（`summary`）使用重点。检查点发布后、模型请求发出前同步调用 `compact.After`，裁剪时摘要为空；重置或更大检查点使本次发布作废时跳过通知。
 
 两个阶段只接收发言人、角色和带媒体占位及工具摘要的文本。小窗口回退可能再次压缩不同记录，同一请求仍只调用一次 `BeforeRequest`。本轮工具活动摘要跳过压缩钩子，内部摘要请求跳过 `BeforeRequest`、`OnResponse` 和修改钩子。
 

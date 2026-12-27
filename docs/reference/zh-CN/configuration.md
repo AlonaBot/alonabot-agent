@@ -41,7 +41,7 @@
 | `compression_mode` | string | "summary" | ✓ | 上下文压缩 |
 | `compression_model` | string | — | ✓ | 压缩模型 |
 | `compression_threshold` | int | 80 | ✓ | 压缩触发比例（%） |
-| `compression_prompt` | text | — | ✓ | 摘要保留重点 |
+| `compression_prompt` | text | — | ✓ | 压缩上下文提示词（非空替换内置提示词，留空使用内置提示词） |
 | `hook_allowed_plugins` | list | ["*"] | — | 执行 AI 钩子的插件 |
 | `datetime_prompt` | bool | true | ✓ | 在本轮输入后附加日期与时间 |
 | `timezone` | string | "" | ✓ | 时区 |

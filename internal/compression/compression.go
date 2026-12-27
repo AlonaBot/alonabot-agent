@@ -48,6 +48,7 @@ type Context struct {
 	RetainTools            func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
 	DeferredNames          []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
 	Focus                  string
+	extraPriorities        []string // 手动压缩重点与 compact.Before 钩子附加的保留要点，不覆盖基础摘要指令。
 	pending                []compactapi.Outcome
 	agent                  *Coordinator
 	ctx                    context.Context
@@ -447,10 +448,10 @@ func (s *Context) reduce(model *models.Model, target, needed int, force bool) (b
 			}
 			summaryContext := *s
 			if input.Focus != "" {
-				summaryContext.Policy.Prompt += "\nFor this manual compaction, preserve: " + input.Focus
+				summaryContext.extraPriorities = append(summaryContext.extraPriorities, "For this manual compaction, preserve: "+input.Focus)
 			}
 			for _, focus := range input.Contributions {
-				summaryContext.Policy.Prompt += "\n[" + focus.PluginID + "] " + focus.Text
+				summaryContext.extraPriorities = append(summaryContext.extraPriorities, "["+focus.PluginID+"] "+focus.Text)
 			}
 			summary, err := summaryContext.summarize(s.summaryModel(model), s.Summary, messages, target/summaryBudgetParts)
 			if err != nil {

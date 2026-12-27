@@ -75,7 +75,7 @@ alonabot plugin install --source AlonaBot/alonabot-agent --yes
 | `compression_mode` | 压缩方式：`truncate` 或 `summary` | `summary` |
 | `compression_model` | 压缩模型；留空沿用本次实际对话模型 | 未指定 |
 | `compression_threshold` | 输入预算占用触发百分比，51～99 | `80` |
-| `compression_prompt` | 摘要额外保留重点 | 未指定 |
+| `compression_prompt` | 自定义压缩上下文提示词（非空时替换内置摘要提示词，留空使用内置提示词） | 未指定 |
 | `triggers` | 自由对话触发方式：`mention`、`wake_word`、`private` | `["private", "mention"]` |
 | `wake_words` | 触发对话的唤醒词 | `[]` |
 | `member_sessions` | 按群成员分开保存会话 | `false` |
