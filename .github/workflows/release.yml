@@ -19,7 +19,33 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: refs/tags/${{ inputs.tag || github.ref_name }}
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+      - uses: AlonaBot/AlonaBot/.github/actions/package-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agent-${{ strategy.job-index }}
+          path: release-assets/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
   release:
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -32,7 +58,11 @@ jobs:
           persist-credentials: false
       - uses: AlonaBot/AlonaBot/.github/actions/go-environment@34c2e5f8a794ceda8f18843cfff898d57f505f8c
       - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@34c2e5f8a794ceda8f18843cfff898d57f505f8c
-      - uses: AlonaBot/AlonaBot/.github/actions/package-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: agent-*
+          path: release-assets
+          merge-multiple: true
       - uses: AlonaBot/AlonaBot/.github/actions/verify-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
