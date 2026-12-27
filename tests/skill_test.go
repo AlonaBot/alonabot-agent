@@ -101,7 +101,9 @@ func TestSkillFilesScriptsAndProfiles(t *testing.T) {
 			case "system":
 				system += message.Content
 			case "user":
-				results = nil
+				if !strings.HasPrefix(message.Content, currentTimePrefix) {
+					results = nil
+				}
 			case "tool":
 				results = append(results, message.Content)
 			}

@@ -44,7 +44,8 @@ type Context struct {
 	Compressing            func(*models.Model, provider.Request, int) // 进入压缩时发布本次请求的原始估算。
 	SkipAutomatic          bool                                       // 本轮自动摘要失败后，仅超预算时再次压缩。
 	Hooks                  CompactHooks
-	TurnContext            string                                                                                             // 本轮固定的笔记、用户档案、群聊发言人和时间，不写入历史或工具摘要。
+	TurnContext            string                                                                                             // 本轮输入后的参考资料，不写入历史或工具摘要。
+	RequestEnd             string                                                                                             // 每次推理的实时资料与时间，仅在组装请求时追加，避免改写工具历史前缀。
 	RetainTools            func([]agentmemory.Entry, []provider.Tool, []provider.Message) ([]provider.Tool, []string, string) // 候选历史缩减时移除失效工作集，保留本轮加载。
 	DeferredNames          []string                                                                                           // 最终请求经钩子和历史筛选后允许的延迟工具。
 	Focus                  string
@@ -219,7 +220,7 @@ func (s *Context) appendInput(messages, suffix []provider.Message) []provider.Me
 	return messages
 }
 
-// Build 依次组装固定前缀、摘要、历史、本轮输入和工具活动。配置了 RetainTools 时，根据保留的历史和工具活动重选工具并更新 DeferredNames。
+// Build 依次组装固定前缀、摘要、历史、本轮输入、工具活动和当前时间。配置了 RetainTools 时，根据保留的历史和工具活动重选工具并更新 DeferredNames。
 func (s *Context) Build(model *models.Model, prefix, suffix []provider.Message, request provider.Request, legacy bool) provider.Request {
 	messages := slices.Clone(prefix)
 	if !legacy && s.Summary != "" {
@@ -241,6 +242,9 @@ func (s *Context) Build(model *models.Model, prefix, suffix []provider.Message, 
 		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier tool activity]\n" + s.WorkingSummary})
 	}
 	request.Messages = append(messages, s.Working...)
+	if s.RequestEnd != "" {
+		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: s.RequestEnd})
+	}
 
 	return request
 }

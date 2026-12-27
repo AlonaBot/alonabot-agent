@@ -131,9 +131,10 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 		}
 		builtin.AddMessageTools(round, &catalog)
 		injections = runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search"))
-		system, turn := agenthooks.PromptSections(view, injections)
-		state.TurnContext = turn
-		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
+		sections := agenthooks.PromptSections(view, injections)
+		state.TurnContext = sections.Turn
+		state.RequestEnd = sections.RequestEnd
+		prefix = []provider.Message{{Role: provider.RoleSystem, Content: sections.System}}
 		if c.Config().Bool("tool_search") {
 			builtin.EnableSearch(&catalog)
 		}

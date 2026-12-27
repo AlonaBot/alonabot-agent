@@ -52,7 +52,7 @@ func (l Loop) Run(ctx context.Context, request provider.Request) error {
 			return err
 		}
 		if l.Turn != nil {
-			started, redirected := l.Turn.BeginModel(ctx, closing, &request, l.Catalog)
+			started, redirected := l.Turn.BeginModel(ctx, closing, &request)
 			if !started {
 				return l.stopReason
 			}

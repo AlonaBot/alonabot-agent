@@ -44,16 +44,7 @@ func AddMessageTools(r *messaging.Round, catalog *tools.Catalog) {
 	}))
 }
 
-// AddAttachments 扩充当前轮次的附件枚举，仅刷新仍在允许列表中的发送工具。
-func AddAttachments(r *messaging.Round, catalog *tools.Catalog, attachments map[string]message.MediaSource) {
-	if len(attachments) == 0 {
-		return
-	}
-	r.AddAttachments(attachments)
-	catalog.ReplaceDefinition(sendDefinition(r))
-}
-
-// sendDefinition 按当前轮次的目标声明和可用附件构建发送工具。
+// sendDefinition 按目标能力和权限构建发送工具，附件由执行时解析。
 func sendDefinition(r *messaging.Round) provider.Tool {
 	return provider.Tool{
 		Name:        SendMessageToolName,
@@ -69,7 +60,7 @@ func sendDescription(r *messaging.Round) string {
 	for _, format := range r.Formats() {
 		fmt.Fprintf(&out, " %s=%s", format.Name, format.Status)
 		if messaging.IsMediaFormat(format.Name) {
-			sources, unknown := r.MessageSources(format)
+			sources, unknown := r.SupportedSources(format)
 			if unknown {
 				fmt.Fprintf(&out, " sources=unknown (may try %s)", strings.Join(sources, ","))
 			} else {
@@ -78,7 +69,7 @@ func sendDescription(r *messaging.Round) string {
 		}
 		out.WriteByte(';')
 	}
-	out.WriteString(" Request recursive forward fields, combination details and platform extension formats through GetMessageFormat. Choose exactly one source listed for the format. attachment uses a path or generated image reference from this round. local_path uploads as media_ref, requires an interactive Core Admin and confirmation of the absolute path before reading; unknown media_ref support remains an attempt. The tool returns all physical delivery statuses and confirmed message_refs.")
+	out.WriteString(" Request recursive forward fields, combination details and platform extension formats through GetMessageFormat. Choose exactly one source listed for the format. Use attachment only with an input path or generated image reference already supplied in this round. local_path uploads as media_ref, requires an interactive Core Admin and confirmation of the absolute path before reading; unknown media_ref support remains an attempt. The tool returns all physical delivery statuses and confirmed message_refs.")
 	return out.String()
 }
 
@@ -90,7 +81,7 @@ func sendSchema(r *messaging.Round) json.RawMessage {
 		if !messaging.IsMediaFormat(format.Name) {
 			continue
 		}
-		available, _ := r.MessageSources(format)
+		available, _ := r.SupportedSources(format)
 		for _, name := range available {
 			if !slices.Contains(sources, name) {
 				sources = append(sources, name)
@@ -109,7 +100,7 @@ func sendSchema(r *messaging.Round) json.RawMessage {
 		"text":        map[string]any{"type": "string"},
 		"entities":    map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "UTF-16 entities; get text format for complete fields."},
 		"content":     map[string]any{"type": "string"},
-		"source":      messageSourceSchema(r, sources),
+		"source":      messageSourceSchema(sources),
 		"caption":     map[string]any{"type": "string"},
 		"filename":    map[string]any{"type": "string"},
 		"mime":        map[string]any{"type": "string"},
@@ -147,16 +138,11 @@ func sendSchema(r *messaging.Round) json.RawMessage {
 	return encoded
 }
 
-// messageSourceSchema 列出当前轮次可用的媒体来源，附件字段包含可引用的输入路径。
-func messageSourceSchema(r *messaging.Round, sources []string) map[string]any {
+// messageSourceSchema 只声明目标支持的来源，具体附件路径由输入和工具结果提供。
+func messageSourceSchema(sources []string) map[string]any {
 	properties := map[string]any{}
 	for _, name := range sources {
 		field := map[string]any{"type": "string", "minLength": 1}
-		if name == "attachment" {
-			if paths := r.AttachmentNames(); paths != nil {
-				field["enum"] = paths
-			}
-		}
 		properties[name] = field
 	}
 	return map[string]any{"type": "object", "properties": properties, "additionalProperties": false}

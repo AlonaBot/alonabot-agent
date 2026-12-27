@@ -151,7 +151,7 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 		result.Content = ""
 	}
 	if entry.EventHeader != "" {
-		result.Content = "[External history]\n" + entry.EventHeader + result.Content
+		result.Content = entry.EventHeader + result.Content + "\n[End of external history message]"
 	}
 	attached := make([]bool, len(entry.Images))
 

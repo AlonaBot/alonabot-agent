@@ -123,19 +123,6 @@ func (c *Catalog) AddLocal(tool Tool) {
 	c.Definitions = append(c.Definitions, tool.Definition)
 }
 
-// ReplaceDefinition 仅更新当前可见工具的定义，保留其执行入口和策略。
-func (c *Catalog) ReplaceDefinition(definition provider.Tool) {
-	for i, current := range c.Definitions {
-		if current.Name == definition.Name {
-			c.Definitions[i] = definition
-			tool := c.ByName[definition.Name]
-			tool.Definition = definition
-			c.ByName[definition.Name] = tool
-			return
-		}
-	}
-}
-
 // DiscoveryContext 提供工具发现所需的当前配置和目标适配器。
 type DiscoveryContext interface {
 	context.Context
