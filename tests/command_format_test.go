@@ -63,7 +63,7 @@ func TestCommandMarkdownFormatting(t *testing.T) {
 	if len(modelsRes.Sends) != 1 || modelsRes.Sends[0].Err != nil {
 		t.Fatalf("/provider sends = %+v", modelsRes.Sends)
 	}
-	wantModels := "### Available Chat Models\n\n- chat-a (current)\n- chat-b"
+	wantModels := "Available Chat Models\n\n- chat-a (current)\n- chat-b"
 	if got := modelsRes.Sends[0].Text(); got != wantModels {
 		t.Fatalf("/provider reply =\n%s\nwant:\n%s", got, wantModels)
 	}
@@ -77,7 +77,7 @@ func TestCommandMarkdownFormatting(t *testing.T) {
 	if len(unknownProfile.Sends) != 1 || unknownProfile.Sends[0].Err != nil {
 		t.Fatalf("/profile nope sends = %+v", unknownProfile.Sends)
 	}
-	if got := unknownProfile.Sends[0].Text(); !strings.Contains(got, "Unknown profile: nope.") || !strings.Contains(got, "### Available Profiles") {
+	if got := unknownProfile.Sends[0].Text(); !strings.Contains(got, "Unknown profile: nope.") || !strings.Contains(got, "Available Profiles\n\n- ") {
 		t.Fatalf("/profile nope reply = %q", got)
 	}
 

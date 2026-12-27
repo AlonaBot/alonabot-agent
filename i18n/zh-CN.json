@@ -194,7 +194,7 @@
     "agent.status.percent": "（{value}%）",
     "agent.status.pending": "尚未选定",
     "agent.status.changed": "{actual}（原目标：{target}）",
-    "agent.status.current": "### 当前任务\n\n- **RunID**：{run} · {phase}\n- **模型**：{model}\n- **思考等级**：{level}\n- **本人后续排队**：{count}\n- {context}",
+    "agent.status.current": "**当前任务**\n\n- **RunID**：{run} · {phase}\n- **模型**：{model}\n- **思考等级**：{level}\n- **本人后续排队**：{count}\n- {context}",
     "agent.status.unavailable": "**上下文**：暂无上下文估算",
     "agent.status.unknown": "上限未知",
     "agent.status.history": "**历史估算**：{used} / {limit} Token{percentage}",

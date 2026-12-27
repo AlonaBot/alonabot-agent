@@ -172,7 +172,7 @@ func usage(c *sdk.CommandContext, args usageArguments) error {
 		return reply.Markdown(c, c.T("agent.usage.empty"))
 	}
 	blocks := []string{
-		"### " + reply.Escape(c.T("agent.usage.title", "days", strconv.Itoa(days))),
+		"**" + reply.Escape(c.T("agent.usage.title", "days", strconv.Itoa(days))) + "**",
 		usageTotals(c, response.Requests, response.Tokens, "- "),
 	}
 	if len(response.Models) > 0 {
@@ -181,7 +181,7 @@ func usage(c *sdk.CommandContext, args usageArguments) error {
 			item := "- " + reply.InlineCode(m.Provider+"/"+m.Model) + "\n" + usageTotals(c, m.Requests, m.Tokens, "  - ")
 			modelItems = append(modelItems, item)
 		}
-		blocks = append(blocks, "### "+reply.Escape(c.T("agent.usage.by_model")), strings.Join(modelItems, "\n"))
+		blocks = append(blocks, "**"+reply.Escape(c.T("agent.usage.by_model"))+"**", strings.Join(modelItems, "\n"))
 	}
 	return reply.Markdown(c, strings.Join(blocks, "\n\n"))
 }

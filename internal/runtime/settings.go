@@ -194,7 +194,7 @@ func (a *Engine) selectModel(c *sdk.CommandContext, args selectionArgs) error {
 	return agentpersonas.SetProfile(c, "chat_model", name)
 }
 
-// formatOptionList 构造带标题的 Markdown 选项列表，并标注当前生效的选项。
+// formatOptionList 构造带粗体标题的 Markdown 选项列表，并标注当前生效的选项。
 func formatOptionList(c *sdk.CommandContext, titleKey string, items []string, current string) string {
 	lines := make([]string, 0, len(items))
 	for _, item := range items {
@@ -204,5 +204,5 @@ func formatOptionList(c *sdk.CommandContext, titleKey string, items []string, cu
 		}
 		lines = append(lines, line)
 	}
-	return "### " + reply.Escape(c.T(titleKey)) + "\n\n" + strings.Join(lines, "\n")
+	return "**" + reply.Escape(c.T(titleKey)) + "**\n\n" + strings.Join(lines, "\n")
 }

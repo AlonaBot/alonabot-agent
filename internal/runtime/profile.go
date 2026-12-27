@@ -39,7 +39,7 @@ func (a *Engine) selectProfile(c *sdk.CommandContext, args selectionArgs) error 
 				for _, item := range names {
 					items = append(items, "- "+reply.InlineCode(item))
 				}
-				return reply.Markdown(c, c.T("agent.unknown_profile", "name", reply.InlineCode(name))+"\n\n### "+reply.Escape(c.T("agent.profiles.title"))+"\n\n"+strings.Join(items, "\n"))
+				return reply.Markdown(c, c.T("agent.unknown_profile", "name", reply.InlineCode(name))+"\n\n**"+reply.Escape(c.T("agent.profiles.title"))+"**\n\n"+strings.Join(items, "\n"))
 			}
 		}
 		if _, err := agentpersonas.ProfileAssign.Call(c, &pb.ProfileAssignRequest{ProfileId: id}); err != nil {

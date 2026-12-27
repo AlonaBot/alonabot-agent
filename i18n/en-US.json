@@ -194,7 +194,7 @@
     "agent.status.percent": " ({value}%)",
     "agent.status.pending": "not selected yet",
     "agent.status.changed": "{actual} (target: {target})",
-    "agent.status.current": "### Current Task\n\n- **RunID**: {run} · {phase}\n- **Model**: {model}\n- **Thinking**: {level}\n- **Your follow-ups**: {count}\n- {context}",
+    "agent.status.current": "**Current Task**\n\n- **RunID**: {run} · {phase}\n- **Model**: {model}\n- **Thinking**: {level}\n- **Your follow-ups**: {count}\n- {context}",
     "agent.status.unavailable": "**Context**: estimate unavailable",
     "agent.status.unknown": "unknown",
     "agent.status.history": "**Estimated history**: {used} / {limit} tokens{percentage}",
