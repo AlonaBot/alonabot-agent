@@ -3,7 +3,7 @@ set -eu
 skill=$1
 shift
 repository=https://github.com/AlonaBot/agent-evals.git
-revision=6f3b8f9a3c02220a000788e4ceb3ed07ed7e5ddc
+revision=481d28fddc04e8f4d26702a91733fce9b3b849bf
 export AGENT_DIR=$(cd "$(dirname "$0")/../../.." && pwd -P)
 if [ -n "${AGENT_EVALS_DIR:-}" ]; then
     root=$(cd "$AGENT_EVALS_DIR" && pwd -P)
