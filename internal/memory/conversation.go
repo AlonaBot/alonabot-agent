@@ -6,10 +6,14 @@ import (
 	"fmt"
 
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // RichCategory 标记 SendMessage 写入的历史条目，正文为格式摘要与投递回执，不是模型的原话。
 const RichCategory = "rich"
+
+// EditCategory 保存原地编辑确认后的完整正文，MessageRefs 只含原消息句柄。
+const EditCategory = "edit"
 
 // 助手条目的投递状态；完整送达时省略。
 const (
@@ -50,7 +54,7 @@ func (e Entry) ModelText() string {
 	}
 }
 
-// ReadConversation 分页读取 Core 会话原始条目并保留序号，模型可见范围交由压缩器选择。
+// ReadConversation 分页读取 Core 会话，按编辑回执重建可见正文，保留序号供压缩器选择范围。
 func ReadConversation(ctx context.Context, key string) ([]Entry, error) {
 	var recent []Entry
 	var from uint64
@@ -72,7 +76,27 @@ func ReadConversation(ctx context.Context, key string) ([]Entry, error) {
 		}
 		from = next
 	}
+	applyEdits(recent)
 	return recent, nil
+}
+
+// applyEdits 从后向前保留同一账号及句柄的最后一次编辑。引用快照和多条投递合并的正文无法逐条替换，保留原始上下文。
+func applyEdits(entries []Entry) {
+	type target struct{ account, ref string }
+	edited := make(map[target]bool)
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := &entries[i]
+		if e.Role != provider.RoleAssistant || len(e.MessageRefs) != 1 {
+			continue
+		}
+		key := target{e.MessageAccount, e.MessageRefs[0]}
+		if edited[key] {
+			e.Content, e.Category, e.DeliveryStatus = "", "", ""
+			e.MessageRefs = nil
+		} else if e.Category == EditCategory {
+			edited[key] = true
+		}
+	}
 }
 
 // Checkpoint 标记同一压缩模式已覆盖的最后一个 Core 历史序号。

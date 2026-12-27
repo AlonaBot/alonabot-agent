@@ -275,3 +275,74 @@ func TestEmptyReplyAfterEdit(t *testing.T) {
 		})
 	}
 }
+
+// TestEditHistory 跨轮检查原消息的最新正文，失败的编辑不得覆盖已确认的版本。
+func TestEditHistory(t *testing.T) {
+	updated := strings.Repeat("完整正文", 150) + "END"
+	var step atomic.Int32
+	var original atomic.Value
+	upstream := scriptedProvider(func(w http.ResponseWriter, req *http.Request) {
+		var request struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		text := ""
+		n := step.Add(1)
+		switch n {
+		case 1:
+			text = "original-body"
+		case 2:
+			writeMessageCall(t, w, n, "EditMessage", fmt.Sprintf(`{"message_ref":%q,"text":%q}`, original.Load(), updated))
+			return
+		case 4, 6:
+			ref := original.Load().(string)
+			var edits int
+			for _, m := range request.Messages {
+				if strings.Contains(m.Content, "original-body") || strings.Contains(m.Content, "unconfirmed-body") || strings.Contains(m.Content, `[Message delivery] message_refs=["`+ref+`"]`) {
+					t.Errorf("stale or unconfirmed delivery: %s", m.Content)
+				}
+				if strings.Contains(m.Content, `[Edited] message_refs=["`+ref+`"]`+"\n"+updated) && m.Role == "user" {
+					edits++
+				}
+			}
+			if edits != 1 {
+				t.Errorf("step %d: found %d complete edits for %q", n, edits, ref)
+			}
+			if n == 4 {
+				writeMessageCall(t, w, n, "EditMessage", fmt.Sprintf(`{"message_ref":%q,"text":"unconfirmed-body"}`, ref))
+				return
+			}
+			text = "verified"
+		case 5:
+			text = "rejected"
+		}
+		if _, err := fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"content":%q},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n", text); err != nil {
+			t.Error(err)
+		}
+	})
+	defer upstream.Close()
+	p := agent.New()
+	h := plugintest.New(t).Plugin(p).Config(p, messageChangeConfig(upstream.URL)).AllowedInstances(p).Capabilities("message.send", "message.edit").Operations(plugintest.Behavior{Edit: func(_ context.Context, call plugintest.Call) (*message.SendResult, *errcode.Error) {
+		if call.Chain.Text() == "unconfirmed-body" {
+			return &message.SendResult{Status: message.SendRejected}, errcode.PermissionDenied.New("edit denied")
+		}
+		return call.SendResult, nil
+	}}).Start()
+	chat, user := plugintest.Group("changes"), plugintest.User{ID: "alice"}
+	first := h.Text(chat, user, "/ask send")
+	first.RequireReply(t, "original-body")
+	original.Store(first.Sends[0].Result.Ref())
+	second := h.Text(chat, user, "/ask edit")
+	if len(second.Sends) != 1 || second.Sends[0].Edited != first.Sends[0].Result.Ref() || second.Sends[0].Text() != updated {
+		t.Fatalf("unexpected edit: %+v", second.Sends)
+	}
+	third := h.Text(chat, user, "/ask edit again")
+	if len(third.Sends) != 2 || third.Sends[0].Err == nil {
+		t.Fatalf("expected rejected edit: %+v", third.Sends)
+	}
+	h.Text(chat, user, "/ask check").RequireReply(t, "verified")
+}

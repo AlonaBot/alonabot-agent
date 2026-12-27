@@ -30,7 +30,8 @@ func finishRound(h *hooks.Run, round *messaging.Round, err error) (bool, string,
 		delivered = delivered || result.Session == h.Meta.Session && (result.Status == message.SendAccepted || result.Status == message.SendPartial)
 	}
 	for i := range round.ToolCalls {
-		if round.ToolCalls[i].Name == builtin.SendMessageToolName {
+		switch round.ToolCalls[i].Name {
+		case builtin.SendMessageToolName, builtin.EditMessageToolName:
 			round.ToolCalls[i].ArgsSummary = ""
 		}
 	}

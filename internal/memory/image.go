@@ -146,12 +146,17 @@ func StoredImages(ctx context.Context, db *gorm.DB, session string, count uint64
 func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.Message {
 	records := ToolCallSummary(entry.ToolCalls)
 	result := provider.Message{Role: entry.Role, Content: entry.ModelText()}
-	if entry.Category == RichCategory {
+	switch entry.Category {
+	case EditCategory:
+		records = fmt.Sprintf("\n[Edited] message_refs=%q\n%s", entry.MessageRefs, result.Content) + records
+		result.Content = ""
+	case RichCategory:
 		records = "\n[Message delivery] " + result.Content + records
 		result.Content = ""
-	}
-	if entry.Role == provider.RoleAssistant && entry.Category != RichCategory && len(entry.MessageRefs) > 0 {
-		records = fmt.Sprintf("\n[Message delivery] message_refs=%q", entry.MessageRefs) + records
+	default:
+		if entry.Role == provider.RoleAssistant && len(entry.MessageRefs) > 0 {
+			records = fmt.Sprintf("\n[Message delivery] message_refs=%q", entry.MessageRefs) + records
+		}
 	}
 	if len(entry.DeletedRefs) > 0 {
 		records += fmt.Sprintf("\n[Deleted] message_refs=%q", entry.DeletedRefs)

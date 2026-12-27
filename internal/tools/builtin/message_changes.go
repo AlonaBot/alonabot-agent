@@ -10,6 +10,9 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
+// EditMessageToolName 标识原地编辑工具，供历史记录移除正文参数摘要。
+const EditMessageToolName = "EditMessage"
+
 const targetInstructions = " Use only full message_refs from the current event, readable quote, confirmed delivery or group history. Verify the sender and content first. Query history if unclear, then ask the user if still ambiguous. Never guess IDs or retry unknown results."
 
 func addMessageChanges(r *messaging.Round, catalog *tools.Catalog) {
@@ -26,7 +29,7 @@ func addMessageChanges(r *messaging.Round, catalog *tools.Catalog) {
 		}
 		return r.DeleteMessage(approve, input.Refs)
 	}))
-	catalog.AddLocal(tools.NewLocalResult(editMessageOperation, provider.Tool{Name: "EditMessage", Description: "Edit the text of one message in place. Never delete and resend when editing is unavailable." + targetInstructions, InputSchema: json.RawMessage(`{"type":"object","properties":{"message_ref":{"type":"string"},"text":{"type":"string","minLength":1}},"required":["message_ref","text"],"additionalProperties":false}`)}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (tools.AgentToolResult, error) {
+	catalog.AddLocal(tools.NewLocalResult(editMessageOperation, provider.Tool{Name: EditMessageToolName, Description: "Edit the text of one message in place. Never delete and resend when editing is unavailable." + targetInstructions, InputSchema: json.RawMessage(`{"type":"object","properties":{"message_ref":{"type":"string"},"text":{"type":"string","minLength":1}},"required":["message_ref","text"],"additionalProperties":false}`)}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (tools.AgentToolResult, error) {
 		var input struct {
 			Ref  string `json:"message_ref"`
 			Text string `json:"text"`

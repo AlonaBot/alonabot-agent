@@ -167,6 +167,7 @@ func (r *Round) EditMessage(approve tools.Approval, ref, text string) (tools.Age
 	outcome := r.editReceipt(ref, result, err)
 	// 仅原消息已确认更新时计入本轮投递，后续任务仍由模型继续处理。
 	if !outcome.IsError {
+		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.EditCategory, MessageAccount: r.accountID, MessageRefs: []string{ref}, Content: text})
 		r.OnDelivery(SentDelivery(text, result, err))
 	}
 	return outcome, nil
