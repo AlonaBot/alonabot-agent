@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/reply"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
@@ -24,7 +25,7 @@ import (
 // compressionFailure 记录上下文压缩原因并回复用户，返回实际回复结果。
 func compressionFailure(c *sdk.ContinuationContext, err error) error {
 	slog.Error("Agent could not process conversation context", "error", err)
-	return c.Reply(models.FormatErrorSummary(c, "agent.compression_error", err))
+	return reply.Markdown(c, models.FormatErrorSummary(c, "agent.compression_error", err))
 }
 
 // compact 按用户指定的保留重点手动压缩当前会话。
@@ -34,7 +35,7 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 	focus := commandText(args.Focus)
 	c.StopPropagation()
 	if !turn.ManagesHistory(c) {
-		return c.Reply(c.T("agent.missed"))
+		return reply.Markdown(c, c.T("agent.missed"))
 	}
 
 	return c.Continue(func(c *sdk.ContinuationContext) error {
@@ -42,7 +43,7 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 		// focus 在 truncate 模式下被拒绝，summary 模式下追加到摘要提示。
 		model := a.Models.Model(c.Config().String("chat_model"))
 		if model == nil || model.ModelType != agentconfig.ModelChat {
-			return c.Reply(c.T("agent.no_model"))
+			return reply.Markdown(c, c.T("agent.no_model"))
 		}
 
 		db, err := gormdb.Open(c)
@@ -79,7 +80,7 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 
 		if focus != "" {
 			if state.Policy.Mode == agentconfig.CompressionTruncate {
-				return c.Reply(c.T("agent.compact_focus"))
+				return reply.Markdown(c, c.T("agent.compact_focus"))
 			}
 			state.Focus = focus
 		}
@@ -150,8 +151,8 @@ func (a *Engine) compact(c *sdk.CommandContext, args struct {
 		after := a.Compression.Estimate(model, prepared)
 
 		if after == before {
-			return c.Reply(c.T("agent.compact_unchanged"))
+			return reply.Markdown(c, c.T("agent.compact_unchanged"))
 		}
-		return c.Reply(c.T("agent.compacted", "mode", c.T("agent.compression_"+state.Policy.Mode), "before", before, "after", after))
+		return reply.Markdown(c, c.T("agent.compacted", "mode", reply.Escape(c.T("agent.compression_"+state.Policy.Mode)), "before", before, "after", after))
 	})
 }

@@ -1,11 +1,13 @@
 package runtime
 
 import (
+	"strconv"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentpersonas "github.com/AlonaBot/alonabot-agent/internal/personas"
+	"github.com/AlonaBot/alonabot-agent/internal/reply"
 )
 
 // Profile 命令接受的默认配置名称。
@@ -33,7 +35,11 @@ func (a *Engine) selectProfile(c *sdk.CommandContext, args selectionArgs) error 
 				}
 			}
 			if id == "" {
-				return c.Reply(c.T("agent.unknown_profile", "name", name, "names", strings.Join(names, ", ")))
+				items := make([]string, 0, len(names))
+				for _, item := range names {
+					items = append(items, "- "+reply.InlineCode(item))
+				}
+				return reply.Markdown(c, c.T("agent.unknown_profile", "name", reply.InlineCode(name))+"\n\n**"+reply.Escape(c.T("agent.profiles.title"))+"**\n\n"+strings.Join(items, "\n"))
 			}
 		}
 		if _, err := agentpersonas.ProfileAssign.Call(c, &pb.ProfileAssignRequest{ProfileId: id}); err != nil {
@@ -44,5 +50,5 @@ func (a *Engine) selectProfile(c *sdk.CommandContext, args selectionArgs) error 
 	if err != nil {
 		return err
 	}
-	return c.Reply(c.T("agent.profile_current", "name", response.Profile.Name, "sessions", response.Profile.Sessions))
+	return reply.Markdown(c, c.T("agent.profile_current", "name", reply.InlineCode(response.Profile.Name), "sessions", strconv.FormatUint(response.Profile.Sessions, 10)))
 }
