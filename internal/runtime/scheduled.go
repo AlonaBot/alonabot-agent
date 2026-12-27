@@ -44,6 +44,9 @@ func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) 
 		sid, err = agentmessaging.ResolveTelegramTaskSID(c, sid)
 	}
 	if err == nil {
+		err = turn.CheckSession(c, sid)
+	}
+	if err == nil {
 		task.Target.SID = sid
 		err = a.runScheduled(c, key, task)
 	}

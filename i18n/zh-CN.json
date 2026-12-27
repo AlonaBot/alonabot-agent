@@ -66,7 +66,7 @@
     "agent.tip.persona": "管理员可发送 `/persona` 查看并切换当前配置文件的人格。",
     "agent.tip.provider": "管理员可发送 `/provider` 查看可用模型并切换当前对话模型。",
     "agent.tip.profile": "管理员可发送 `/profile` 查看或切换当前会话绑定的配置文件。",
-    "agent.tip.agent_toggle": "管理员可用 `/agent on` 和 `/agent off` 快速开关当前配置文件的自由对话。",
+    "agent.tip.agent_toggle": "管理员可用 `/agent on` 和 `/agent off` 为当前配置文件下的所有会话启停 Agent。",
     "agent.think.current": "模型 {model} 当前思考等级：**{level}**；可选：{levels}。",
     "agent.think.selected": "已将 {model} 的思考等级设为 **{level}**。",
     "agent.think.reset": "已恢复 {model} 的默认思考等级：**{level}**。",
@@ -89,9 +89,16 @@
     "agent.models.title": "可用对话模型",
     "agent.models.empty": "暂无可用对话模型。",
     "agent.unknown_model": "找不到对话模型：{name}。",
-    "agent.profile_updated": "已更新配置文件：{name}（**{sessions}** 个会话）。",
-    "agent.profile_reloading": "Agent 即将重载。",
-    "agent.profile_current": "当前配置文件：{name}（**{sessions}** 个会话）。",
+    "agent.enabled": "已开启「{name}」配置文件的 Agent（{sessions} 个会话）。",
+    "agent.disabled": "已关闭「{name}」配置文件的 Agent（{sessions} 个会话）。",
+    "agent.profile_current": "当前配置文件为「{name}」。",
+    "agent.profile_selected": "已切换到「{name}」配置文件。",
+    "agent.profile_default_persona": "「{name}」的人格已切换为「{value}」。",
+    "agent.profile_default_persona_pending": "「{name}」的人格将切换为「{value}」。",
+    "agent.profile_chat_model": "「{name}」的对话模型已切换为「{value}」。",
+    "agent.profile_chat_model_pending": "「{name}」的对话模型将切换为「{value}」。",
+    "agent.profile_upgrade": "当前 Core 版本不支持切换 Agent，请先更新 Core。",
+    "agent.profile_error": "配置文件操作出错，{reason}",
     "agent.profiles.title": "可用配置文件",
     "agent.unknown_profile": "找不到配置文件：{name}。",
     "pages.search": "搜索",
@@ -298,10 +305,10 @@
       "description": "向 Agent 提问"
     },
     "agent on": {
-      "description": "开启当前配置文件的自由对话"
+      "description": "为当前配置文件下的所有会话开启 Agent"
     },
     "agent off": {
-      "description": "关闭当前配置文件的自由对话"
+      "description": "为当前配置文件下的所有会话关闭 Agent"
     },
     "persona": {
       "description": "列出人格或为当前配置文件选择人格"
@@ -887,8 +894,8 @@
       "description": "图像转述提示词"
     },
     "triggers": {
-      "description": "自由对话触发方式",
-      "hint": "默认开启私聊与群聊提及或回复。清空全部触发方式可关闭自由对话。",
+      "description": "自动回复触发方式",
+      "hint": "留空时仅关闭自动回复，仍可用 /ask 提问。",
       "labels": [
         "群聊提及或回复",
         "唤醒词",
@@ -902,9 +909,9 @@
     "merge_quiet_seconds": {"description": "合并安静等待（秒）", "hint": "每条同人消息重新计时。个人助手建议 1.5 秒，生产力建议 2 秒。"},
     "merge_max_seconds": {"description": "合并最长等待（秒）", "hint": "从首条消息起算。个人助手和生产力均建议 10 秒。"},
     "follow_up_seconds": {"description": "群内免 @ 追补窗口（秒）", "hint": "从执行开始仅发起人有效，0 关闭。仅上报点名事件的平台无法免 @。个人助手私聊沿用触发规则，生产力建议 30 秒。"},
-    "busy_policy": {"description": "忙碌策略", "hint": "个人助手建议 auto，生产力建议 steer。queue 独立排队，interrupt 优先重发等待中的请求。"},
-    "usage_enabled": {"description": "开放 /usage", "hint": "允许用户查询本人在当前实例的模型用量。"},
-    "advanced_controls": {"description": "向普通用户开放高级控制", "hint": "允许普通用户通过 /busy 保存本人在本会话的策略。"},
+    "busy_policy": {"description": "默认忙碌策略", "hint": "优先使用成员在当前会话中设置的策略。"},
+    "usage_enabled": {"description": "允许查询本人用量（/usage）", "hint": "允许用户查询本人在当前实例的模型用量。"},
+    "advanced_controls": {"description": "允许普通成员使用 /busy", "hint": "允许普通用户通过 /busy 保存本人在本会话的策略。"},
     "respond_to_bare_mention": {"description": "响应群聊中的纯点名"},
     "show_group_name": {"description": "向模型显示群名"},
     "datetime_prompt": {"description": "在本轮输入后附加日期与时间"},

@@ -1107,8 +1107,8 @@
   },
   "triggers": {
     "type": "list",
-    "description": "Free conversation triggers",
-    "hint": "Private chats and group mentions or replies are enabled by default. Clear all triggers to disable free conversation.",
+    "description": "Automatic reply triggers",
+    "hint": "Leave empty to stop automatic replies. You can still use /ask.",
     "options": [
       "mention",
       "wake_word",
@@ -1167,8 +1167,8 @@
   },
   "busy_policy": {
     "type": "string",
-    "description": "Busy policy",
-    "hint": "Personal: auto. Productivity: steer. Use queue for separate turns or interrupt to restart pending requests.",
+    "description": "Default busy policy",
+    "hint": "Personal settings for this chat take precedence.",
     "default": "auto",
     "profile": true,
     "options": [
