@@ -19,7 +19,10 @@ const (
 
 // Entry 保存 Core 会话条目及安全工具调用摘要；Category 沿用已发布的 kind JSON 键，Seq 仅供本轮校验。
 type Entry struct {
-	EventHeader    string            `json:"event_header,omitempty"` // 事件身份与外部显示字段，独立于原始正文。
+	MessageAccount string            `json:"message_account,omitempty"` // 消息句柄所属的机器人账号，独立于可见文本。
+	MessageRefs    []string          `json:"message_refs,omitempty"`    // 入站、可读引用或平台已确认的投递。
+	DeletedRefs    []string          `json:"deleted_refs,omitempty"`    // 已确认撤回的目标，防止历史重放重新启用。
+	EventHeader    string            `json:"event_header,omitempty"`    // 事件身份与外部显示字段，独立于原始正文。
 	Role           string            `json:"role"`
 	Category       string            `json:"kind,omitempty"`
 	Speaker        string            `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。

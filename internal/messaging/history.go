@@ -15,6 +15,7 @@ func (r *Round) RecordBody(deliveries ...turnapi.Delivery) {
 	entry := memory.Entry{Role: provider.RoleAssistant}
 	for _, delivery := range deliveries {
 		entry.Content += delivery.Accepted
+		entry.MessageRefs = append(entry.MessageRefs, delivery.Messages...)
 		if delivery.Unknown {
 			entry.DeliveryStatus = memory.DeliveryUnknown
 		} else if delivery.Failure != nil && entry.DeliveryStatus == "" {
@@ -22,12 +23,17 @@ func (r *Round) RecordBody(deliveries ...turnapi.Delivery) {
 		}
 	}
 	if entry.Content != "" || entry.DeliveryStatus != "" {
+		entry.MessageAccount = r.accountID
+		r.RememberMessages(r.accountID, entry.MessageRefs)
 		r.History = append(r.History, entry)
 	}
 }
 
 // recordRich 只把确认接受的富消息片段写入聊天历史。
 func (r *Round) recordRich(parts deliveryParts, receipt Receipt) {
+	refs := receipt.Confirmed
+	r.RememberMessages(r.accountID, refs)
+
 	// 1. 部分成功时按物理回执匹配原始片段。同一片段有未确认的操作时，无法推断送达的子串。
 	if !receipt.Accepted() {
 		if receipt.Status != receiptPartial {
@@ -42,7 +48,7 @@ func (r *Round) recordRich(parts deliveryParts, receipt Receipt) {
 	}
 
 	// 2. 保存格式摘要及已接受操作的回执。
-	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.RichCategory, Content: parts.summary() + "\n" + MessageJSON(receipt)})
+	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.RichCategory, MessageAccount: r.accountID, MessageRefs: refs, Content: parts.summary() + "\n" + MessageJSON(receipt)})
 }
 
 // RecordTools 将本轮所有调用按执行顺序附加到最后一个 assistant 条目，纯工具轮次也保存记录。
@@ -58,7 +64,7 @@ func (r *Round) RecordTools() {
 
 // FormattingInstructions 返回独立于用户人格的目标排版指引。
 func (r *Round) FormattingInstructions() string {
-	text := "The response body is your reply and is sent automatically to the current chat. Use SendMessage only for rich messages such as media, buttons, quotes or forwards. Do not repeat content already sent. In group chats, check the latest speaker_id before replying. Apply each reply style request (language, length, format) only to the person who made it unless they explicitly say it applies to everyone. Default to the current speaker's language, even if you just replied to someone else in another language. Use actual newline characters (\\n) directly in the response body for paragraphs and line-by-line lists. Adjacent text parts in SendMessage concatenate inline; put needed newlines inside a single text part."
+	text := "The response body is your reply and is sent automatically to the current chat. Use SendMessage only for rich messages such as media, mentions, buttons, quotes or forwards. When an image or rich message completes the answer, call SendMessage alone with terminate=true and no body. For progress or intermediate sends, omit terminate or set it to false. Send exactly the requested number of messages. For an image-only request send just the image. Do not repeat delivered content or add a redundant confirmation. In groups, check the latest speaker_id. When the addressee needs clarification, prefer a real mention part with their platform user_id. Otherwise mentions and quotes are optional. Apply each reply style request (language, length, format) only to the person who made it unless they explicitly say it applies to everyone. Default to the current speaker's language, even if you just replied to someone else in another language. Use actual newline characters (\\n) directly in the response body for paragraphs and line-by-line lists. Adjacent text parts in SendMessage concatenate inline; put needed newlines inside a single text part."
 	for _, format := range r.description.Formats {
 		if format.Name == string(message.StandardMarkdown) && format.Status == message.SupportUnsupported {
 			return text + " This target declares markdown=unsupported. Write plain text with actual newlines; avoid Markdown syntax."

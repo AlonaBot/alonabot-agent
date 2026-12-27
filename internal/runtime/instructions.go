@@ -11,6 +11,9 @@ import (
 // runtimeInjections 按当前目标格式和搜索模式追加基础指引与轻量工具目录。
 func runtimeInjections(injections []hook.Injection, round *messaging.Round, catalog *tools.Catalog, search bool) []hook.Injection {
 	injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Key: "formatting", Text: round.FormattingInstructions()})
+	if catalog.HasTool("EditMessage") || catalog.HasTool("DeleteMessage") {
+		injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Key: "message_operations", Text: "Before editing or deleting, verify the full message_ref, chat and account from the incoming message, quote, delivery receipts or history. Look up missing context and ask if the target remains ambiguous. Use EditMessage or DeleteMessage only when available and authorized. Check each result and report partial failures or unknown outcomes. Do not retry uncertain operations."})
+	}
 	if definitions := round.RetainedFormatInstructions(); definitions != "" && catalog.Contains(builtin.MessageFormatOperation) {
 		injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Key: "known_formats", Text: definitions})
 	}

@@ -14,8 +14,9 @@ import (
 
 // adapterSource 固定当前目标在本轮的动作调用入口及可读模型名称。
 type adapterSource struct {
-	call func(json.RawMessage) (json.RawMessage, error)
-	base string
+	target string
+	call   func(json.RawMessage) (json.RawMessage, error)
+	base   string
 }
 
 // adapterTools 只为可信显式目标提供每个动作的最高可用版本，不改变独立 RPC 能调用的工具范围。
@@ -52,7 +53,8 @@ func adapterTools(c interface {
 		action := actions[i]
 		key := adapterops.ActionOperation(action.Name)
 		source := &adapterSource{
-			base: "adapter__" + normalizedToolName(action.Name),
+			target: target,
+			base:   "adapter__" + normalizedToolName(action.Name),
 			call: func(args json.RawMessage) (json.RawMessage, error) {
 				return client.Call(action.Name, action.Version, args)
 			},

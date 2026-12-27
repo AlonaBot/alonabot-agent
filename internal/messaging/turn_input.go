@@ -15,13 +15,15 @@ import (
 
 // TurnInput 汇集会话和插件提交的消息链正文与媒体，图片在提交时读取，后台轮次仍可继续使用。
 type TurnInput struct {
-	Attachments map[string]message.MediaSource
-	Text        string                      // 按片段顺序展开的正文，含媒体与引用的位置标记。
-	Media       []aiapi.MediaPart           // 与片段同序的无令牌描述，供钩子与模型媒体使用。
-	Inline      []provider.InlineAttachment `json:"-"`
-	Images      []provider.Image            // 本次读取成功的图片，按片段顺序保存。
-	ImagePaths  []string                    // 与 Images 同序的片段路径。
-	text        strings.Builder             // text 累积正文，导出时写入 Text。
+	MessageAccount string   // 入站事件所属机器人账号。
+	MessageRefs    []string // 当前事件及 SDK 成功解析的直接引用。
+	Attachments    map[string]message.MediaSource
+	Text           string                      // 按片段顺序展开的正文，含媒体与引用的位置标记。
+	Media          []aiapi.MediaPart           // 与片段同序的无令牌描述，供钩子与模型媒体使用。
+	Inline         []provider.InlineAttachment `json:"-"`
+	Images         []provider.Image            // 本次读取成功的图片，按片段顺序保存。
+	ImagePaths     []string                    // 与 Images 同序的片段路径。
+	text           strings.Builder             // text 累积正文，导出时写入 Text。
 }
 
 // ReadTurnChain 展开插件提交的消息链；图片读取失败直接返回带位置的完整原因。

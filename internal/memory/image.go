@@ -150,6 +150,12 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 		records = "\n[Message delivery] " + result.Content + records
 		result.Content = ""
 	}
+	if entry.Role == provider.RoleAssistant && entry.Category != RichCategory && len(entry.MessageRefs) > 0 {
+		records = fmt.Sprintf("\n[Message delivery] message_refs=%q", entry.MessageRefs) + records
+	}
+	if len(entry.DeletedRefs) > 0 {
+		records += fmt.Sprintf("\n[Deleted] message_refs=%q", entry.DeletedRefs)
+	}
 	if entry.EventHeader != "" {
 		result.Content = "[External history]\n" + entry.EventHeader + result.Content
 	}

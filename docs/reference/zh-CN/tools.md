@@ -10,7 +10,7 @@
 
 `Shell` 和技能脚本从进程启动起默认限时 180 秒，等待确认不计时。超时或取消时，Agent 终止进程组（Windows 上为 Job Object）并停止等待已脱离进程组的子进程输出。超时时模型收到已读输出和超时说明，可继续处理。将 `command_timeout_seconds` 设为 0 可取消时限。
 
-工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、GetMessageFormat、RenderImage、ViewImage、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。下一轮会按仍保留的历史恢复已加载或调用的工具、已查看的消息格式，并重新检查当前 Profile 和目标。不会把完整 Schema 写进会话；压缩会移除较旧的历史，`/new` 清空工作集。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>`、`mcp__<server>__<tool>` 或 `adapter__<qualified_action>`，权限仍使用原 Core 操作键。
+工具搜索默认开启，可在 WebUI「配置文件 → AI → 工具」或 Agent 配置中关闭 `tool_search`，各 Profile 可分别覆盖或跟随默认。交互使用会话 Profile，定时任务沿用调度调用的默认 Profile。开启时，Shell、Memory、SendMessage、DeleteMessage、EditMessage、GetMessageFormat、RenderImage、ViewImage、Skill 和三个任务工具在可用时始终直接提供。插件可用 `Visible()` 声明工具常驻，或用 `Visible(check)` 仅对符合条件的调用者常驻。管理员仍可通过工具策略禁用这些工具。对于延迟加载的工具，系统提示只列名称与简短说明。模型通过 `ToolSearch` 使用 `select:Name1,Name2` 精确加载、中英文关键词（支持 `+必须词`）搜索，或以 `*` / 空查询分页浏览；可用 `cursor` 和 `max_results` 控制分页。下一轮会按仍保留的历史恢复已加载或调用的工具、已查看的消息格式，并重新检查当前 Profile 和目标。不会把完整 Schema 写进会话；压缩会移除较旧的历史，`/new` 清空工作集。关闭后一次提供全部定义。外部名称采用 `plugin__<plugin>__<tool>`、`mcp__<server>__<tool>` 或 `adapter__<qualified_action>`，权限仍使用原 Core 操作键。
 
 Agent 只为当前会话或定时任务配置的目标发现平台动作。同名动作只向模型提供最高可用版本。包括账号类、管理类和未声明副作用的动作，平台动作的缺省均为**允许**。在「配置文件 → 工具」按平台和动作设为**确认**或**拒绝**可收紧权限。确认需要可信的交互用户，后台任务无法完成确认；Core 的实例、会话准入与平台权限仍然生效。
 
@@ -34,7 +34,15 @@ Core 管理员在对话中发送、引用或转发的图片、文件、视频和
 
 定时正文按运行时查询到的文本限额分块。历史依次保存已投递的正文和富消息文字摘要，富消息摘要仅含格式、说明、按钮标签和回执。回执保留物理投递的片段下标、句柄、错误与状态；只有 `rejected`、`not_attempted` 标记 `resend_safe`。结果为 `unknown` 时提示模型说明结果未知并停止补发。已发内容提示模型避免在正文复述。
 
-交互富消息沿用配置中的提及、引用、前缀和转发阈值。富消息发送保留原始 `parts` 下标。`BeforeSend` Hook 改变消息链时，Core 在平台投递前以 `FAILED_PRECONDITION` 拒绝发送；工具结果和 rich 历史保留 rejected 回执及错误。正文流沿用原有 Hook 行为。
+AI 正文（包括流式和缓冲输出）及 `SendMessage` 由模型决定是否提及或引用，Core 不自动添加提及、引用或前缀。交互回复仍沿用长消息转发阈值。命令反馈仍可按配置自动修饰首条回复。
+
+`SendMessage` 的 `terminate` 与 `parts` 同级，省略时默认为 `false`。例如只发一张本轮图片并结束，可调用 `SendMessage({"parts":[{"type":"image","source":{"attachment":"image_1"}}],"terminate":true})`。同批工具仍依次执行。只有每项调用都成功且都请求结束，Agent 才跳过下一次模型请求。中间进度、混入查询、拒绝、部分成功或结果未知都会让模型继续处理结果。已经发出的正文会保留，收尾时收到的追补仍会处理。
+
+`DeleteMessage` 用非空的 `message_refs` 数组撤回一条或多条消息，引用须互不重复。逐项核对 `items` 中的 `accepted`、`rejected`、`not_attempted` 或 `unknown`。`EditMessage` 用单个 `message_ref` 和非空 `text` 原地替换正文。平台不支持编辑时，Agent 会说明限制，避免撤回重发。结果未知时先核实，避免重复操作。
+
+两个工具要求当前会话和机器人账号匹配。完整引用取自入站消息、可读引用、已确认的发送回执或群历史。目标不清时先查历史，再向用户确认。`agent/delete_message` 属于破坏性操作，默认 `confirm`。`agent/send_message` 和 `agent/edit_message` 属于写操作，默认 `allow`。管理员可在 Profile 中分别设置 `allow`、`confirm` 或 `deny`。确认需要可信交互用户，平台仍须支持该操作并授予机器人相应权限，尤其是撤回其他成员的消息。
+
+富消息发送保留原始 `parts` 下标。`BeforeSend` Hook 改变消息链时，Core 在平台投递前以 `FAILED_PRECONDITION` 拒绝发送；工具结果和 rich 历史保留 rejected 回执及错误。正文流沿用原有 Hook 行为。
 
 链接按钮直接打开 URL；选项按钮把可见标签作为点击者的新一轮输入，使用点击者当前的权限与正常工具确认。`/new` 后点击旧选项仍按普通文字处理。
 

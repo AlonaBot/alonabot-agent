@@ -22,7 +22,9 @@ const (
 	// viewImageOperation 控制模型主动查看本轮图片。
 	viewImageOperation = "agent/view_image"
 	// sendMessageOperation 保留富消息发送的 Core 策略键。
-	sendMessageOperation = "agent/send_message"
+	sendMessageOperation   = "agent/send_message"
+	deleteMessageOperation = "agent/delete_message"
+	editMessageOperation   = "agent/edit_message"
 	// MessageFormatOperation 保留消息格式查询的 Core 策略键。
 	MessageFormatOperation = "agent/get_message_format"
 	// loadSkillOperation 保留读取技能和执行技能脚本的 Core 策略键。
@@ -41,6 +43,8 @@ var Operations = []toolapi.OperationSpec{
 	{Name: viewImageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
 	{Name: shellOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
 	{Name: sendMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	{Name: deleteMessageOperation, DefaultPolicy: toolapi.DefaultConfirm, Effect: toolapi.Destructive},
+	{Name: editMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
 	{Name: MessageFormatOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
 	{Name: loadSkillOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
 	{Name: scheduleTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},

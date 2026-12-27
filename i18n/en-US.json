@@ -10,6 +10,8 @@
     "agent.model_type.embedding": "Embedding",
     "agent.model_type.rerank": "Reranking",
     "agent.model_type.decision": "Decision",
+    "agent.delete_message.confirm": "Retract {count} messages from this chat, including any selected messages from other members. Targets: {refs}",
+    "agent.edit_message.confirm": "Replace the visible text of message {ref} in place. New text: {text}",
     "agent.send_message.confirm": "Send message to {target}",
     "agent.skills.header": "Available skills (use Skill to read a skill):",
     "agent.memory_error": "Conversation memory is temporarily unavailable. Please try again later.",

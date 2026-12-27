@@ -10,6 +10,8 @@
     "agent.model_type.embedding": "向量",
     "agent.model_type.rerank": "重排",
     "agent.model_type.decision": "决策",
+    "agent.delete_message.confirm": "从当前会话撤回 {count} 条消息，所选的他人消息也将被撤回。目标：{refs}",
+    "agent.edit_message.confirm": "原地替换消息 {ref} 的可见正文。新正文：{text}",
     "agent.send_message.confirm": "向会话 {target} 发送消息",
     "agent.skills.header": "可用技能（使用 Skill 读取技能）：",
     "agent.memory_error": "会话记忆暂时无法读取，请稍后再试。",
