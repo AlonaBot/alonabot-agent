@@ -1,4 +1,4 @@
-# 从已审查 tag 构建组件包，发行正文直接读取 changelog。
+# 先完成组件检查、五平台打包和安装包验证，再经人工批准公开发行。
 name: Release
 on:
   push:
@@ -6,54 +6,62 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已存在的发行 tag
+        description: Existing release tag
         required: true
 permissions:
   contents: read
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
-  release:
+  prepare:
+    name: Verify and prepare release
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@main
         with:
-          go-version-file: go.mod
-          cache: false
-      - name: 核对版本并准备打包器
+          cache-dependency-path: go.sum
+      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@main
+      - name: Verify version
+        shell: bash
+        run: |
+          test "$(sed -n 's/^version: *//p' plugin.yaml)" = "${TAG#v}"
+      - name: Run component checks
         shell: bash
         run: |
           set -euo pipefail
-          test "$(sed -n 's/^version: //p' plugin.yaml)" = "${TAG#v}"
-          go mod download github.com/AlonaBot/AlonaBot
-          env GOTOOLCHAIN="$(go env GOVERSION)" go -C "$(go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot)" install ./cmd/alonabot
+          go vet ./...
           alonabot check .
-      - name: 构建五平台包
+          alonabot test .
+      - name: Run release tests
+        shell: bash
+        run: go test -race -count=1 ./...
+      - name: Package five platforms
+        uses: AlonaBot/AlonaBot/.github/actions/package-component@main
+        with:
+          out: release-assets
+      - name: Verify release archives
         shell: bash
         run: |
           set -euo pipefail
-          alonabot pack . --out release-assets \
-            --target linux/amd64 --target linux/arm64 --target windows/amd64 \
-            --target darwin/amd64 --target darwin/arm64
-      - name: 核对许可证
-        shell: bash
-        run: |
-          set -euo pipefail
-          for package in release-assets/*.tar.gz; do
-            tar -tzf "$package" | grep -x LICENSE
-            tar -tzf "$package" | grep -x plugin_config_schema.json
+          shopt -s nullglob
+          packages=(release-assets/*.tar.gz)
+          test "${#packages[@]}" -eq 5
+          for package in "${packages[@]}"; do
+            temporary_directory=$(mktemp -d)
+            tar -xzf "$package" -C "$temporary_directory"
+            test -n "$(find "$temporary_directory" -name plugin.yaml -print -quit)"
+            rm -rf "$temporary_directory"
           done
-      - name: 生成正文并发布资产
+      - name: Prepare bilingual release notes
         shell: bash
         run: |
           set -euo pipefail
@@ -77,4 +85,20 @@ jobs:
             done
           } > "$notes"
           gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file "$notes" release-assets/*.tar.gz
-          gh release edit "$TAG" --draft=false --latest
+  publish:
+    name: Publish approved release
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment:
+      name: release-approval
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --draft=false --latest
