@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
@@ -80,16 +81,19 @@ func ReadConversation(ctx context.Context, key string) ([]Entry, error) {
 	return recent, nil
 }
 
-// applyEdits 从后向前保留同一账号及句柄的最后一次编辑。引用快照和多条投递合并的正文无法逐条替换，保留原始上下文。
+// applyEdits 从后向前保留同一账号及句柄的最后一次编辑。流式回执可重复同一句柄，引用快照和含不同句柄的合并正文保留原样。
 func applyEdits(entries []Entry) {
 	type target struct{ account, ref string }
 	edited := make(map[target]bool)
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := &entries[i]
-		if e.Role != provider.RoleAssistant || len(e.MessageRefs) != 1 {
+		if e.Role != provider.RoleAssistant || len(e.MessageRefs) == 0 {
 			continue
 		}
 		key := target{e.MessageAccount, e.MessageRefs[0]}
+		if slices.ContainsFunc(e.MessageRefs[1:], func(ref string) bool { return ref != key.ref }) {
+			continue
+		}
 		if edited[key] {
 			e.Content, e.Category, e.DeliveryStatus = "", "", ""
 			e.MessageRefs = nil
