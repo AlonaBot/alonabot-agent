@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/reply"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
 	"gorm.io/gorm"
 )
@@ -123,7 +124,7 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 					return err
 				}
 				if !ok {
-					return c.Reply(c.T("agent.status.none"))
+					return reply.Markdown(c, c.T("agent.status.none"))
 				}
 				s.cancelRun(c, r, false)
 				select {
@@ -134,7 +135,7 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 					if r.unknown {
 						text = c.T("agent.stop_unknown")
 					}
-					return c.Reply(messaging.FailureNotice(c, text, r.ranTools))
+					return reply.Markdown(c, messaging.FailureNotice(c, text, r.ranTools))
 				}
 			})
 		default:
@@ -146,12 +147,12 @@ func (s *Service) RegisterControls(p *sdk.Plugin, converse func(*sdk.Continuatio
 				}
 				if !ok {
 					if action == policyQueue {
-						return c.Reply(c.T("agent.status.none"))
+						return reply.Markdown(c, c.T("agent.status.none"))
 					}
-					return c.Reply(c.T("agent.missed"))
+					return reply.Markdown(c, c.T("agent.missed"))
 				}
 				if action == policyQueue && len(chain) == 0 {
-					return c.Reply(c.T("agent.queue_count", "count", strconv.Itoa(n)))
+					return reply.Markdown(c, c.T("agent.queue_count", "count", strconv.Itoa(n)))
 				}
 				return s.sessions.ContinueInput(c, func(parent *sdk.ContinuationContext, position *dispatch.Position) error {
 					return converse(parent, position, chain, true, action, r)
@@ -242,10 +243,10 @@ func (s *Service) busy(c *sdk.CommandContext, args struct {
 		return err
 	}
 	if r == nil && n == 0 {
-		return c.Reply(c.T("agent.status.none"))
+		return reply.Markdown(c, c.T("agent.status.none"))
 	}
 	if !ok {
-		return c.Reply(c.T("agent.missed"))
+		return reply.Markdown(c, c.T("agent.missed"))
 	}
 	db, err := gormdb.Open(c)
 	if err != nil {
@@ -259,7 +260,7 @@ func (s *Service) busy(c *sdk.CommandContext, args struct {
 		err = db.Delete(&pref).Error
 	case "":
 	default:
-		return c.Reply(c.T("agent.busy_invalid"))
+		return reply.Markdown(c, c.T("agent.busy_invalid"))
 	}
 	if err != nil {
 		return err
@@ -274,7 +275,7 @@ func (s *Service) busy(c *sdk.CommandContext, args struct {
 		phase = r.phase
 		s.mutex.Unlock()
 	}
-	return c.Reply(c.T("agent.busy_state", "policy", value, "phase", c.T("agent.phase."+phase), "count", strconv.Itoa(n)))
+	return reply.Markdown(c, c.T("agent.busy_state", "policy", reply.InlineCode(value), "phase", reply.Escape(c.T("agent.phase."+phase)), "count", strconv.Itoa(n)))
 }
 
 // InWindow 仅为发起人的收集期或执行期开放免点名入口。

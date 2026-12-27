@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/reply"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 )
 
@@ -40,14 +41,15 @@ func (a *Engine) status(c *sdk.CommandContext) error {
 	}
 	task := state.Task
 	if task.RunID == "" {
-		return c.Reply(c.T("agent.status.none"))
+		return reply.Markdown(c, c.T("agent.status.none"))
 	}
 
 	// 2. 优先使用实际尝试的请求快照，排队期间单独读取历史。
-	model := state.ActualProvider + "/" + task.Model
+	model := reply.InlineCode(state.ActualProvider + "/" + task.Model)
 	contextLabel := "agent.status.input"
+	levelText := thinkingLevelMarkdown(c, state.Level)
 	if task.Model == "" {
-		model = c.T("agent.status.pending")
+		model = reply.Escape(c.T("agent.status.pending"))
 		contextLabel = "agent.status.history"
 		if target := a.Models.Model(task.TargetModel); target != nil {
 			db, err := gormdb.Open(c)
@@ -69,12 +71,13 @@ func (a *Engine) status(c *sdk.CommandContext) error {
 			state.Window = target.ContextWindow
 			state.Level = target.ReasoningLevel(settings.ReasoningLevels[target.Name])
 			state.Estimated = a.Compression.Estimate(target, history.Build(target, nil, nil, provider.Request{}, target.ContextWindow == 0))
+			levelText = thinkingLevelMarkdown(c, state.Level)
 		} else {
-			state.Level = c.T("agent.status.pending")
+			levelText = reply.Escape(c.T("agent.status.pending"))
 			contextLabel = "agent.status.unavailable"
 		}
 	} else if task.Model != task.TargetModel || state.ActualProvider != task.TargetProvider {
-		model = c.T("agent.status.changed", "actual", model, "target", task.TargetProvider+"/"+task.TargetModel)
+		model = c.T("agent.status.changed", "actual", model, "target", reply.InlineCode(task.TargetProvider+"/"+task.TargetModel))
 	}
 
 	// 3. 缺少窗口上限时只显示已知的估算量。
@@ -85,9 +88,9 @@ func (a *Engine) status(c *sdk.CommandContext) error {
 		percentage = c.T("agent.status.percent", "value", strconv.FormatFloat(float64(state.Estimated)*100/float64(state.Window), 'f', 0, 64))
 	}
 	contextText := c.T(contextLabel, "used", compactTokens(c.T, state.Estimated), "limit", limit, "percentage", percentage)
-	return c.Reply(c.T("agent.status.current",
-		"run", task.RunID, "phase", c.T("agent.phase."+task.Stage), "model", model,
-		"count", strconv.Itoa(n), "level", thinkingLevelLabel(c, state.Level), "context", contextText))
+	return reply.Markdown(c, c.T("agent.status.current",
+		"run", reply.InlineCode(task.RunID), "phase", reply.Escape(c.T("agent.phase."+task.Stage)), "model", model,
+		"count", strconv.Itoa(n), "level", levelText, "context", contextText))
 }
 
 // compactTokens 按当前翻译选择计数单位，百分比另用原始估算量计算。
@@ -141,13 +144,13 @@ func dayStart(year int, month time.Month, day int, loc *time.Location) time.Time
 func usage(c *sdk.CommandContext, args usageArguments) error {
 	c.StopPropagation()
 	if !config.UsageEnabled(c.Config()) {
-		return c.Reply(c.T("agent.usage.disabled"))
+		return reply.Markdown(c, c.T("agent.usage.disabled"))
 	}
 
 	// 1. 用自然日边界构造左闭右开区间。
 	days := map[string]int{"today": 1, "7d": 7, "30d": 30}[args.Period]
 	if days == 0 {
-		return c.Reply(c.T("agent.usage.invalid"))
+		return reply.Markdown(c, c.T("agent.usage.invalid"))
 	}
 	location, err := config.PromptTimezone(c.Config().String("timezone"))
 	if err != nil {
@@ -158,7 +161,7 @@ func usage(c *sdk.CommandContext, args usageArguments) error {
 	start := dayStart(year, month, day+1-days, location)
 	end := dayStart(year, month, day+1, location)
 
-	// 2. 汇总和实际模型分组分别使用自己的上报覆盖数。
+	// 2. 汇总和实际模型分组分别使用自己的上报覆盖数，以层级列表呈现避免多行错位。
 	response, err := rpc.JSON[execution.UsageRequest, execution.UsageResponse](execution.UsageService).Call(c, execution.UsageRequest{
 		FromMS: start.UnixMilli(), ToMS: end.UnixMilli(),
 	})
@@ -166,17 +169,25 @@ func usage(c *sdk.CommandContext, args usageArguments) error {
 		return err
 	}
 	if response.Requests == 0 {
-		return c.Reply(c.T("agent.usage.empty"))
+		return reply.Markdown(c, c.T("agent.usage.empty"))
 	}
-	lines := []string{c.T("agent.usage.title", "days", strconv.Itoa(days)), usageTotals(c, response.Requests, response.Tokens)}
-	for _, m := range response.Models {
-		lines = append(lines, m.Provider+"/"+m.Model+" · "+usageTotals(c, m.Requests, m.Tokens))
+	blocks := []string{
+		"**" + reply.Escape(c.T("agent.usage.title", "days", strconv.Itoa(days))) + "**",
+		usageTotals(c, response.Requests, response.Tokens, "- "),
 	}
-	return c.Reply(strings.Join(lines, "\n"))
+	if len(response.Models) > 0 {
+		modelItems := make([]string, 0, len(response.Models))
+		for _, m := range response.Models {
+			item := "- " + reply.InlineCode(m.Provider+"/"+m.Model) + "\n" + usageTotals(c, m.Requests, m.Tokens, "  - ")
+			modelItems = append(modelItems, item)
+		}
+		blocks = append(blocks, "**"+reply.Escape(c.T("agent.usage.by_model"))+"**", strings.Join(modelItems, "\n"))
+	}
+	return reply.Markdown(c, strings.Join(blocks, "\n\n"))
 }
 
-// usageTotals 逐项区分缺报、部分覆盖和实报零值，子项保留在所属总量内。
-func usageTotals(c *sdk.CommandContext, requests int64, t execution.TokenTotals) string {
+// usageTotals 逐项区分缺报、部分覆盖和实报零值，子项保留在所属总量内，按给定列表前缀逐行缩进。
+func usageTotals(c *sdk.CommandContext, requests int64, t execution.TokenTotals, prefix string) string {
 	count := groupedCount(requests)
 	amount := func(value, reported int64) string {
 		if reported == 0 {
@@ -188,8 +199,13 @@ func usageTotals(c *sdk.CommandContext, requests int64, t execution.TokenTotals)
 		}
 		return text
 	}
-	return c.T("agent.usage.totals", "count", count,
+	raw := c.T("agent.usage.totals", "count", count,
 		"input", amount(t.Input, t.InputReported), "output", amount(t.Output, t.OutputReported),
 		"reasoning", amount(t.Reasoning, t.ReasoningReported),
 		"read", amount(t.CacheRead, t.CacheReadReported), "write", amount(t.CacheWrite, t.CacheWriteReported))
+	lines := strings.Split(raw, "\n")
+	for i, line := range lines {
+		lines[i] = prefix + line
+	}
+	return strings.Join(lines, "\n")
 }
