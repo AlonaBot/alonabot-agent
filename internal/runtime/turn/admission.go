@@ -14,6 +14,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
+	"github.com/AlonaBot/alonabot-agent/internal/reply"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 	"gorm.io/gorm"
@@ -68,7 +69,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 	if c.User() != "" && c.Has(permissionapi.Admin) {
 		allowed, err := builtin.ShellAvailable(c)
 		if err != nil {
-			return nil, c.Reply(models.FormatServiceError(c, "agent.tools_error", err))
+			return nil, reply.Markdown(c, models.FormatServiceError(c, "agent.tools_error", err))
 		}
 		if allowed {
 			save = func(filename string, content io.Reader) (string, error) {
@@ -78,7 +79,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 	}
 	input, err := agentmessaging.ReadConversationInput(c, incoming.Chain, incoming.Explicit, path, save, service.models.AttachmentModalities(incoming.Model))
 	if err != nil {
-		return nil, c.Reply(models.FormatErrorSummary(c, "agent.input_error", err))
+		return nil, reply.Markdown(c, models.FormatErrorSummary(c, "agent.input_error", err))
 	}
 
 	// 2. 在媒体读取后复核代次，再决定追补或单独排队。
@@ -111,22 +112,22 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 		if incoming.Action == "" {
 			return nil, nil
 		}
-		return nil, c.Reply(c.T("agent.missed"))
+		return nil, reply.Markdown(c, c.T("agent.missed"))
 	}
 	if active != nil && active.target.Generation == incoming.ResetGeneration && active.accepts(incoming.Action, policy) && (incoming.Action != "" || !service.hasQueued(active)) {
 		err = active.offer(*input, policy, incoming.Arrived)
 		service.mutex.Unlock()
 		if err != nil {
-			return nil, c.Reply(c.T("agent.no_vision"))
+			return nil, reply.Markdown(c, c.T("agent.no_vision"))
 		}
 		if incoming.Action != "" {
-			return nil, c.Reply(c.T("agent.adjusted"))
+			return nil, reply.Markdown(c, c.T("agent.adjusted"))
 		}
 		return nil, nil
 	}
 	if incoming.Action == policySteer || incoming.Action == policyInterrupt {
 		service.mutex.Unlock()
-		return nil, c.Reply(c.T("agent.missed"))
+		return nil, reply.Markdown(c, c.T("agent.missed"))
 	}
 	if incoming.Action == "" && !incoming.Explicit && c.Config().Bool("merge_messages") {
 		run.setPhase(collecting)

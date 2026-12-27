@@ -27,6 +27,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	agentreply "github.com/AlonaBot/alonabot-agent/internal/reply"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
@@ -95,9 +96,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 			return nil
 		}
 		if c.Has(permissionapi.Admin) {
-			return c.Reply(c.T("agent.no_model.admin"))
+			return agentreply.Markdown(c, c.T("agent.no_model.admin"))
 		}
-		return c.Reply(c.T("agent.no_model"))
+		return agentreply.Markdown(c, c.T("agent.no_model"))
 	}
 
 	// 2. 按发起人顺序接纳输入，释放输入槽后再收集追补、等待历史执行槽。
@@ -105,7 +106,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	round := &agentmessaging.Round{}
 	reply := func(text string) error {
 		replied = true
-		return c.Reply(agentmessaging.FailureNotice(c, text, round.RanTools()))
+		return agentreply.Markdown(c, agentmessaging.FailureNotice(c, text, round.RanTools()))
 	}
 	defer func() {
 		if turnError == nil || cancelled || c.Err() != nil || errors.Is(turnError, agentmemory.ErrConversationReset) {

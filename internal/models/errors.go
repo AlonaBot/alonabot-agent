@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/reply"
 )
 
 // FormatProviderError 按最终 Provider 失败类别生成用户提示，管理员私聊附上脱敏诊断与尝试记录。
@@ -33,15 +34,15 @@ func FormatProviderError(c *sdk.ContinuationContext, err error, imagesRejected b
 	}
 
 	var lines []string
-	lines = append(lines, c.T("agent.diag.cause", "value", formatCause(c, report)))
+	lines = append(lines, "- "+c.T("agent.diag.cause", "value", formatCause(c, report)))
 	if len(attempts) > 0 {
-		lines = append(lines, c.T("agent.diag.attempts", "value", formatAttempts(c, attempts)))
+		lines = append(lines, "- "+c.T("agent.diag.attempts", "value", formatAttempts(c, attempts)))
 	}
 	if report.Summary != "" {
-		lines = append(lines, c.T("agent.diag.summary", "value", report.Summary))
+		lines = append(lines, "- "+c.T("agent.diag.summary", "value", reply.Escape(report.Summary)))
 	}
 	if suggestion := adminSuggestion(c, report.Category); suggestion != "" {
-		lines = append(lines, c.T("agent.diag.suggestion", "value", suggestion))
+		lines = append(lines, "- "+c.T("agent.diag.suggestion", "value", suggestion))
 	}
 
 	return userMessage + "\n\n" + strings.Join(lines, "\n")
@@ -94,7 +95,7 @@ func formatAttempts(c *sdk.ContinuationContext, attempts []modelAttempt) string 
 			detail = "HTTP " + strconv.Itoa(entry.report.StatusCode)
 		}
 		parts = append(parts, c.T("agent.diag.attempt_entry",
-			"model", entry.model,
+			"model", reply.InlineCode(entry.model),
 			"count", strconv.FormatInt(entry.attempts, 10),
 			"detail", detail,
 		))
@@ -163,7 +164,7 @@ func FormatErrorSummary(c *sdk.ContinuationContext, baseKey string, err error) s
 		return base
 	}
 
-	return base + "\n\n" + c.T("agent.diag.summary", "value", summary)
+	return base + "\n\n- " + c.T("agent.diag.summary", "value", reply.Escape(summary))
 }
 
 // FormatServiceError 生成服务失败提示，并在管理员私聊中附上可识别错误码。
@@ -178,7 +179,7 @@ func FormatServiceError(c *sdk.ContinuationContext, baseKey string, err error) s
 		code = errcode.Unavailable
 	}
 
-	return base + "\n\n" + c.T("agent.diag.code", "code", code.String())
+	return base + "\n\n- " + c.T("agent.diag.code", "code", reply.InlineCode(code.String()))
 }
 
 // showDiagnostics 限定诊断信息的展示身份和会话场景。
