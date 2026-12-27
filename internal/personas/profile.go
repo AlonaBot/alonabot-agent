@@ -33,7 +33,7 @@ func SetProfile(c *sdk.CommandContext, path string, value any) error {
 	}
 	text := c.T("agent.profile_updated", "name", reply.InlineCode(response.Profile.Name), "sessions", strconv.FormatUint(response.Profile.Sessions, 10))
 	if response.Reloading {
-		text += "\n\n> " + c.T("agent.profile_reloading")
+		text += "\n\n" + c.T("agent.profile_reloading")
 	}
 	// default 的重载等待整个根调用释放，回复必须在当前 Handler 内完成。
 	return reply.Markdown(c, text)

@@ -123,7 +123,7 @@ func (a *Engine) selectThinkingLevel(c *sdk.CommandContext, args struct {
 	if level == "" {
 		text := c.T("agent.think.current", "model", modelCode, "level", thinkingLevelMarkdown(c, selected.ReasoningLevel(stored)), "levels", levels)
 		if stored != "" && !slices.Contains(selected.ReasoningLevels, stored) {
-			text += "\n\n> " + c.T("agent.think.stale", "level", reply.InlineCode(stored))
+			text += "\n\n" + c.T("agent.think.stale", "level", reply.InlineCode(stored))
 		}
 		return reply.Markdown(c, text)
 	}

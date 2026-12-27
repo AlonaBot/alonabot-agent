@@ -89,7 +89,7 @@ func TestCommandMarkdownFormatting(t *testing.T) {
 			t.Fatalf("member /new sends = %+v", res.Sends)
 		}
 		got := res.Sends[0].Text()
-		if !strings.HasPrefix(got, "Conversation cleared.\n\n> Tip: ") {
+		if !strings.HasPrefix(got, "Conversation cleared.\n\nTip: ") {
 			t.Fatalf("member /new reply = %q, want reset + tip", got)
 		}
 		for _, forbidden := range forbiddenForMember {
@@ -107,7 +107,7 @@ func TestCommandMarkdownFormatting(t *testing.T) {
 			t.Fatalf("owner /new sends = %+v", res.Sends)
 		}
 		got := res.Sends[0].Text()
-		if !strings.HasPrefix(got, "Conversation cleared.\n\n> Tip: ") {
+		if !strings.HasPrefix(got, "Conversation cleared.\n\nTip: ") {
 			t.Fatalf("owner /new reply = %q, want reset + tip", got)
 		}
 		if strings.Contains(got, "/persona") || strings.Contains(got, "/provider") || strings.Contains(got, "/profile") || strings.Contains(got, "/agent on") {
@@ -132,7 +132,7 @@ func TestCommandMarkdownFormatting(t *testing.T) {
 	if last.Err != nil {
 		t.Fatalf("plain /new failed: %v", last.Err)
 	}
-	if !strings.HasPrefix(last.Text(), "Conversation cleared.\n\n> Tip: ") {
+	if !strings.HasPrefix(last.Text(), "Conversation cleared.\n\nTip: ") {
 		t.Fatalf("plain /new reply = %q", last.Text())
 	}
 }

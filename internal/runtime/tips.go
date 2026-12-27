@@ -51,7 +51,7 @@ func (a *Engine) resetTips(c *sdk.CommandContext) []string {
 	return tips
 }
 
-// formatResetReply 组合会话清空确认与一条随机提示引用块。
+// formatResetReply 组合会话清空确认与一条随机提示。
 func (a *Engine) formatResetReply(c *sdk.CommandContext) string {
 	base := c.T("agent.reset")
 	tips := a.resetTips(c)
@@ -59,5 +59,5 @@ func (a *Engine) formatResetReply(c *sdk.CommandContext) string {
 		return base
 	}
 	tip := c.T(tips[pickRandomIndex(len(tips))])
-	return base + "\n\n> " + c.T("agent.reset_tip", "tip", tip)
+	return base + "\n\n" + c.T("agent.reset_tip", "tip", tip)
 }
