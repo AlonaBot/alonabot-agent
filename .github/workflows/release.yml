@@ -20,46 +20,27 @@ jobs:
     with:
       ref: refs/tags/${{ inputs.tag || github.ref_name }}
   release:
-    needs: quality
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ env.TAG }}
+          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+      - uses: AlonaBot/AlonaBot/.github/actions/package-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+      - uses: AlonaBot/AlonaBot/.github/actions/verify-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
         with:
-          go-version-file: go.mod
-          cache: false
-      - name: 核对版本并准备打包器
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(sed -n 's/^version: //p' plugin.yaml)" = "${TAG#v}"
-          go mod download github.com/AlonaBot/AlonaBot
-          env GOTOOLCHAIN="$(go env GOVERSION)" go -C "$(go list -m -f '{{.Dir}}' github.com/AlonaBot/AlonaBot)" install ./cmd/alonabot
-          alonabot check .
-      - name: 构建五平台包
-        shell: bash
-        run: |
-          set -euo pipefail
-          alonabot pack . --out release-assets \
-            --target linux/amd64 --target linux/arm64 --target windows/amd64 \
-            --target darwin/amd64 --target darwin/arm64
-      - name: 核对许可证
-        shell: bash
-        run: |
-          set -euo pipefail
-          for package in release-assets/*.tar.gz; do
-            tar -tzf "$package" | grep -x LICENSE
-            tar -tzf "$package" | grep -x plugin_config_schema.json
-          done
-      - name: 生成正文并发布资产
+          out: release-assets
+      - name: 生成双语发行草稿
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -83,4 +64,16 @@ jobs:
             done
           } > "$notes"
           gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file "$notes" release-assets/*.tar.gz
-          gh release edit "$TAG" --draft=false --latest
+
+  publish:
+    needs: [quality, release]
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions:
+      contents: write
+    steps:
+      - name: Publish approved draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
