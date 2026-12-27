@@ -42,6 +42,8 @@
 
 ## 开发入口
 
+两套评测共用 [evals.sh](.agents/skills/alonabot-agent-live-test/evals.sh) 的仓库与提交。仅主动执行评测时取用该版本，按对应提交的 `AGENTS.md` 和同名 Skill 操作。本地联调在 Agent 根目录设置 `set -lx AGENT_EVALS_DIR (realpath ../evals)`，读取 `$AGENT_EVALS_DIR/AGENTS.md`。
+
 - 提交消息、PR 标题和 squash 消息采用 `type(scope): 中文摘要`；破坏性变更用 `!` 与独立 `BREAKING CHANGE:` 说明。按 [贡献指南](CONTRIBUTING.zh-CN.md)运行提交校验并完成 PR 模板。
 - 贡献、编码与测试提交规则：[本仓指南](CONTRIBUTING.zh-CN.md)及其引用的 Core 现行贡献指南。
 - 改实现前读受影响代码、调用方和当前 diff，保留其他维护者改动；Git 写操作在独立 worktree，提交与远端操作按明确授权执行。
