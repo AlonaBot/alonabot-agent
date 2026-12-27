@@ -164,7 +164,12 @@ func (r *Round) EditMessage(approve tools.Approval, ref, text string) (tools.Age
 		return tools.AgentToolResult{}, err
 	}
 	result, err := r.conversation.Edit(ref, message.Text(text))
-	return r.editReceipt(ref, result, err), nil
+	outcome := r.editReceipt(ref, result, err)
+	// 仅原消息已确认更新时计入本轮投递，后续任务仍由模型继续处理。
+	if !outcome.IsError {
+		r.OnDelivery(SentDelivery(text, result, err))
+	}
+	return outcome, nil
 }
 
 func (r *Round) editReceipt(ref string, result *message.SendResult, err error) tools.AgentToolResult {

@@ -19,7 +19,7 @@ type adapterSource struct {
 	base   string
 }
 
-// adapterTools 只为可信显式目标提供每个动作的最高可用版本，不改变独立 RPC 能调用的工具范围。
+// adapterTools 为当前会话或显式目标提供每个动作的最高可用版本，不改变独立 RPC 能调用的工具范围。
 func adapterTools(c interface {
 	AdapterFor(string) (*platformapi.Client, error)
 }, target string, interactive bool) ([]Tool, string, error) {
@@ -53,7 +53,7 @@ func adapterTools(c interface {
 		action := actions[i]
 		key := adapterops.ActionOperation(action.Name)
 		source := &adapterSource{
-			target: target,
+			target: client.Session(), // 空入参由 SDK 解析为当前会话。
 			base:   "adapter__" + normalizedToolName(action.Name),
 			call: func(args json.RawMessage) (json.RawMessage, error) {
 				return client.Call(action.Name, action.Version, args)
