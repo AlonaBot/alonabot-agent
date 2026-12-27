@@ -826,15 +826,16 @@
     "wake_words": {
       "description": "Wake words"
     },
-    "merge_messages": {"description": "Merge consecutive messages", "hint": "Off for groups. Enable for personal assistants and productivity."},
-    "merge_quiet_seconds": {"description": "Quiet period (seconds)", "hint": "Each new message restarts this timer. Personal: 1.5; productivity: 2."},
-    "merge_max_seconds": {"description": "Maximum collection time (seconds)", "hint": "From the first message. Personal and productivity: 10."},
-    "follow_up_seconds": {"description": "Group follow-up window (seconds)", "hint": "Only the initiator, from execution start. Set 0 to disable. Requires unmentioned events. Private chats use normal triggers; productivity: 30."},
+    "merge_messages": {"description": "Merge consecutive messages", "hint": "Wait for the same sender to finish before replying."},
+    "merge_quiet_seconds": {"description": "Quiet period (seconds)", "hint": "Each new message from the same sender restarts the timer."},
+    "merge_max_seconds": {"description": "Maximum wait (seconds)", "hint": "Measured from the first message."},
+    "follow_up_seconds": {"description": "Group follow-up window (seconds)", "hint": "Only the sender can follow up without a mention. Set to 0 to turn off."},
     "busy_policy": {"description": "Default busy policy", "hint": "Personal settings for this chat take precedence."},
-    "usage_enabled": {"description": "Enable /usage", "hint": "Allow users to query their own model usage on this instance."},
-    "advanced_controls": {"description": "Allow members to use /busy", "hint": "Members can save their own policy for this chat."},
-    "respond_to_bare_mention": {"description": "Reply to a group mention without a message"},
+    "usage_enabled": {"description": "Usage queries with /usage", "hint": "Users can only see their own usage."},
+    "advanced_controls": {"description": "Member access to /busy", "hint": "Members can set their own busy policy for this chat."},
+    "respond_to_bare_mention": {"description": "Reply to mentions without text"},
     "show_group_name": {"description": "Include the group name in model input"},
+    "timezone": {"description": "Time zone", "hint": "Leave empty to use the server time zone."},
     "datetime_prompt": {"description": "Include the date and time after the current input"},
     "member_sessions": {
       "description": "Separate group conversations by member"
