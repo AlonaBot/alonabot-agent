@@ -426,10 +426,14 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 	var local AgentToolResult
 	record = t.callRecord(arguments)
 	record.Status = "ok"
-	slog.Info("Agent started a tool call", "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
+	events := records.From(ctx)
+	toolName := fmt.Sprintf("Agent [%s] tool %q", events.LogSource(), record.OriginalName)
+	if record.Name != record.OriginalName {
+		toolName += fmt.Sprintf(" (%q)", record.Name)
+	}
+	slog.Debug(toolName+" started", "run_id", events.ID, "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
 	var failure error
 	var preview string
-	events := records.From(ctx)
 
 	defer func() {
 		record.DurationMs = time.Since(started).Milliseconds()
@@ -461,11 +465,22 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 		} else {
 			record.ResultSummary = t.summarize(content, resultSummaryLimit)
 		}
-		fields := []any{"tool", record.Name, "original_tool", record.OriginalName, "status", record.Status, "duration_ms", record.DurationMs, "args_summary", record.ArgsSummary, "result_summary", record.ResultSummary}
+		fields := []any{"run_id", events.ID, "tool", record.Name, "original_tool", record.OriginalName, "status", record.Status, "duration_ms", record.DurationMs, "args_summary", record.ArgsSummary, "result_summary", record.ResultSummary}
 		if failure != nil {
-			slog.Warn("Agent tool call failed", fields...)
+			reason := outcome.Failure.Code
+			// 本地工具可能直接把命令输出作为错误，正文只记录失败类别。
+			if local.IsError {
+				reason += " (tool reported an error)"
+			} else if denial != nil || t.blocked {
+				reason += " (invocation denied)"
+			} else if t.Local == nil {
+				reason += " (remote invocation failed)"
+			} else {
+				reason += " (local execution failed)"
+			}
+			slog.Warn(fmt.Sprintf("%s failed after %dms: %s", toolName, record.DurationMs, reason), fields...)
 		} else {
-			slog.Info("Agent completed a tool call", fields...)
+			slog.Info(fmt.Sprintf("%s completed in %dms", toolName, record.DurationMs), fields...)
 		}
 	}()
 

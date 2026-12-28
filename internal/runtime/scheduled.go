@@ -52,9 +52,11 @@ func (a *Engine) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) 
 	}
 	if err != nil {
 		if errcode.Of(err) == errcode.PermissionDenied {
-			slog.Warn("scheduled agent task denied", "task_key", key, "error", err)
+			reason := provider.SanitizeErrorSummary(a.Models.Sanitize(err.Error()))
+			slog.Warn(fmt.Sprintf("Scheduled Agent task %q (%s) from %s denied: %s", task.Name, key, task.Creator.Instance, reason), "task_key", key, "error", reason)
 		} else {
-			slog.Error("scheduled agent task failed", "task_key", key, "error", err)
+			reason := provider.SanitizeErrorSummary(a.Models.Sanitize(err.Error()))
+			slog.Error(fmt.Sprintf("Scheduled Agent task %q (%s) from %s failed: %s", task.Name, key, task.Creator.Instance, reason), "task_key", key, "error", reason)
 		}
 	}
 	return err

@@ -186,7 +186,7 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 				attached[index] = true
 				continue
 			}
-			slog.Warn("Agent could not prepare a historical image", "session", image.Session, "number", number, "error", err)
+			slog.Warn(fmt.Sprintf("Agent could not prepare historical image %d for session %q: %s", number, image.Session, provider.SanitizeErrorSummary(err.Error())), "session", image.Session, "number", number, "error", err)
 		}
 		result.Content = PrependImages(result.Content, 1)
 	}
@@ -274,7 +274,7 @@ func (a *Store) AppendImages(ctx context.Context, db *gorm.DB, session string, g
 		return tx.Save(&settings).Error
 	})
 	if err != nil && appended {
-		slog.Warn("image persistence failed after conversation append", "session", session, "error", err)
+		slog.Warn(fmt.Sprintf("Agent saved conversation %q but could not persist images: %s", session, provider.SanitizeErrorSummary(err.Error())), "session", session, "error", err)
 	}
 	return appended, err
 }

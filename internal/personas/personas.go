@@ -57,7 +57,7 @@ func (a *Store) PersonaPrompt(ctx context.Context, name string) (string, error) 
 	}
 	selected, err := a.ReadPersona(ctx, name)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		slog.Warn("selected persona no longer exists", "persona", name)
+		slog.Warn(fmt.Sprintf("Selected persona %q no longer exists", name), "persona", name)
 		return defaultSystemPrompt, nil
 	}
 	if err != nil {

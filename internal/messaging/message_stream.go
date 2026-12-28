@@ -3,6 +3,8 @@ package messaging
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"io"
 	"log/slog"
 	"slices"
@@ -125,7 +127,8 @@ func (r *Round) sendBufferedBody(generation context.Context, text string, report
 			r.RecordBody(delivery)
 			return errors.Join(err, r.context.Err())
 		}
-		slog.Warn("Agent Markdown reply was rejected", "receipt", SendReceipt(result, err))
+		receipt := SendReceipt(result, err)
+		slog.Info(fmt.Sprintf("Agent Markdown reply to %q was rejected (%s). Retrying as streamed text", r.conversation.Session(), provider.SanitizeErrorSummary(receipt.Error)), "receipt", receipt)
 	}
 
 	// 2. 由 SDK 按平台限额分段。中断时一并交回未发正文，供 Stream 记录投递状态。
@@ -207,7 +210,8 @@ func (r *Round) renderBody(body *bodyStream) {
 		}
 		result, err := r.conversation.Edit(part.Ref, message.Markdown(part.Text))
 		if err != nil || result.Status != message.SendAccepted {
-			slog.Warn("Agent could not confirm the streamed Markdown edit", "ref", part.Ref, "receipt", SendReceipt(result, err))
+			receipt := SendReceipt(result, err)
+			slog.Warn(fmt.Sprintf("Agent Markdown edit of %q returned %s: %s", part.Ref, receipt.Status, provider.SanitizeErrorSummary(receipt.Error)), "ref", part.Ref, "receipt", receipt)
 		}
 	}
 }

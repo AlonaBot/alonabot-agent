@@ -39,6 +39,17 @@ func New(ctx context.Context, id, turn string, sanitize func(string) string) *Ru
 	return &Run{parent: ctx, ID: id, turn: turn, started: time.Now(), sanitize: sanitize}
 }
 
+// LogSource 以调用插件或账号标识运行来源，独立后台调用沿用运行编号。
+func (r *Run) LogSource() string {
+	if caller, ok := r.parent.(interface{ Caller() string }); ok && caller.Caller() != "" {
+		return caller.Caller()
+	}
+	if account, ok := r.parent.(interface{ Instance() string }); ok && account.Instance() != "" {
+		return account.Instance()
+	}
+	return r.ID
+}
+
 // Context 传递当前运行并保留插件轮次的代次检查。
 func (r *Run) Context(ctx context.Context) context.Context {
 	bound := context.WithValue(ctx, runKey{}, r)

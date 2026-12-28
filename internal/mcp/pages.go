@@ -92,7 +92,7 @@ func (a *Connections) PageMCP(r *http.Request, name string) (any, error) {
 		}
 		if name != "" {
 			if err := peer.reconnect(r.Context()); err != nil {
-				slog.Warn("MCP reconnect failed", "server", peer.Config.Sanitize(name), "error", peer.Config.Sanitize(err.Error()))
+				slog.Warn(fmt.Sprintf("MCP server %q reconnect failed: %s", peer.Config.Sanitize(name), peer.Config.Sanitize(err.Error())), "server", peer.Config.Sanitize(name), "error", peer.Config.Sanitize(err.Error()))
 			}
 			a.Changed(r.Context(), nil)
 		}
