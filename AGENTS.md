@@ -28,8 +28,6 @@
 | --- | --- | --- |
 | 开发或修改 Agent 组件 | [alonabot-agent-develop](.agents/skills/alonabot-agent-develop/SKILL.md) | 核对状态所有者、依赖边及受影响入口的运行结果 |
 | 选择验证范围或复现故障 | [alonabot-agent-test](.agents/skills/alonabot-agent-test/SKILL.md) | 列出已运行命令、平台和未覆盖的外部行为 |
-| 用真实模型检查功能与记忆、重跑失败场景 | [alonabot-agent-live-test](.agents/skills/alonabot-agent-live-test/SKILL.md) | 核实隔离与预算，逐项复核对话原文 |
-| 评测后台人格的长聊、群聊与办事表现 | [alonabot-agent-roleplay-eval](.agents/skills/alonabot-agent-roleplay-eval/SKILL.md) | 核对不同供应商、费用、原文引用与默认人格对照 |
 | 审查 Agent 分支或 PR | [alonabot-agent-review](.agents/skills/alonabot-agent-review/SKILL.md) | 按严重性给出文件位置、触发条件、影响和修复建议 |
 | 维护双语文档和项目技能 | [alonabot-agent-docs](.agents/skills/alonabot-agent-docs/SKILL.md) | 检查双语对应、相对链接、锚点、图片及技能入口 |
 | 准备提交、PR 或发行检查 | [alonabot-agent-pr](.agents/skills/alonabot-agent-pr/SKILL.md) | 记录检查结果和未运行项，按明确授权执行远程操作 |
@@ -41,8 +39,6 @@
 | 修改公开文档 | [使用指南](docs/README.zh-CN.md)及英文对应页 | 中英行为同步，维护知识单一来源 |
 
 ## 开发入口
-
-两套评测共用 [evals.sh](.agents/skills/alonabot-agent-live-test/evals.sh) 的仓库与提交。仅主动执行评测时取用该版本，按对应提交的 `AGENTS.md` 和同名 Skill 操作。本地联调在 Agent 根目录设置 `set -lx AGENT_EVALS_DIR (realpath ../evals)`，读取 `$AGENT_EVALS_DIR/AGENTS.md`。
 
 - 提交消息、PR 标题和 squash 消息采用 `type(scope): 中文摘要`；破坏性变更用 `!` 与独立 `BREAKING CHANGE:` 说明。按 [贡献指南](CONTRIBUTING.zh-CN.md)运行提交校验并完成 PR 模板。
 - 贡献、编码与测试提交规则：[本仓指南](CONTRIBUTING.zh-CN.md)及其引用的 Core 现行贡献指南。
