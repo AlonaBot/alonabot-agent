@@ -75,4 +75,4 @@ BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史�
 
 模型在对话中调用 `Memory`，记录明确要求记住的内容、发言人的长期情况与偏好、聊天约定的长期安排，并按要求更正或删除记录。工具说明要求跳过一次性要求、提问、猜测、关于他人的说法、角色扮演内容、密码和密钥。模型可能误存或漏存，程序不检查内容。请勿在对话中发送密码或密钥。
 
-`memory_enabled` 默认为 true，可按 Profile 覆盖。关闭后，工具目录隐藏 `Memory`，直接调用返回 `FailedPrecondition`（`built-in memory is disabled`）。对话和 `/compact` 跳过会话记忆与用户记忆，已有数据保留，重新开启后继续使用。
+`memory_enabled` 默认为 false，可按 Profile 覆盖。关闭后，工具目录隐藏 `Memory`，直接调用返回 `FailedPrecondition`（`built-in memory is disabled`）。对话和 `/compact` 跳过会话记忆与用户记忆，已有数据保留，重新开启后继续使用。

@@ -162,7 +162,7 @@ func ReplayEntry(entry Entry, images map[uint64]Image, enabled bool) []provider.
 		records += fmt.Sprintf("\n[Deleted] message_refs=%q", entry.DeletedRefs)
 	}
 	if entry.EventHeader != "" {
-		result.Content = "[External history]\n" + entry.EventHeader + result.Content
+		result.Content = entry.EventHeader + result.Content + "\n[End of external history message]"
 	}
 	attached := make([]bool, len(entry.Images))
 

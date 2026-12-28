@@ -11,7 +11,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -85,6 +84,7 @@ func (e *Failure) Unwrap() error { return e.cause }
 // NewHookRun 建立轮次标识与钩子准入快照，发现失败时同时返回可观察状态和原错。
 func (a *Dispatcher) NewHookRun(ctx context.Context, meta hook.Meta, inputs []hook.TurnInput, standalone bool, run *records.Run) (*Run, error) {
 	// 1. 为运行分配标识；独立生成保持空 RunID。
+	meta.InjectionPositions = true
 	h := &Run{agent: a, Meta: meta, Inputs: inputs}
 	h.Records = run
 	if !standalone {
@@ -153,6 +153,11 @@ func hookCallUntil[In, Out any](ctx context.Context, h *Run, stage string, in fu
 func (h *Run) changes(r rpc.Descriptor, changes []hook.InjectionChange) error {
 	// 1. 整批校验通过后才修改注入存储。
 	for _, change := range changes {
+		switch change.Position {
+		case "", hook.System, hook.Turn, hook.RequestEnd:
+		default:
+			return errcode.InvalidArgument.New("invalid hook injection position")
+		}
 		if r.PluginID == agentconfig.AgentPluginID || change.Key == "" || change.Scope != hook.Run && change.Scope != hook.Request || change.Op != hook.Upsert && change.Op != hook.Delete || h.Meta.RunID == "" && change.Scope == hook.Run {
 			return errcode.InvalidArgument.New("invalid hook injection")
 		}
@@ -162,7 +167,7 @@ func (h *Run) changes(r rpc.Descriptor, changes []hook.InjectionChange) error {
 	for _, c := range changes {
 		h.injections = slices.DeleteFunc(h.injections, func(v hook.Injection) bool { return v.PluginID == r.PluginID && v.Scope == c.Scope && v.Key == c.Key })
 		if c.Op == hook.Upsert {
-			h.injections = append(h.injections, hook.Injection{PluginID: r.PluginID, RouteID: r.RouteID, Scope: c.Scope, Key: c.Key, Text: c.Text})
+			h.injections = append(h.injections, hook.Injection{PluginID: r.PluginID, RouteID: r.RouteID, Scope: c.Scope, Position: c.Position, Key: c.Key, Text: c.Text})
 		}
 	}
 	return nil
@@ -221,30 +226,30 @@ const (
 func AgentInjections(values config.Config, skills string, memory *string, profile string) ([]hook.Injection, error) {
 	// 1. 按配置省略不可用段落，保持技能、记忆和档案的稳定顺序。
 	var result []hook.Injection
-	add := func(key, text string) {
-		result = append(result, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Key: key, Text: text})
+	add := func(key, text string, position hook.Position) {
+		result = append(result, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Key: key, Text: text, Position: position})
 	}
 	if skills != "" {
-		add(agentconfig.SkillsInjectionKey, skills)
+		add(agentconfig.SkillsInjectionKey, skills, hook.System)
 	}
 	if values.Bool("memory_enabled") && memory != nil {
 		text := *memory
 		if text != "" {
 			text = notesHeader + text
 		}
-		add(agentconfig.MemoryInjectionKey, text)
+		add(agentconfig.MemoryInjectionKey, text, hook.Turn)
 	}
 	if profile != "" {
-		add(agentconfig.ProfileInjectionKey, profileHeader+profile)
+		add(agentconfig.ProfileInjectionKey, profileHeader+profile, hook.Turn)
 	}
 
-	// 2. 当前时间按轮次计算，并放在其余 Agent 段落之后。
+	// 2. 当前时间按模型请求计算，并放在其余 Agent 段落之后。
 	location, err := agentconfig.PromptTimezone(values.String("timezone"))
 	if err != nil {
 		return nil, err
 	}
 	if values.Bool("datetime_prompt") {
-		add(agentconfig.DatetimeInjectionKey, time.Now().In(location).Format("2006-01-02 15:04:05 Monday MST -07:00")+" "+location.String())
+		add(agentconfig.DatetimeInjectionKey, time.Now().In(location).Format("2006-01-02 15:04:05 Monday MST -07:00")+" "+location.String(), hook.RequestEnd)
 	}
 
 	return result, nil
@@ -273,8 +278,8 @@ func (h *Run) validateModel(name string) error {
 	return nil
 }
 
-// beforeRequest 建立请求标识并应用钩子 Patch，返回消息替换状态、系统提示与本轮段落。
-func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []hook.Injection) (bool, string, string, error) {
+// beforeRequest 建立请求标识并应用钩子 Patch，返回消息替换状态与各提示段落。
+func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []hook.Injection) (bool, Prompt, error) {
 	// 1. 生成本次请求标识：Run 内为 RunID-序号，独立生成为随机值；重试和模型回退沿用该标识。
 	if h.Meta.RunID != "" {
 		h.Meta.Iteration++
@@ -282,7 +287,7 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 	} else {
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
-			return false, "", "", err
+			return false, Prompt{}, err
 		}
 		h.Meta.RequestID = hex.EncodeToString(id[:])
 	}
@@ -296,22 +301,45 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 		return h.applyRequestPatch(r, p, view, &replaced)
 	}, false)
 
-	// 3. 按最终人格和注入归属拆分系统提示与本轮段落。
-	system, turn := PromptSections(*view, h.effective(base))
-	return replaced, system, turn, err
+	// 3. 按最终人格和注入归属拆分提示段落。
+	return replaced, PromptSections(*view, h.effective(base)), err
 }
 
-// PromptSections 仅将 Agent 自有的笔记、档案、群聊发言人和时间移到本轮输入之后，保留同名插件段落。
-func PromptSections(view hook.RequestView, injections []hook.Injection) (string, string) {
-	var stable, turn []hook.Injection
+// Prompt 按消息位置分隔段落，后两段仅随当前请求发送。
+type Prompt struct {
+	System     string // 人格、技能和系统指令。
+	Turn       string // 本轮输入与工具往返之间的资料。
+	RequestEnd string // 全部工具结果之后的实时资料和时间。
+}
+
+// PromptSections 保留各位置内的路由顺序，只有 Agent 自有时间使用时间标签。
+func PromptSections(view hook.RequestView, injections []hook.Injection) Prompt {
+	var turn, end []string
 	for _, v := range injections {
-		if v.PluginID == agentconfig.AgentPluginID && (v.Key == agentconfig.MemoryInjectionKey || v.Key == agentconfig.ProfileInjectionKey || v.Key == agentconfig.SpeakerInjectionKey || v.Key == agentconfig.DatetimeInjectionKey) {
-			turn = append(turn, v)
-		} else {
-			stable = append(stable, v)
+		if v.Text == "" {
+			continue
+		}
+		switch v.Position {
+		case hook.Turn:
+			turn = append(turn, v.Text)
+		case hook.RequestEnd:
+			if v.PluginID == agentconfig.AgentPluginID && v.Key == agentconfig.DatetimeInjectionKey {
+				v.Text = "[Current time: " + v.Text + "]"
+			}
+			end = append(end, v.Text)
 		}
 	}
-	return (hook.RequestInput{Request: view, Injections: stable}).SystemText(), (hook.RequestInput{Injections: turn}).SystemText()
+	return Prompt{System: (hook.RequestInput{Request: view, Injections: injections}).SystemText(), Turn: strings.Join(turn, "\n\n"), RequestEnd: strings.Join(end, "\n\n")}
+}
+
+// appendStandalone 在独立生成的输入之后追加资料，不改变媒体位置。
+func (p Prompt) appendStandalone(messages []provider.Message) []provider.Message {
+	for _, text := range []string{p.Turn, p.RequestEnd} {
+		if text != "" {
+			messages = append(messages, provider.Message{Role: provider.RoleUser, Content: text})
+		}
+	}
+	return messages
 }
 
 // hookTools 复制 Provider 工具目录为钩子可读的工具声明。
@@ -460,7 +488,7 @@ func (h *Run) Delivery(delivery turnapi.Delivery) {
 // HookStream 在模型重试之外应用请求钩子，全部模型尝试共享最终请求视图；reasoning 保存会话对各模型的思考等级选择。
 func (h *Run) HookStream(ctx context.Context, selected *models.Model, input llm.Request, base func() ([]hook.Injection, error), currentMessages func(provider.Request) []provider.Message, prepare func(*models.Model, provider.Request, string) (provider.Request, error), compression *agentcompression.Context, reasoning map[string]string) models.ConversationStream {
 	compression.Hooks = h
-	return h.modelStream(ctx, selected, input.System, sync.OnceValues(base), currentMessages, prepare, compression, reasoning, nil, input.Fallback)
+	return h.modelStream(ctx, selected, input.System, base, currentMessages, prepare, compression, reasoning, nil, input.Fallback)
 }
 
 // IndependentStream 保留独立输入的媒体位置和输出上限，每次尝试使用实际模型准备媒体。
@@ -533,13 +561,15 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 		if compression != nil && len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
 			view.Messages[turnIndex].Media = h.Inputs[0].Media
 		}
-		replaced, system, turn, err := h.beforeRequest(ctx, &view, injections)
+		replaced, prompt, err := h.beforeRequest(ctx, &view, injections)
+		system := prompt.System
 		h.contextEvent(started, system, view.Messages, err)
 		if err != nil {
 			return "", provider.Result{}, err
 		}
 		if compression != nil {
-			compression.TurnContext = turn
+			compression.TurnContext = prompt.Turn
+			compression.RequestEnd = prompt.RequestEnd
 		}
 		request.Tools = providerTools(view.Tools)
 		var text strings.Builder
@@ -600,6 +630,9 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 				if err != nil {
 					return current, err
 				}
+			}
+			if compression == nil {
+				current.Messages = prompt.appendStandalone(current.Messages)
 			}
 			current.Messages = slices.DeleteFunc(current.Messages, func(m provider.Message) bool { return m.Role == provider.RoleSystem })
 			current.Messages = append([]provider.Message{{Role: provider.RoleSystem, Content: system}}, current.Messages...)
@@ -675,14 +708,15 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, run *records.Run, selected
 	}
 
 	started := time.Now()
-	_, system, _, err := h.beforeRequest(c, &view, nil)
+	_, prompt, err := h.beforeRequest(c, &view, nil)
+	system := prompt.System
 	h.contextEvent(started, system, view.Messages, err)
 	if err != nil {
 		return h, selected, request, err
 	}
 
 	// 2. 保留钩子指定的上限，未指定时由各候选模型决定。
-	request.Messages = providerMessages(view.Messages)
+	request.Messages = prompt.appendStandalone(providerMessages(view.Messages))
 	request.Messages = append([]provider.Message{{Role: provider.RoleSystem, Content: system}}, request.Messages...)
 	selected = a.Models.Model(view.Model)
 	request.Model = selected.Model

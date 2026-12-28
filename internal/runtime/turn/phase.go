@@ -14,8 +14,6 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
-	"github.com/AlonaBot/alonabot-agent/internal/tools"
-	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 const (
@@ -149,7 +147,7 @@ func (r *Run) collect(ctx context.Context) ([]messaging.TurnInput, error) {
 }
 
 // BeginModel 原子地取走追补并登记本次生成，返回是否开始生成、是否接纳了追补。
-func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Request, catalog *tools.Catalog) (started, redirected bool) {
+func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Request) (started, redirected bool) {
 	r.service.mutex.Lock()
 	if closing && len(r.steers) == 0 {
 		r.closing = true
@@ -168,7 +166,7 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 	}
 	for _, input := range inputs {
 		r.round.RememberMessages(input.MessageAccount, input.MessageRefs)
-		builtin.AddAttachments(r.round, catalog, input.Attachments)
+		r.round.AddAttachments(input.Attachments)
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images, Inline: input.Inline})
 		r.historyInputs = append(r.historyInputs, input)
 		r.PendingImages = r.PendingImages || len(input.Images) > 0

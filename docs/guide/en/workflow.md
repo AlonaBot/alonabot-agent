@@ -4,7 +4,9 @@
 
 ## Conversations and models
 
-Send `/ask Hello` to start a conversation, and `/new` (aliases `/reset`) to clear the current conversation. The current Profile's `triggers` controls free conversation: `mention`, `wake_word`, and `private`; the default is `["private", "mention"]` (private chats and group mentions or replies). Explicitly saved values are preserved, including `[]` to disable free conversation. `wake_words` supplies wake words. Administrators can use `/agent on` and `/agent off` to toggle free conversation, `/provider` to list or choose a chat model, `/persona` to list or choose a persona, and `/profile` to view or select a configuration profile.
+The Agent is enabled by default. Administrators can use `/agent off` and `/agent on` or the **Enable Agent** switch in **Profiles → AI** for all chats using the current profile. Turning it off stops `/ask`, automatic replies, button follow-ups, and scheduled turns for those chats.
+
+Send `/ask Hello` to start a conversation, and `/new` (aliases `/reset`) to clear the current conversation. The current Profile's `triggers` controls free conversation: `mention`, `wake_word`, and `private`; the default is `["private", "mention"]` (private chats and group mentions or replies). Explicitly saved values are preserved, including `[]` to stop automatic replies while keeping `/ask` available. `wake_words` supplies wake words. Administrators can use `/provider` to list or choose a chat model, `/persona` to list or choose a persona, and `/profile` to view or select a configuration profile.
 
 Use `/think` to show the thinking level of the current chat model and the levels it declares, `/think high` to select one, and `/think reset` to restore the model default. A level that the model does not declare is rejected with the available options. The choice is stored per conversation and model, so `/new` keeps it and a fallback model uses its own level or default. Only reasoning strength changes; thinking output is never shown. Models that declare no levels, and protocols that cannot pass one, reply with the reason instead of applying a level.
 

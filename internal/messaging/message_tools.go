@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,14 +74,6 @@ func (r *Round) AddAttachments(attachments map[string]message.MediaSource) {
 	maps.Copy(r.attachments, attachments)
 }
 
-// AttachmentNames 返回允许引用的路径，支持生成新图片时不限定枚举。
-func (r *Round) AttachmentNames() []string {
-	if r.renderReady {
-		return nil
-	}
-	return slices.Sorted(maps.Keys(r.attachments))
-}
-
 // IsMediaFormat 识别需要媒体来源的标准图片、视频、语音和文件格式。
 func IsMediaFormat(name string) bool {
 	switch message.StandardFormat(name) {
@@ -92,8 +83,13 @@ func IsMediaFormat(name string) bool {
 	return false
 }
 
-// MessageSources 将目标媒体声明与当前身份、附件相交，保留未知来源的明确状态。
-func (r *Round) MessageSources(format message.Format) ([]string, bool) {
+// SupportedSources 用目标能力和权限生成稳定的工具声明，附件引用在发送时校验。
+func (r *Round) SupportedSources(format message.Format) ([]string, bool) {
+	return r.messageSources(format, true)
+}
+
+// messageSources 查询具体格式时仅展示当前已有的附件或可生成的图片。
+func (r *Round) messageSources(format message.Format, declare bool) ([]string, bool) {
 	unknown := IsMediaFormat(format.Name) && len(format.Sources) == 0
 	available := map[string]bool{}
 	for _, name := range format.Sources {
@@ -108,7 +104,7 @@ func (r *Round) MessageSources(format message.Format) ([]string, bool) {
 			available[name] = true
 		}
 	}
-	available["attachment"] = available["attachment"] && len(r.attachments) > 0 || format.Name == string(message.StandardImage) && available[string(message.SourceMediaRef)] && r.renderReady
+	available["attachment"] = available["attachment"] && (declare || len(r.attachments) > 0) || format.Name == string(message.StandardImage) && available[string(message.SourceMediaRef)] && r.renderReady
 	available["local_path"] = IsMediaFormat(format.Name) && available[string(message.SourceMediaRef)] && !r.scheduled && r.conversation.User() != "" && r.conversation.Has(permissionapi.Admin)
 	sources := []string{}
 	if format.Status == message.SupportUnsupported {
@@ -199,7 +195,7 @@ func (r *Round) DescribeFormat(name string, version *uint32, combineWith []strin
 
 // agentFormat 生成面向模型的格式视图，保留限额、示例、来源和组合所需字段。
 func (r *Round) agentFormat(format message.Format, extension bool) map[string]any {
-	sources, unknown := r.MessageSources(format)
+	sources, unknown := r.messageSources(format, false)
 	if extension && len(format.ExampleJSON) > 0 {
 		format.ExampleJSON, _ = json.Marshal(map[string]any{"parts": []any{map[string]any{"type": format.Name, "version": format.Version, "payload": format.ExampleJSON}}})
 	}

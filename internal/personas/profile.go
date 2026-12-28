@@ -2,12 +2,15 @@ package personas
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/alonabot-agent/internal/reply"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 var (
@@ -17,24 +20,50 @@ var (
 	ProfileCurrent = rpc.Proto[*pb.ProfileCurrentRequest, *pb.ProfileCurrentResponse]("core.profile.current")
 	// ProfileAssign 引用 Core 的会话 Profile 分配协议。
 	ProfileAssign       = rpc.Proto[*pb.ProfileAssignRequest, *pb.ProfileAssignResponse]("core.profile.assign")
+	profileSetAgent     = rpc.Proto[*wrapperspb.BoolValue, *pb.ProfileSummary]("core.profile.set_agent")
 	profileSet          = rpc.Proto[*pb.ProfileSetRequest, *pb.ProfileSetResponse]("core.profile.set")
 	profileReplaceField = rpc.Proto[*pb.ProfileReplaceFieldRequest, *pb.ProfileReplaceFieldResponse]("core.profile.replace_field")
 )
 
-// SetProfile 通过 Core 更新当前 Profile 字段，并在根调用释放前回复重载状态。
-func SetProfile(c *sdk.CommandContext, path string, value any) error {
+// ProfileError 将 Core 允许公开的失败原因回复给管理员，并向调用方保留原始错误。
+func ProfileError(c *sdk.CommandContext, err error) error {
+	var failure *errcode.Error
+	if !errors.As(err, &failure) {
+		return err
+	}
+	return errors.Join(err, reply.Markdown(c, c.T("agent.profile_error", "reason", reply.Escape(failure.Message))))
+}
+
+// SetAgent 切换当前配置文件的 Agent 开关，回复实际关联的会话数。
+func SetAgent(c *sdk.CommandContext, enabled bool) error {
+	profile, err := profileSetAgent.Call(c, wrapperspb.Bool(enabled))
+	var failure *errcode.Error
+	if errors.As(err, &failure) && failure.Code == errcode.NotFound && failure.Message == "Core service not found" {
+		return errors.Join(err, reply.Markdown(c, c.T("agent.profile_upgrade")))
+	}
+	if err != nil {
+		return ProfileError(c, err)
+	}
+	key := "agent.disabled"
+	if enabled {
+		key = "agent.enabled"
+	}
+	return reply.Markdown(c, c.T(key, "name", reply.Escape(profile.Name), "sessions", strconv.FormatUint(profile.Sessions, 10)))
+}
+
+// SetProfile 更新人格或对话模型。默认配置文件要等当前命令结束后才应用。
+func SetProfile(c *sdk.CommandContext, path, value string) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 	response, err := profileSet.Call(c, &pb.ProfileSetRequest{Path: path, ValueJson: string(raw)})
 	if err != nil {
-		return err
+		return ProfileError(c, err)
 	}
-	text := c.T("agent.profile_updated", "name", reply.InlineCode(response.Profile.Name), "sessions", strconv.FormatUint(response.Profile.Sessions, 10))
+	key := "agent.profile_" + path
 	if response.Reloading {
-		text += "\n\n" + c.T("agent.profile_reloading")
+		key += "_pending"
 	}
-	// default 的重载等待整个根调用释放，回复必须在当前 Handler 内完成。
-	return reply.Markdown(c, text)
+	return reply.Markdown(c, c.T(key, "name", reply.Escape(response.Profile.Name), "value", reply.Escape(value)))
 }

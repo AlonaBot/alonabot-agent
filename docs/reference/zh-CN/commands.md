@@ -2,7 +2,9 @@
 
 [English](../en/commands.md) · [目录](README.md)
 
-发送 `/ask 你好` 发起对话，发送 `/new`（别名 `/reset`）清空当前会话。自由对话由当前 Profile 的 `triggers` 控制：`mention`、`wake_word`、`private`，默认为 `["private", "mention"]`（私聊与群聊提及或回复），已保存的显式值保持不变，设为 `[]` 可关闭自由对话；`wake_words` 提供唤醒词。管理员可用 `/agent on`、`/agent off` 切换自由对话，`/provider` 查看或选择聊天模型，`/persona` 查看或选择人设，`/profile` 查看或选择配置文件。
+Agent 默认启用。管理员用 `/agent off` 关闭当前配置文件下所有会话的 Agent，用 `/agent on` 恢复。也可以在「配置文件 → AI」切换「启用 Agent」。关闭期间，`/ask`、自动回复、按钮续聊和关联的定时任务都会停用。
+
+发送 `/ask 你好` 发起对话，发送 `/new`（别名 `/reset`）清空当前会话。自由对话由当前 Profile 的 `triggers` 控制：`mention`、`wake_word`、`private`，默认为 `["private", "mention"]`（私聊与群聊提及或回复），已保存的显式值保持不变，设为 `[]` 时仅关闭自动回复，仍可使用 `/ask`；`wake_words` 提供唤醒词。管理员可用 `/provider` 查看或选择聊天模型，`/persona` 查看或选择人设，`/profile` 查看或选择配置文件。
 
 `/think` 查看当前聊天模型的思考等级及其可选项，`/think high` 选择等级，`/think reset` 恢复模型默认。未声明的等级会被拒绝并列出可选项。选择按会话与模型分别保存，`/new` 后仍然保留；回退到其他模型时使用该模型自己的选择或默认值。思考等级只调整推理强度，不展示思考过程。模型未声明等级、或协议无法传递等级时，回复会说明原因而不套用等级。
 

@@ -15,6 +15,9 @@ import (
 	agent "github.com/AlonaBot/alonabot-agent"
 )
 
+// currentTimePrefix 标识模型请求末尾的时间提示。
+const currentTimePrefix = "[Current time: "
+
 // TestMain 阻止激活时访问真实 models.dev，保留本地模拟供应商的直连。
 func TestMain(m *testing.M) {
 	if err := os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1"); err != nil {
@@ -98,6 +101,16 @@ func TestRichMessages(t *testing.T) {
 	toolJSON, _ := json.Marshal(requests[0]["tools"])
 	resultJSON, _ := json.Marshal(requests[1]["messages"])
 	mu.Unlock()
+	var exchange []struct{ Role, Content string }
+	if err := json.Unmarshal(resultJSON, &exchange); err != nil {
+		t.Fatal(err)
+	}
+	timeIndex := len(exchange) - 1
+	if timeIndex < 1 || exchange[timeIndex-1].Role != "tool" ||
+		exchange[timeIndex].Role != "user" || !strings.HasPrefix(exchange[timeIndex].Content, currentTimePrefix) ||
+		strings.Count(string(resultJSON), currentTimePrefix) != 1 {
+		t.Fatalf("expected one time prompt after tool results: %s", resultJSON)
+	}
 	var replay []struct{ Role, Content string }
 	if err := json.Unmarshal(requestJSON, &replay); err != nil {
 		t.Fatal(err)
@@ -111,6 +124,9 @@ func TestRichMessages(t *testing.T) {
 		}
 	}
 	history := string(requestJSON)
+	if strings.Count(history, currentTimePrefix) != 1 {
+		t.Fatal("previous time prompt leaked into history")
+	}
 	before, rich, after := strings.Index(history, "before-chart"), strings.Index(history, "[image] chart"), strings.Index(history, "after-chart")
 	if before < 0 || rich <= before || after <= rich {
 		t.Fatalf("history order = %s", history)

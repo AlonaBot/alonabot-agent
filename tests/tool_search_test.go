@@ -53,12 +53,14 @@ func TestToolSearch(t *testing.T) {
 			const weather = "mcp__echo__weather"
 			const secret = "integration-provider-credential"
 			var requests atomic.Int32
+			var prefix atomic.Value
 			upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
 				var request struct {
 					Tools []struct {
 						Function struct {
-							Name       string          `json:"name"`
-							Parameters json.RawMessage `json:"parameters"`
+							Name        string          `json:"name"`
+							Description string          `json:"description"`
+							Parameters  json.RawMessage `json:"parameters"`
 						} `json:"function"`
 					} `json:"tools"`
 					Messages []struct {
@@ -88,6 +90,18 @@ func TestToolSearch(t *testing.T) {
 					if entry.Role == "system" {
 						system.WriteString(entry.Content)
 					}
+				}
+				// 搜索、加载和跨轮恢复只改变消息，常驻工具的顺序、定义和系统规则保持一致。
+				tools, err := json.Marshal(request.Tools)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				current := string(tools) + system.String()
+				if step == 1 {
+					prefix.Store(current)
+				} else if prefix.Load() != current {
+					t.Errorf("tool or system prefix changed at step %d", step)
 				}
 				for _, name := range []string{"Shell", "SendMessage", "GetMessageFormat", "Skill", "ScheduleTask", "ListTasks", "CancelTask"} {
 					if _, ok := definitions[name]; !ok {
