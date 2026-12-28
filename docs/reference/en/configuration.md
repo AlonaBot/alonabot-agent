@@ -4,6 +4,10 @@
 
 See [schema](../../../plugin_config_schema.json) for nested templates. A dash means no explicit default.
 
+In the WebUI, use **Profiles → AI** for conversations and message handling, **Models** for providers, models and service settings, and **Permissions → Agent access** for plugin grants and per-profile restrictions on `/usage` and `/busy`.
+
+The standard form hides `turn_result_retention_seconds`, the legacy migration field `mcp_servers`, the `skills` map managed by the Skills panel, and the memory settings `memory_enabled` and `memory_profile_scope`.
+
 | Field | Type | Default | Profile | Purpose |
 |---|---|---|---|---|
 | `proxy_url` | string | — | — | Default proxy URL |
@@ -15,7 +19,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `skills` | dict | `{}` | ✓ | Map from skill name to whether it is on. Skills not listed are on. Set it in **Profiles → AI → Skills**; see [Skill format](skills.md) |
 | `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to call model services or submit conversation input through turn.Run, FollowUp and Steer |
 | `embedding_model` | string | — | — | Embedding model |
-| `memory_enabled` | bool | true | ✓ | Enable built-in memory |
+| `memory_enabled` | bool | false | ✓ | Enable built-in memory |
 | `memory_profile_scope` | string | `global` | — | Administrator setting for user memory. `global` shares entries across chats. `per_chat` limits groups to their own entries. The speaker’s private chat includes all entries. |
 | `chat_model` | string | — | ✓ | Chat model |
 | `models` | list | — | — | Models |
@@ -44,7 +48,7 @@ See [schema](../../../plugin_config_schema.json) for nested templates. A dash me
 | `compression_prompt` | text | — | ✓ | Context compression prompt (replaces built-in prompt when set) |
 | `hook_allowed_plugins` | list | ["*"] | — | Plugins whose AI hooks run |
 | `datetime_prompt` | bool | true | ✓ | Include the date and time after the current input |
-| `timezone` | string | "" | ✓ | IANA timezone for the date and time prompt |
+| `timezone` | string | "" | ✓ | Time zone for date prompts, usage queries and scheduled tasks |
 
 ## Embedding dimensions and speech voices
 

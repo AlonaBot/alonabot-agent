@@ -12,6 +12,7 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 )
 
 // Context 读取会话的人格、近期历史与模型信息，不启动轮次也不写入历史。
@@ -40,6 +41,8 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 		return agentapi.Context{}, err
 	} else if chatType != message.ChatGroup {
 		return agentapi.Context{}, errcode.Unsupported.New("agent context only supports group chats for other sessions")
+	} else if err := turn.CheckSession(c, session); err != nil {
+		return agentapi.Context{}, err
 	}
 
 	db, err := gormdb.Open(c)

@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	platformapi "github.com/AlonaBot/AlonaBot/sdk/platform"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
@@ -30,6 +31,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/dispatch"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 // Outcome 汇总一轮后台对话的结论，终态与失败快照由轮次服务补齐。
@@ -242,6 +244,12 @@ func (s submission) Run(c *sdk.RPCContext, input turnapi.Submission) (turnapi.Re
 	target, err := readTurnTarget(c, session)
 	if err != nil {
 		return turnapi.Reference{}, err
+	}
+
+	if session != c.Session() {
+		if err := CheckSession(c, session); err != nil {
+			return turnapi.Reference{}, err
+		}
 	}
 
 	// 2. 在本次调用的媒体授权失效前展开消息链并读取媒体。
@@ -610,13 +618,18 @@ func (s *Service) status(run *Run) turnapi.Status {
 // access 返回调用方拥有的一轮，区分无权和不存在。
 func (s *Service) access(c *sdk.RPCContext, id string) (*Run, error) {
 	s.mutex.Lock()
-	defer s.mutex.Unlock()
 	run, ok := s.runs[id]
+	s.mutex.Unlock()
 	if !ok {
 		return nil, errcode.NotFound.New("agent turn not found")
 	}
 	if run.caller == "" || run.caller != c.Caller() {
 		return nil, errcode.PermissionDenied.New("agent turn belongs to another plugin")
+	}
+	if run.target.sid != c.Session() {
+		if err := CheckSession(c, run.target.sid); err != nil {
+			return nil, err
+		}
 	}
 	return run, nil
 }
@@ -685,6 +698,26 @@ func (s *Service) partialResult(run *Run) turnapi.Result {
 	result.Status = run.status
 	result.Failure = nil
 	return result
+}
+
+var checkAgent = rpc.Proto[*wrapperspb.StringValue, *wrapperspb.BoolValue]("core.profile.check_agent")
+
+// CheckSession 检查未由 Core 入站事件确定的目标，包括定时任务及跨会话轮次。
+func CheckSession(ctx context.Context, session string) error {
+	enabled, err := checkAgent.Call(ctx, wrapperspb.String(session))
+	// Core v0.7.0 尚无此固定服务，沿用旧版的后台任务行为，其他查询失败照常返回。
+	var failure *errcode.Error
+	if errors.As(err, &failure) && failure.Code == errcode.NotFound && failure.Message == "Core service not found" {
+		slog.Warn("Core does not support checking the Agent switch for a background session")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !enabled.Value {
+		return errcode.PermissionDenied.New("agent is disabled for this profile")
+	}
+	return nil
 }
 
 // readTurnTarget 按同一实例的可信平台与目标 SID 解析会话历史键。

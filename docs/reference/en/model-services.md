@@ -75,4 +75,4 @@ Editing an entry keeps its original source. Switching scope changes only what is
 
 During a conversation the model calls `Memory` to remember explicit requests, lasting facts or preferences about the speaker, and ongoing arrangements agreed on in the chat. It can correct or remove saved facts. The tool instructs the model to skip one-off requests, questions, guesses, claims about others, role-play, passwords and keys. The model can make mistakes and the program does not inspect the content. Avoid sending passwords or keys in chat.
 
-`memory_enabled` defaults to true and supports Profile overrides. When disabled, the tool catalog hides `Memory` and direct calls return `FailedPrecondition` (`built-in memory is disabled`). Conversations and `/compact` skip chat memory and user memory. Stored data remains available when memory is re-enabled.
+`memory_enabled` defaults to false and supports Profile overrides. When disabled, the tool catalog hides `Memory` and direct calls return `FailedPrecondition` (`built-in memory is disabled`). Conversations and `/compact` skip chat memory and user memory. Stored data remains available when memory is re-enabled.

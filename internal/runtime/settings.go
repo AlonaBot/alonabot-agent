@@ -44,13 +44,13 @@ func (a *Engine) RegisterCommands(p *sdk.Plugin) {
 	a.Turns.RegisterControls(p, a.converse)
 	p.Command("compact").Permission(permissionapi.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(a.compact)
 	a.registerQueries(p)
-	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
+	p.Command("agent", "on").Permission(permissionapi.Admin).Description("Enable the Agent for all chats using the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
-		return agentpersonas.SetProfile(c, "triggers", []string{"mention", "wake_word", "private"})
+		return agentpersonas.SetAgent(c, true)
 	})
-	p.Command("agent", "off").Permission(permissionapi.Admin).Description("Disable free conversation in the current profile").Handle(func(c *sdk.CommandContext) error {
+	p.Command("agent", "off").Permission(permissionapi.Admin).Description("Disable the Agent for all chats using the current profile").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
-		return agentpersonas.SetProfile(c, "triggers", []string{})
+		return agentpersonas.SetAgent(c, false)
 	})
 	p.Command("persona").Permission(permissionapi.Admin).Description("List personas or select one for the current profile").Menu().Handle(a.selectPersona)
 	p.Command("provider").Permission(permissionapi.Admin).Description("List chat models or select one for the current profile").Menu().Handle(a.selectModel)

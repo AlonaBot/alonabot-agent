@@ -4,6 +4,10 @@
 
 嵌套模板见 [Schema](../../../plugin_config_schema.json)。横线表示未声明默认值。
 
+在 WebUI 的「配置文件 → AI」调整对话与消息处理，在「模型」管理提供商、模型和服务设置，在「权限 → Agent 权限」管理插件授权及各配置文件的 `/usage` 和 `/busy` 限制。
+
+普通表单隐藏 `turn_result_retention_seconds`、旧版迁移字段 `mcp_servers`、由技能面板管理的 `skills` 和记忆设置 `memory_enabled`、`memory_profile_scope`。
+
 | 字段 | 类型 | 默认值 | Profile 覆盖 | 用途 |
 |---|---|---|---|---|
 | `proxy_url` | string | — | — | 默认代理地址 |
@@ -15,7 +19,7 @@
 | `skills` | dict | `{}` | ✓ | 技能名到是否启用的映射，未列出的技能启用。在 WebUI「配置文件 → AI → 技能」中设置，参见[技能格式](skills.md) |
 | `llm_service_allowed_plugins` | list | ["*"] | — | 允许调用模型服务或通过 turn.Run、FollowUp、Steer 提交对话输入的插件 |
 | `embedding_model` | string | — | — | 嵌入模型 |
-| `memory_enabled` | bool | true | ✓ | 启用内置记忆 |
+| `memory_enabled` | bool | false | ✓ | 启用内置记忆 |
 | `memory_profile_scope` | string | `global` | — | 管理员设置用户记忆范围。`global` 全局共享，`per_chat` 按聊天隔开。本人私聊始终带入全部用户记忆。 |
 | `chat_model` | string | — | ✓ | 对话模型 |
 | `models` | list | — | — | 模型 |
@@ -44,7 +48,7 @@
 | `compression_prompt` | text | — | ✓ | 压缩上下文提示词（非空替换内置提示词，留空使用内置提示词） |
 | `hook_allowed_plugins` | list | ["*"] | — | 执行 AI 钩子的插件 |
 | `datetime_prompt` | bool | true | ✓ | 在本轮输入后附加日期与时间 |
-| `timezone` | string | "" | ✓ | 时区 |
+| `timezone` | string | "" | ✓ | 日期提示、用量查询和定时任务使用的时区 |
 
 ## 向量维度与合成声音
 
