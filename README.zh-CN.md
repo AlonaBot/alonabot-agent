@@ -89,6 +89,8 @@ alonabot plugin install --source AlonaBot/alonabot-agent --yes
 
 提供商协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 和 `ollama-chat`。
 
+Agent 默认启用。管理员用 `/agent off` 关闭当前配置文件下所有会话的 Agent，用 `/agent on` 恢复。也可以在「配置文件 → AI」切换「启用 Agent」。关闭期间，`/ask`、自动回复、按钮续聊和关联的定时任务都会停用。
+
 管理员可通过 `/provider`、`/persona` 和 `/profile` 切换对话模型、人设和配置文件。用户可用 `/think`、`/think <等级>` 和 `/think reset` 查看、选择或恢复当前会话所用聊天模型的思考等级。自由对话默认开启私聊与群聊提及或回复，其中 `mention` 包含群聊提及和回复。已保存的显式 `triggers` 值保持不变，包括用于关闭自由对话的 `[]`。
 
 管理员可使用 `agent/shell` 工具在 Core 主机的 Agent 数据目录中运行命令，获取完整 stdout、stderr 和退出码；在 WebUI 工具设置中可选择 `allow`、`confirm` 或 `deny` 策略。

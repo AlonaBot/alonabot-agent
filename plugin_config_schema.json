@@ -67,6 +67,9 @@
             "default": "inherit"
           },
           "proxy_url": {
+            "condition": {
+              "proxy": "custom"
+            },
             "type": "string",
             "description": "Provider proxy URL",
             "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
@@ -97,6 +100,8 @@
             }
           },
           "extra_body": {
+            "editor_mode": true,
+            "editor_language": "json",
             "type": "text",
             "description": "Extra request body",
             "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
@@ -187,6 +192,9 @@
             "default": "inherit"
           },
           "proxy_url": {
+            "condition": {
+              "proxy": "custom"
+            },
             "type": "string",
             "description": "Provider proxy URL",
             "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
@@ -217,6 +225,8 @@
             }
           },
           "extra_body": {
+            "editor_mode": true,
+            "editor_language": "json",
             "type": "text",
             "description": "Extra request body",
             "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
@@ -307,6 +317,9 @@
             "default": "inherit"
           },
           "proxy_url": {
+            "condition": {
+              "proxy": "custom"
+            },
             "type": "string",
             "description": "Provider proxy URL",
             "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
@@ -337,6 +350,8 @@
             }
           },
           "extra_body": {
+            "editor_mode": true,
+            "editor_language": "json",
             "type": "text",
             "description": "Extra request body",
             "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
@@ -427,6 +442,9 @@
             "default": "inherit"
           },
           "proxy_url": {
+            "condition": {
+              "proxy": "custom"
+            },
             "type": "string",
             "description": "Provider proxy URL",
             "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
@@ -457,6 +475,8 @@
             }
           },
           "extra_body": {
+            "editor_mode": true,
+            "editor_language": "json",
             "type": "text",
             "description": "Extra request body",
             "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
@@ -547,6 +567,9 @@
             "default": "inherit"
           },
           "proxy_url": {
+            "condition": {
+              "proxy": "custom"
+            },
             "type": "string",
             "description": "Provider proxy URL",
             "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
@@ -577,6 +600,8 @@
             }
           },
           "extra_body": {
+            "editor_mode": true,
+            "editor_language": "json",
             "type": "text",
             "description": "Extra request body",
             "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
@@ -667,6 +692,9 @@
             "default": "inherit"
           },
           "proxy_url": {
+            "condition": {
+              "proxy": "custom"
+            },
             "type": "string",
             "description": "Provider proxy URL",
             "hint": "Required and used only in custom mode. Supports HTTP, HTTPS and SOCKS5.",
@@ -697,6 +725,8 @@
             }
           },
           "extra_body": {
+            "editor_mode": true,
+            "editor_language": "json",
             "type": "text",
             "description": "Extra request body",
             "hint": "Enter a JSON object. Top-level fields are merged; framework fields take precedence.",
@@ -740,6 +770,7 @@
     }
   },
   "turn_result_retention_seconds": {
+    "invisible": true,
     "type": "int",
     "description": "Turn result retention (seconds)",
     "hint": "Use a positive integer. Results can be read repeatedly until this period expires after the turn ends.",
@@ -1107,8 +1138,8 @@
   },
   "triggers": {
     "type": "list",
-    "description": "Free conversation triggers",
-    "hint": "Private chats and group mentions or replies are enabled by default. Clear all triggers to disable free conversation.",
+    "description": "Automatic reply triggers",
+    "hint": "Leave empty to stop automatic replies. You can still use /ask.",
     "options": [
       "mention",
       "wake_word",
@@ -1133,42 +1164,48 @@
   },
   "respond_to_bare_mention": {
     "type": "bool",
-    "description": "Reply to a group mention without a message",
+    "description": "Reply to mentions without text",
     "default": true,
     "profile": true
   },
   "merge_messages": {
     "type": "bool",
     "description": "Merge consecutive messages",
-    "hint": "Off for groups. Enable for personal assistants and productivity.",
+    "hint": "Wait for the same sender to finish before replying.",
     "default": false,
     "profile": true
   },
   "merge_quiet_seconds": {
+    "condition": {
+      "merge_messages": true
+    },
     "type": "float",
     "description": "Quiet period (seconds)",
-    "hint": "Each new message restarts this timer. Personal: 1.5; productivity: 2.",
+    "hint": "Each new message from the same sender restarts the timer.",
     "default": 2,
     "profile": true
   },
   "merge_max_seconds": {
+    "condition": {
+      "merge_messages": true
+    },
     "type": "float",
-    "description": "Maximum collection time (seconds)",
-    "hint": "From the first message. Personal and productivity: 10.",
+    "description": "Maximum wait (seconds)",
+    "hint": "Measured from the first message.",
     "default": 10,
     "profile": true
   },
   "follow_up_seconds": {
     "type": "float",
     "description": "Group follow-up window (seconds)",
-    "hint": "Only the initiator, from execution start. Set 0 to disable. Requires unmentioned events. Private chats use normal triggers; productivity: 30.",
+    "hint": "Only the sender can follow up without a mention. Set to 0 to turn off.",
     "default": 15,
     "profile": true
   },
   "busy_policy": {
     "type": "string",
-    "description": "Busy policy",
-    "hint": "Personal: auto. Productivity: steer. Use queue for separate turns or interrupt to restart pending requests.",
+    "description": "Default busy policy",
+    "hint": "Personal settings for this chat take precedence.",
     "default": "auto",
     "profile": true,
     "options": [
@@ -1180,15 +1217,15 @@
   },
   "usage_enabled": {
     "type": "bool",
-    "description": "Enable /usage",
-    "hint": "Allow users to query their own model usage on this instance.",
+    "description": "Usage queries with /usage",
+    "hint": "Users can only see their own usage.",
     "default": false,
     "profile": true
   },
   "advanced_controls": {
     "type": "bool",
-    "description": "Allow members to use /busy",
-    "hint": "Members can save their own policy for this chat.",
+    "description": "Member access to /busy",
+    "hint": "Members can set their own busy policy for this chat.",
     "default": false,
     "profile": true
   },
@@ -1219,6 +1256,9 @@
     "profile": true
   },
   "compression_model": {
+    "condition": {
+      "compression_mode": "summary"
+    },
     "type": "string",
     "description": "Compression model",
     "hint": "Leave empty to use the current chat model. Configure its context window to enable compression.",
@@ -1242,6 +1282,9 @@
     "profile": true
   },
   "compression_prompt": {
+    "condition": {
+      "compression_mode": "summary"
+    },
     "type": "text",
     "description": "Context compression prompt",
     "hint": "Replaces the built-in summary prompt when set. Leave empty to use the built-in prompt.",
@@ -1262,7 +1305,8 @@
   },
   "timezone": {
     "type": "string",
-    "description": "IANA timezone for the date and time prompt",
+    "description": "Time zone",
+    "hint": "Leave empty to use the server time zone.",
     "default": "",
     "profile": true
   }

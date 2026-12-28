@@ -89,7 +89,9 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 
 Provider protocols: `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`.
 
-Administrators can use `/provider`, `/persona`, and `/profile` to select a chat model, persona, or configuration profile. Users can use `/think`, `/think <level>`, and `/think reset` to show, select, or reset the thinking level of the current chat model in their conversation. Free conversation defaults to private chats and group mentions or replies; `mention` covers both group triggers. Explicitly saved `triggers` values, including `[]` to disable free conversation, are preserved.
+The Agent is enabled by default. Administrators can use `/agent off` and `/agent on` or the **Enable Agent** switch in **Profiles → AI** for all chats using the current profile. Turning it off stops `/ask`, automatic replies, button follow-ups, and scheduled turns for those chats.
+
+Administrators can use `/provider`, `/persona`, and `/profile` to select a chat model, persona, or configuration profile. Users can use `/think`, `/think <level>`, and `/think reset` to show, select, or reset the thinking level of the current chat model in their conversation. Free conversation defaults to private chats and group mentions or replies; `mention` covers both group triggers. Explicitly saved `triggers` values, including `[]` to stop automatic replies while keeping `/ask` available, are preserved.
 
 The `agent/shell` tool lets administrators run commands on the Core host in Agent's data directory and receive complete stdout, stderr, and the exit code. Its policy can be set to `allow`, `confirm`, or `deny` in WebUI tool settings.
 

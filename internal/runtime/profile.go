@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"strconv"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -25,7 +24,7 @@ func (a *Engine) selectProfile(c *sdk.CommandContext, args selectionArgs) error 
 		if name != defaultProfileName && name != defaultProfileAlias {
 			response, err := agentpersonas.ProfileList.Call(c, &pb.ProfileListRequest{})
 			if err != nil {
-				return err
+				return agentpersonas.ProfileError(c, err)
 			}
 			var names []string
 			for _, profile := range response.Profiles {
@@ -43,12 +42,16 @@ func (a *Engine) selectProfile(c *sdk.CommandContext, args selectionArgs) error 
 			}
 		}
 		if _, err := agentpersonas.ProfileAssign.Call(c, &pb.ProfileAssignRequest{ProfileId: id}); err != nil {
-			return err
+			return agentpersonas.ProfileError(c, err)
 		}
 	}
 	response, err := agentpersonas.ProfileCurrent.Call(c, &pb.ProfileCurrentRequest{})
 	if err != nil {
-		return err
+		return agentpersonas.ProfileError(c, err)
 	}
-	return reply.Markdown(c, c.T("agent.profile_current", "name", reply.InlineCode(response.Profile.Name), "sessions", strconv.FormatUint(response.Profile.Sessions, 10)))
+	key := "agent.profile_current"
+	if name != "" {
+		key = "agent.profile_selected"
+	}
+	return reply.Markdown(c, c.T(key, "name", reply.Escape(response.Profile.Name)))
 }
