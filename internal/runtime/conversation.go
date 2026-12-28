@@ -112,7 +112,8 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		if turnError == nil || cancelled || c.Err() != nil || errors.Is(turnError, agentmemory.ErrConversationReset) {
 			return
 		}
-		slog.Error("Agent conversation failed", "error", turnError)
+		reason := provider.SanitizeErrorSummary(a.Models.Sanitize(turnError.Error()))
+		slog.Error(fmt.Sprintf("Agent [%s] conversation %q failed: %s", c.Instance(), c.Session(), reason), "error", reason)
 		if replied {
 			return
 		}
@@ -387,7 +388,8 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		slog.Error("tool directory failed", "error", err)
+		reason := provider.SanitizeErrorSummary(a.Models.Sanitize(err.Error()))
+		slog.Error(fmt.Sprintf("Agent [%s] run %s could not load the tool catalog: %s", c.Instance(), id, reason), "error", reason)
 		reported = err
 		return reply(models.FormatServiceError(c, "agent.tools_error", err))
 	}
@@ -498,11 +500,12 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		return reply(toolStopNotice(c, providerError, limit))
 	case errors.Is(providerError, agentcompression.ErrCompression):
 		reported = providerError
-		slog.Error("Agent could not process conversation context", "error", providerError)
+		reason := provider.SanitizeErrorSummary(a.Models.Sanitize(providerError.Error()))
+		slog.Error(fmt.Sprintf("Agent [%s] run %s could not compress the conversation: %s", c.Instance(), id, reason), "error", reason)
 		return reply(models.FormatErrorSummary(c, "agent.compression_error", providerError))
 	case models.AttemptedModel(providerError):
 		reported = providerError
-		slog.Error("Agent model request failed", "error", providerError)
+		slog.Debug(fmt.Sprintf("Agent [%s] run %s exhausted its model attempts", c.Instance(), id), "reason", models.ProviderErrorCategory(providerError))
 		return reply(models.FormatProviderError(c, providerError, saved.ImagesRejected))
 	default:
 		return providerError

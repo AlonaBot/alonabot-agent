@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 
@@ -46,7 +47,14 @@ func finishRound(h *hooks.Run, round *messaging.Round, err error) (bool, string,
 	case h.EndReason != "":
 		return false, h.EndReason, nil
 	case err == nil && !delivered:
-		slog.Warn("Agent received no reply from the model and delivered no content", "run", h.Meta.RunID, "tool_calls", len(round.ToolCalls))
+		detail := fmt.Sprintf("Agent run %s delivered no content after %d tool calls", h.Meta.RunID, len(round.ToolCalls))
+		for i := len(h.Result.Steps) - 1; i >= 0; i-- {
+			if model := h.Result.Steps[i].Model; model != nil {
+				detail += fmt.Sprintf(" (model %s, stop reason %q)", model.Model, model.StopReason)
+				break
+			}
+		}
+		slog.Warn(detail, "run", h.Meta.RunID, "tool_calls", len(round.ToolCalls))
 		return false, "The model returned no reply", errEmptyReply
 	case models.AttemptedModel(err):
 		return delivered, "The model request failed", err

@@ -42,7 +42,7 @@ func (a *Engine) captionImages(c context.Context, model *models.Model, text stri
 		}
 		text, err := a.generation().DescribeImage(c, model, image)
 		if err != nil {
-			slog.Warn("image caption request failed", "model", model.Name, "reason", models.ProviderErrorCategory(err))
+			slog.Warn(fmt.Sprintf("Image %d caption failed with %s/%s: %s", index+1, model.Provider.Name, model.Name, models.ProviderErrorCategory(err)), "model", model.Name, "reason", models.ProviderErrorCategory(err))
 			content.WriteString(agentmemory.ImagePlaceholder + "\n")
 			continue
 		}

@@ -67,7 +67,8 @@ func (a *Engine) executeTurn(execution *turn.Execution, outcome *turn.Outcome) {
 		h.HistoryWritten, err = execution.Run.Save(c.Parent, saved)
 		outcome.Err = errors.Join(outcome.Err, err)
 		if outcome.Err != nil && c.Err() == nil && !errors.Is(outcome.Err, agentmemory.ErrConversationReset) {
-			slog.Error("Agent plugin turn failed", "run", execution.Run.ID(), "error", outcome.Err)
+			reason := provider.SanitizeErrorSummary(a.Models.Sanitize(outcome.Err.Error()))
+			slog.Error(fmt.Sprintf("Agent [%s] plugin run %s failed: %s", c.Instance(), execution.Run.ID(), reason), "run", execution.Run.ID(), "error", reason)
 		}
 	}
 	if errors.Is(outcome.Err, agentmemory.ErrConversationReset) {

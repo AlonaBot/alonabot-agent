@@ -2,6 +2,7 @@ package turn
 
 import (
 	"cmp"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -149,7 +150,7 @@ func (s *Service) cancelTask(c *sdk.RPCContext, request execution.CancelTaskRequ
 	if r == nil || !s.cancelRun(c, r, false) {
 		return execution.CancelTaskResponse{Status: "already_finished", Detail: "task has already ended"}, nil
 	}
-	slog.Info("Agent accepted task cancellation", "run_id", request.RunID, "operator", request.Operator)
+	slog.Info(fmt.Sprintf("Agent accepted cancellation of run %q", request.RunID), "run_id", request.RunID, "operator", request.Operator)
 	return execution.CancelTaskResponse{Status: "canceled", Detail: "task cancellation requested"}, nil
 }
 

@@ -98,12 +98,12 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 		for _, model := range models {
 			p := model.Provider
 			if reason != "" {
-				slog.Info("Agent is falling back to another chat model", "provider", p.Name, "model", model.Name, "reason", reason)
+				slog.Info(fmt.Sprintf("Agent fell back to %s/%s: %s", p.Name, model.Name, reason), "provider", p.Name, "model", model.Name, "reason", reason)
 			}
 			if missing := model.missingModality(messages, request.Messages); missing != "" {
 				fallbackReason = "unsupported_modality"
 				reason = fmt.Sprintf("model %s does not support %s input", model.Name, missing)
-				slog.Info("Agent skipped an incompatible chat model", "provider", p.Name, "model", model.Name, "reason", reason)
+				slog.Info(fmt.Sprintf("Agent skipped %s/%s: %s", p.Name, model.Name, reason), "provider", p.Name, "model", model.Name, "reason", reason)
 				continue
 			}
 			cursor := 0
@@ -162,8 +162,9 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				}
 				started := time.Now()
 				previous = index
-				fields := []any{"provider", p.Name, "model", model.Name, "key", fmt.Sprintf("%d/%d", index+1, len(p.keys)), "attempt", attempt}
-				slog.Info("Agent is requesting a chat model", fields...)
+				requestName := fmt.Sprintf("Agent [%s] model %s/%s (attempt %d)", run.LogSource(), p.Name, model.Name, attempt)
+				fields := []any{"run_id", run.ID, "provider", p.Name, "model", model.Name, "key", fmt.Sprintf("%d/%d", index+1, len(p.keys)), "attempt", attempt}
+				slog.Info(fmt.Sprintf("%s requested with %d messages and %d tools", requestName, len(current.Messages), len(current.Tools)), fields...)
 				delivered := false
 
 				result, err := model.streamAttempt(ctx, run, selected, index, fallbackReason, current, func(event provider.Event) error {
@@ -177,12 +178,18 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				// 3. 保留最终尝试的模型与部分用量，外层观察者只接收这一次结果。失败时，已交付内容或不可重试的错误
 				// 立即返回；否则在达到 maxAttempts 前重试，用尽后换下一个模型。
 				lastModel, lastResult = model.Name, result
-				fields = append(fields, "duration_ms", time.Since(started).Milliseconds())
+				elapsed := time.Since(started)
+				fields = append(fields, "duration_ms", elapsed.Milliseconds())
 				if err == nil {
 					if result.Usage != nil {
 						fields = result.Usage.AppendUsage(fields)
 					}
-					slog.Info(fmt.Sprintf("Agent model %s completed in %s", model.Name, time.Since(started).Round(time.Millisecond)), fields...)
+					completion := fmt.Sprintf("%s completed in %s", requestName, elapsed.Round(time.Millisecond))
+					if result.StopReason != "" {
+						completion += " (" + string(result.StopReason) + ")"
+						fields = append(fields, "stop_reason", string(result.StopReason))
+					}
+					slog.Info(completion, fields...)
 					return model.Name, result, nil
 				}
 				if ctx.Err() != nil && errors.Is(err, context.Canceled) {
@@ -191,7 +198,11 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				report := provider.ClassifyError(err)
 				report.Summary = s.Sanitize(report.Summary)
 				tried = append(tried, modelAttempt{model: model.Name, key: index + 1, attempts: attempt, report: report})
-				slog.Warn("Agent chat request failed", append(fields, "reason", report.Category, "status", report.StatusCode)...)
+				reasonText := string(report.Category)
+				if report.StatusCode != 0 {
+					reasonText += fmt.Sprintf(" (HTTP %d)", report.StatusCode)
+				}
+				slog.Warn(fmt.Sprintf("%s failed after %s: %s", requestName, elapsed.Round(time.Millisecond), reasonText), append(fields, "reason", report.Category, "status", report.StatusCode)...)
 				if p.cooldown && report.RetryAt.After(time.Now()) {
 					slot := &model.readyAt[index]
 					for old := slot.Load(); old == nil || old.Before(report.RetryAt); old = slot.Load() {
@@ -223,7 +234,7 @@ func (m *Model) availableKey(start int) int {
 		if until == nil || !until.After(time.Now()) {
 			return i
 		}
-		slog.Info("Agent skipped a cooling provider key", "provider", m.Provider.Name, "model", m.Name, "key", fmt.Sprintf("%d/%d", i+1, len(m.Provider.keys)), "until", *until)
+		slog.Info(fmt.Sprintf("Agent skipped %s/%s key %d until %s", m.Provider.Name, m.Name, i+1, until.Format(time.RFC3339)), "provider", m.Provider.Name, "model", m.Name, "key", fmt.Sprintf("%d/%d", i+1, len(m.Provider.keys)), "until", *until)
 	}
 	return -1
 }

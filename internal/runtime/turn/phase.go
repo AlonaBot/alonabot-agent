@@ -162,7 +162,7 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 	r.service.mutex.Unlock()
 	if len(inputs) > 0 {
 		r.regenerations++
-		slog.Info("Agent is applying supplemental input to a model request", "run", r.id, "regeneration", r.regenerations, "inputs", len(inputs))
+		slog.Info(fmt.Sprintf("Agent run %s is regenerating with %d supplemental inputs (regeneration %d)", r.id, len(inputs), r.regenerations), "run", r.id, "regeneration", r.regenerations, "inputs", len(inputs))
 	}
 	for _, input := range inputs {
 		r.round.RememberMessages(input.MessageAccount, input.MessageRefs)
