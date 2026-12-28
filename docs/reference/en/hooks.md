@@ -4,7 +4,7 @@
 
 `BeforeRun` and `BeforeRequest` expose only modality, MIME, size and filename. Keep media message positions and roles when replacing messages. Agent retains the original grants.
 
-Automatic compaction (`auto`) and `/compact` (`manual`, Session only, no RunID) follow `hook_allowed_plugins`. Each batch calls `compact.Before` synchronously. `compression_prompt` replaces the built-in summary prompt when set (falling back to the built-in prompt when empty), followed by user focus and plugin-labeled contributions visible to later hooks. `trim` ignores priorities; `summary` uses them. `compact.After` runs synchronously after publication and before sending the request, with an empty summary for trimming. A reset or superseding checkpoint suppresses notification.
+Automatic compaction (`auto`) and `/compact` (`manual`, Session only, no RunID) follow `hook_allowed_plugins`. Each batch calls `BeforeAgentCompact` synchronously. `compression_prompt` replaces the built-in summary prompt when set (falling back to the built-in prompt when empty), followed by user focus and plugin-labeled contributions visible to later hooks. `trim` ignores priorities; `summary` uses them. `AfterAgentCompact` runs synchronously after publication and before sending the request, with an empty summary for trimming. A reset or superseding checkpoint suppresses notification.
 
 Both stages receive speaker, role and text with media placeholders and concise tool summaries. A smaller fallback window can trigger another batch with distinct records, while `BeforeRequest` runs once per request. In-turn tool summaries skip compaction hooks. Internal summary requests skip `BeforeRequest`, `OnResponse` and the modifying hooks.
 
@@ -14,7 +14,7 @@ The system prompt keeps the persona, `skills`, runtime instructions and default 
 
 `InjectionChange.Position` selects placement independently of `Scope`. Omit it or use `hook.System` for system instructions. Combine `hook.Run` with `hook.Turn` for retrieval results shared across a turn, after the input. Combine `hook.Request` with `hook.RequestEnd` for live context after tool results and before the clock. Restored `known_formats` follow the current input. Independent generation appends both sections in that order. `SystemText()` joins only the persona and system sections.
 
-Check `in.Meta.InjectionPositions` before using the new positions. On older Agents the SDK's `AgentHook` returns `FailedPrecondition` for non-system upserts to avoid promoting reference text to system instructions. Plugins may skip unsupported placements. Updates and deletions still match plugin, scope and key. Changing system text, tools or history can shorten the reusable prefix.
+Check `in.Meta.InjectionPositions` before using the new positions. On older Agents the SDK's `BeforeAgentRun` and `BeforeAgentRequest` hooks return `FailedPrecondition` for non-system upserts to avoid promoting reference text to system instructions. Plugins may skip unsupported placements. Updates and deletions still match plugin, scope and key. Changing system text, tools or history can shorten the reusable prefix.
 
 Anthropic Messages requests enable automatic caching with top-level `cache_control: {"type":"ephemeral"}`. Cache hits depend on matching prefixes and the model’s minimum cacheable length.
 

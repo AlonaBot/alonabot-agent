@@ -57,7 +57,7 @@ The command starts Core and the Agent in one process with `embedded.New().Plugin
 
 ## SDK callback types
 
-Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext` via `p.OnMessage()`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Register model RPCs with `p.RPC` or `p.RPCStream` and AI hooks with `p.AgentHook` or `p.AgentObserver`. Register tools with `p.Tool(name).Description(description).Handle(handler)` and routes with `p.HTTP(method, path).Handle(handler)`. The memory tool and private RPC share trusted identity checks and transaction handling. Build gopls with Go 1.27 or newer so it recognizes generic methods.
+Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext` via `p.OnMessage()`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Register model RPCs with `p.RPC` or `p.RPCStream` and AI hooks with the phase-specific methods such as `p.BeforeAgentRequest()` and `p.AfterAgentRun()`. Register tools with `p.Tool(name).Description(description).Handle(handler)` and routes with `p.HTTP(method, path).Handle(handler)`. The memory tool and private RPC share trusted identity checks and transaction handling. Build gopls with Go 1.27 or newer so it recognizes generic methods.
 
 In integration tests, register the plugin and its configuration with `plugintest.New(t).Plugin(p).Config(p, configuration).Start()`. In a command argument struct, use a pointer for an optional value and an `arg` tag for its usage name, such as `arg:"name"` on `Name *string`.
 

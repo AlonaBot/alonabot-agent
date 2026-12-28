@@ -25,8 +25,8 @@ func New() *sdk.Plugin { return sdk.NewPlugin(component.FromFS(projectFiles)) }
 
 // RegisterHooks 在普通源码登记测试钩子，使 SDK 生成所需的 RPC Schema。
 func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.AgentHookContext, hook.RequestInput) (hook.RequestPatch, error), afterRun func(*sdk.AgentHookContext, hook.RunOutcome) error) {
-	p.AgentHook(hook.BeforeRequest, "semantic_memory").Handle(beforeRequest)
-	p.AgentObserver(hook.AfterRun, "capture").Handle(afterRun)
+	p.BeforeAgentRequest().Handle(beforeRequest)
+	p.AfterAgentRun().Handle(afterRun)
 }
 
 // Embed 通过 SDK 向量服务转发请求并保留完整响应与错误。
@@ -59,7 +59,7 @@ func RegisterInspectionTool(p *sdk.Plugin) {
 
 // RegisterBeforeRun 在普通源码登记轮次钩子，供 SDK 生成请求和补丁 Schema。
 func RegisterBeforeRun(p *sdk.Plugin, beforeRun func(*sdk.AgentHookContext, hook.RunInput) (hook.RunPatch, error)) {
-	p.AgentHook(hook.BeforeRun, "turn").Handle(beforeRun)
+	p.BeforeAgentRun().Handle(beforeRun)
 }
 
 // Run 通过 SDK 提交一轮 Agent 对话并保留轮次句柄。
