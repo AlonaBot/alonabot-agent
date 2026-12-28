@@ -104,20 +104,20 @@ type messageDelivery struct {
 }
 
 // SendMessage 校验并提交一条富消息，保留各物理投递状态、回执及已发送历史。
-func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMessage) (string, error) {
+func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMessage, terminate bool) (agenttools.AgentToolResult, error) {
 	// 1. 解析片段，核对引用目标与本地路径权限；确认前只登记路径。
 	paths := []string{}
 	uploads := map[string]message.MediaSource{}
 	chain, parts, err := r.messageChain(rawParts, uploads, &paths)
 	if err != nil {
-		return "", err
+		return agenttools.AgentToolResult{}, err
 	}
 	confirmation := r.context.T("agent.send_message.confirm", "target", r.target.SID)
 	for _, path := range paths {
 		confirmation += "\n" + path
 	}
 	if len(confirmation) > agenttools.ToolSummaryBytes {
-		return "", errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", agenttools.ToolSummaryBytes)
+		return agenttools.AgentToolResult{}, errcode.InvalidArgument.Errorf("message confirmation exceeds %d bytes; full paths and target must fit", agenttools.ToolSummaryBytes)
 	}
 	if len(paths) > 0 && r.OnConfirmation != nil {
 		r.OnConfirmation(true)
@@ -127,33 +127,33 @@ func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMess
 		r.OnConfirmation(false)
 	}
 	if err != nil {
-		return "", err
+		return agenttools.AgentToolResult{}, err
 	}
 
 	// 2. 管理员确认全部路径后统一上传；上传失败保留具体路径和错误链。
 	for _, path := range paths {
 		if err := r.context.Err(); err != nil {
-			return "", err
+			return agenttools.AgentToolResult{}, err
 		}
 		source, err := uploadMessageFile(r.context, path)
 		if err != nil {
-			return "", err
+			return agenttools.AgentToolResult{}, err
 		}
 		uploads[path] = source
 	}
 	if len(paths) > 0 {
 		chain, _, err = r.messageChain(rawParts, uploads, new([]string))
 		if err != nil {
-			return "", err
+			return agenttools.AgentToolResult{}, err
 		}
 	}
 
-	// 3. 由 Core 检查并投递；交互消息保留回复配置，两种路径都保留片段下标。
+	// 3. 由 Core 检查并投递；交互正文仅沿用长消息转发阈值，两种路径都保留片段下标。
 	var result *message.SendResult
 	if r.scheduled {
 		result, err = r.context.SendTo(r.target.SID, chain, sendapi.Options{KeepSegmentIndexes: true})
 	} else {
-		result, err = r.conversation.Send(chain, sendapi.Options{KeepSegmentIndexes: true, ReplyConfig: true})
+		result, err = r.conversation.Send(chain, sendapi.Options{KeepSegmentIndexes: true, ForwardConfig: true})
 	}
 	r.SendError = errors.Join(r.SendError, err)
 	receipt := SendReceipt(result, err)
@@ -168,7 +168,12 @@ func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMess
 	r.OnDelivery(delivery)
 	r.recordRich(parts, receipt)
 	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
-	return MessageJSON(receipt), nil
+	outcome := agenttools.TextResult(MessageJSON(receipt))
+	outcome.Details = json.RawMessage(outcome.Content[0].Text)
+	outcome.StructuredContent = outcome.Details
+	outcome.IsError = !receipt.Accepted()
+	outcome.Terminate = terminate && receipt.Accepted()
+	return outcome, nil
 }
 
 // uploadMessageFile 读取并上传已获确认的本地文件，合并上传与关闭错误。

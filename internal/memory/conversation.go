@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 // RichCategory 标记 SendMessage 写入的历史条目，正文为格式摘要与投递回执，不是模型的原话。
 const RichCategory = "rich"
+
+// EditCategory 保存原地编辑确认后的完整正文，MessageRefs 只含原消息句柄。
+const EditCategory = "edit"
 
 // 助手条目的投递状态；完整送达时省略。
 const (
@@ -19,7 +24,10 @@ const (
 
 // Entry 保存 Core 会话条目及安全工具调用摘要；Category 沿用已发布的 kind JSON 键，Seq 仅供本轮校验。
 type Entry struct {
-	EventHeader    string            `json:"event_header,omitempty"` // 事件身份与外部显示字段，独立于原始正文。
+	MessageAccount string            `json:"message_account,omitempty"` // 消息句柄所属的机器人账号，独立于可见文本。
+	MessageRefs    []string          `json:"message_refs,omitempty"`    // 入站、可读引用或平台已确认的投递。
+	DeletedRefs    []string          `json:"deleted_refs,omitempty"`    // 已确认撤回的目标，防止历史重放重新启用。
+	EventHeader    string            `json:"event_header,omitempty"`    // 事件身份与外部显示字段，独立于原始正文。
 	Role           string            `json:"role"`
 	Category       string            `json:"kind,omitempty"`
 	Speaker        string            `json:"speaker,omitempty"` // 群聊 user 条目的平台外部用户 ID。
@@ -47,7 +55,7 @@ func (e Entry) ModelText() string {
 	}
 }
 
-// ReadConversation 分页读取 Core 会话原始条目并保留序号，模型可见范围交由压缩器选择。
+// ReadConversation 分页读取 Core 会话，按编辑回执重建可见正文，保留序号供压缩器选择范围。
 func ReadConversation(ctx context.Context, key string) ([]Entry, error) {
 	var recent []Entry
 	var from uint64
@@ -69,7 +77,30 @@ func ReadConversation(ctx context.Context, key string) ([]Entry, error) {
 		}
 		from = next
 	}
+	applyEdits(recent)
 	return recent, nil
+}
+
+// applyEdits 从后向前保留同一账号及句柄的最后一次编辑。流式回执可重复同一句柄，引用快照和含不同句柄的合并正文保留原样。
+func applyEdits(entries []Entry) {
+	type target struct{ account, ref string }
+	edited := make(map[target]bool)
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := &entries[i]
+		if e.Role != provider.RoleAssistant || len(e.MessageRefs) == 0 {
+			continue
+		}
+		key := target{e.MessageAccount, e.MessageRefs[0]}
+		if slices.ContainsFunc(e.MessageRefs[1:], func(ref string) bool { return ref != key.ref }) {
+			continue
+		}
+		if edited[key] {
+			e.Content, e.Category, e.DeliveryStatus = "", "", ""
+			e.MessageRefs = nil
+		} else if e.Category == EditCategory {
+			edited[key] = true
+		}
+	}
 }
 
 // Checkpoint 标记同一压缩模式已覆盖的最后一个 Core 历史序号。

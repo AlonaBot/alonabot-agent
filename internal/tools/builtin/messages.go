@@ -25,15 +25,17 @@ const (
 // AddMessageTools 按本轮图片能力、格式策略和目标声明登记富消息工具。
 func AddMessageTools(r *messaging.Round, catalog *tools.Catalog) {
 	addImageTools(r, catalog)
+	addMessageChanges(r, catalog)
 	r.EnableFormatRestoration(catalog.Policy(MessageFormatOperation))
-	catalog.AddLocal(tools.NewLocal(sendMessageOperation, sendDefinition(r), func(_ context.Context, approve tools.Approval, arguments json.RawMessage) (string, error) {
+	catalog.AddLocal(tools.NewLocalResult(sendMessageOperation, sendDefinition(r), func(_ context.Context, approve tools.Approval, arguments json.RawMessage) (tools.AgentToolResult, error) {
 		var input struct {
-			Parts []json.RawMessage `json:"parts"`
+			Parts     []json.RawMessage `json:"parts"`
+			Terminate bool              `json:"terminate"`
 		}
 		if err := httpapi.DecodeMessageArguments(arguments, &input); err != nil {
-			return "", err
+			return tools.AgentToolResult{}, err
 		}
-		return r.SendMessage(approve, input.Parts)
+		return r.SendMessage(approve, input.Parts, input.Terminate)
 	}))
 	catalog.AddLocal(tools.NewLocal(MessageFormatOperation, provider.Tool{
 		Name:        messageFormatToolName,
@@ -56,7 +58,7 @@ func sendDefinition(r *messaging.Round) provider.Tool {
 // sendDescription 说明目标支持状态、富消息用途及投递回执的处理要求。
 func sendDescription(r *messaging.Round) string {
 	var out strings.Builder
-	out.WriteString("Use SendMessage only for rich messages such as media, buttons, quotes or forwards. The response body is your reply and is sent automatically to the current chat. Write ordinary text there using actual newline characters (\\n). Adjacent text parts concatenate inline on the platform; put any needed newline inside one text part. Use text or markdown parts only alongside rich content. Do not repeat sent content in the response body. Call GetMessageFormat to check fields and combinations. Resend only parts marked resend_safe; if delivery status is unknown, tell the user and stop resending. Standard format status for this target:")
+	out.WriteString("Use SendMessage only for rich messages such as media, mentions, buttons, quotes or forwards. The response body is your reply and is sent automatically to the current chat. Write ordinary text there using actual newline characters (\\n). Adjacent text parts concatenate inline on the platform; put any needed newline inside one text part. Use text or markdown parts only alongside rich content. When this message completes the reply, call SendMessage alone with terminate=true and no separate body. Do not repeat sent content in the response body. Call GetMessageFormat to check fields and combinations. Resend only parts marked resend_safe; if delivery status is unknown, tell the user and stop resending. Standard format status for this target:")
 	for _, format := range r.Formats() {
 		fmt.Fprintf(&out, " %s=%s", format.Name, format.Status)
 		if messaging.IsMediaFormat(format.Name) {
@@ -129,7 +131,7 @@ func sendSchema(r *messaging.Round) json.RawMessage {
 	part := map[string]any{"type": "object", "properties": properties, "required": []string{"type"}, "additionalProperties": false}
 	parts := map[string]any{"type": "array", "minItems": 1, "items": part}
 	encoded, err := json.Marshal(map[string]any{
-		"type": "object", "properties": map[string]any{"parts": parts},
+		"type": "object", "properties": map[string]any{"parts": parts, "terminate": map[string]any{"type": "boolean", "description": "Set true only for a complete reply. Omit or set false for progress or intermediate sends."}},
 		"required": []string{"parts"}, "additionalProperties": false,
 	})
 	if err != nil {

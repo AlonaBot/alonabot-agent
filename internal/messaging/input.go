@@ -97,6 +97,10 @@ func resolveConversationChain(original message.Chain, forwards []message.Forward
 func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string, save SaveFile, modalities map[string]bool) (*TurnInput, error) {
 	input := &conversationInput{Attachments: make(map[string]message.MediaSource), save: save, modalities: modalities}
 	var referenceError error
+	var refs []string
+	if ref := c.Event().Ref(); ref != "" {
+		refs = append(refs, ref)
+	}
 	created, incoming := c.Event().Payload.(*message.CreatedPayload)
 	if incoming {
 		forwards, err := c.GetSegments[message.ForwardSegment]()
@@ -105,6 +109,11 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 		}
 		references, err := c.GetSegments[message.ReferenceSegment]()
 		referenceError = err
+		for _, ref := range references {
+			if ref.Snapshot != nil {
+				refs = append(refs, ref.Ref)
+			}
+		}
 		if !explicit {
 			chain = created.Chain
 		}
@@ -117,7 +126,7 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if referenceError != nil {
 		input.missing(path, referenceError)
 	}
-	return &TurnInput{Text: input.Text(), Inline: input.Inline, Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
+	return &TurnInput{MessageAccount: c.Event().AccountID, MessageRefs: refs, Text: input.Text(), Inline: input.Inline, Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
 }
 
 // Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
@@ -255,7 +264,7 @@ func (input *conversationInput) readReference(c *sdk.ContinuationContext, refere
 		return fmt.Errorf("reference %q has no readable content", reference.Ref)
 	}
 
-	fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", path, reference.Ref)
+	fmt.Fprintf(&input.text, "\n[reference %s message_ref=%q]\n", path, reference.Ref)
 	defer fmt.Fprintf(&input.text, "\n[/reference %s]\n", path)
 	return input.readNode(c, *reference.Snapshot, path+".reference.nodes[0]", true)
 }

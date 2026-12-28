@@ -261,7 +261,9 @@ func (c *Catalog) ToolForCall(call *provider.ToolCall, allowed *[]string) (Tool,
 		name, arguments, err := forward(call.Arguments)
 		if err != nil {
 			invalid := c.ByName[call.Name]
-			invalid.Local = func(context.Context, Approval, json.RawMessage) (string, error) { return "", err }
+			invalid.Local = func(context.Context, Approval, json.RawMessage) (AgentToolResult, error) {
+				return AgentToolResult{}, err
+			}
 			return invalid, true
 		}
 		if target, found := c.deferredTool(name); found {

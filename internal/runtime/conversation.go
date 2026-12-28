@@ -407,6 +407,8 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 		}
 	}
 	round.RestoreFormats(knownFormats)
+	round.RestoreMessages(compression.RetainedHistory(selected))
+	round.RememberMessages(input.MessageAccount, input.MessageRefs)
 	builtin.AddMessageTools(round, &catalog)
 	round.OnDelivery = h.Delivery
 

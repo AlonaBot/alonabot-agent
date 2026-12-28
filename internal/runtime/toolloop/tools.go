@@ -105,8 +105,8 @@ func (l *Loop) execute(ctx context.Context, tool agenttools.Tool, outcome *agent
 			return "", false, false, err
 		}
 	}
-	firstImage := len(l.Catalog.ResultImages)
-	record, deliveries, terminate := tool.Invoke(l.Hooks.Records.Context(ctx), outcome, denial)
+	record, deliveries, terminate, images := tool.Invoke(l.Hooks.Records.Context(ctx), outcome, denial)
+	l.Catalog.ResultImages = append(l.Catalog.ResultImages, images...)
 	l.Hooks.ToolDeliveries = append(l.Hooks.ToolDeliveries, deliveries...)
 	if l.Turn != nil {
 		outcome.Text, err = l.endTool(ctx, outcome.Text, &record, outcome)
@@ -136,7 +136,7 @@ func (l *Loop) execute(ctx context.Context, tool agenttools.Tool, outcome *agent
 	if l.Publish != nil {
 		err = errors.Join(err, l.Publish(agentapi.RunEvent{Kind: agentapi.ToolFinished, Result: outcome}))
 	}
-	text := l.observe(key, record.Status, outcome.Text, l.Catalog.ResultImages[firstImage:])
+	text := l.observe(key, record.Status, outcome.Text, images)
 	return text, stop || terminate && record.Status == "ok", denial != nil, errors.Join(err, ctx.Err())
 }
 

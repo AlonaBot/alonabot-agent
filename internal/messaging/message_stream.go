@@ -118,7 +118,7 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 func (r *Round) sendBufferedBody(generation context.Context, text string, report func(turnapi.Delivery)) error {
 	// 1. 只有明确拒绝才可重发，其他结果即使伴随错误也按原回执上报。
 	if r.fitsMarkdown(text) && hasMarkdownEntities(text, "") && generation.Err() == nil && r.context.Err() == nil {
-		result, err := r.conversation.Send(message.Markdown(text), sendapi.Options{ReplyConfig: true})
+		result, err := r.conversation.Send(message.Markdown(text), sendapi.Options{ForwardConfig: true})
 		if result == nil || result.Status != message.SendRejected {
 			delivery := SentDelivery(text, result, err)
 			report(delivery)

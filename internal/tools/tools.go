@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,11 +54,36 @@ const (
 	VisibilityDeferred
 )
 
+// AgentToolResult 保存本地工具的执行结果，只有 Content 进入模型上下文。
+type AgentToolResult struct {
+	Content           []ContentBlock  `json:"content"`
+	Details           json.RawMessage `json:"details"`                     // 日志与界面使用的详情。
+	StructuredContent json.RawMessage `json:"structuredContent,omitempty"` // 供程序读取的结果。
+	Usage             json.RawMessage `json:"usage,omitempty"`             // 工具自身用量，独立于模型请求。
+	IsError           bool            `json:"isError,omitempty"`           // 保留可读结果的执行失败。
+	Terminate         bool            `json:"terminate,omitempty"`         // 当前调用请求在整批完成后结束。
+}
+
+// ContentBlock 按 Type 携带文本或图片，图片字节在 JSON 中编码为 base64。
+type ContentBlock struct {
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	Data     []byte `json:"data,omitempty"`
+	MIMEType string `json:"mimeType,omitempty"`
+	Legend   string `json:"-"` // 本轮模型使用的动图帧说明。
+}
+
+// TextResult 将文本工具的完整输出作为一个模型可读块。
+func TextResult(text string) AgentToolResult {
+	return AgentToolResult{Content: []ContentBlock{{Type: "text", Text: text}}}
+}
+
 // Tool 固定本轮工具定义、执行来源和显式可见性，Core 操作键始终保留原值。
 type Tool struct {
-	confirm    bool // 有效策略要求交互确认。
-	Visibility Visibility
-	sanitize   func(string) string
+	confirm      bool // 有效策略要求交互确认。
+	forceConfirm bool // Core 尚未接收本地操作的默认确认声明。
+	Visibility   Visibility
+	sanitize     func(string) string
 
 	original   string // Core 完整服务名、agent/shell 或 mcp/<server>/<tool>，执行和确认始终使用它。
 	Definition provider.Tool
@@ -65,10 +91,10 @@ type Tool struct {
 	session    *mcp.ClientSession // 本轮目录捕获的来源，不随下一轮重建映射。
 	mcpName    string
 	effect     toolapi.Effect
-	source     *adapterSource                                                   // 隔离的目标能力经 Core 动作 RPC 调用。
-	Forward    func(json.RawMessage) (string, json.RawMessage, error)           // 展开执行副本，保留模型原始调用。
-	Local      func(context.Context, Approval, json.RawMessage) (string, error) // 返回完整结果与执行错误，由 Invoke 统一记录与编码。
-	blocked    bool                                                             // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
+	source     *adapterSource                                                            // 隔离的目标能力经 Core 动作 RPC 调用。
+	Forward    func(json.RawMessage) (string, json.RawMessage, error)                    // 展开执行副本，保留模型原始调用。
+	Local      func(context.Context, Approval, json.RawMessage) (AgentToolResult, error) // 返回完整结果与执行错误，由 Invoke 统一记录与编码。
+	blocked    bool                                                                      // 后台任务没有 Actor，拒绝所有需要交互确认的工具。
 }
 
 // Catalog 保存本轮工具目录、有效策略及已加载定义，搜索加载持续到轮次结束。
@@ -82,7 +108,8 @@ type Catalog struct {
 	called       map[string]bool // 本轮实际使用的工具，可独立于更早的历史条目继续执行。
 	retained     map[string]bool // 先前在同一目标与 Profile 下加载或调用的身份。
 	sanitize     func(string) string
-	policies     map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略，未列出的操作为 allow。
+	policies     map[string]toolapi.Policy // 本轮 Profile 下 Agent 自身操作的策略。
+	unpublished  []toolapi.OperationSpec   // 本代次首次同步成功前，按内置声明补足默认确认。
 }
 
 // Contains 报告当前目录仍包含该操作，包括钩子的收窄结果。
@@ -108,7 +135,22 @@ func (c *Catalog) HasTool(name string) bool {
 
 // NewLocal 绑定本地操作的模型定义与执行入口，策略由目录登记时确定。
 func NewLocal(operation string, definition provider.Tool, run func(context.Context, Approval, json.RawMessage) (string, error)) Tool {
+	return NewLocalResult(operation, definition, func(ctx context.Context, approve Approval, raw json.RawMessage) (AgentToolResult, error) {
+		text, err := run(ctx, approve, raw)
+		return TextResult(text), err
+	})
+}
+
+// NewLocalResult 绑定返回内容块与执行状态的本地工具。
+func NewLocalResult(operation string, definition provider.Tool, run func(context.Context, Approval, json.RawMessage) (AgentToolResult, error)) Tool {
 	return Tool{original: operation, Definition: definition, Local: run, Visibility: VisibilityAlways}
+}
+
+// requiresConfirmation 仅在 Core 可能按未声明操作放行时强制执行内置确认要求。
+func (c *Catalog) requiresConfirmation(operation string) bool {
+	return slices.ContainsFunc(c.unpublished, func(spec toolapi.OperationSpec) bool {
+		return spec.Name == operation && spec.DefaultPolicy == toolapi.DefaultConfirm
+	})
 }
 
 // AddLocal 加入 Agent 自身执行的工具；策略禁止时不展示给模型。
@@ -118,6 +160,7 @@ func (c *Catalog) AddLocal(tool Tool) {
 		return
 	}
 	tool.confirm = c.policies[operation] == toolapi.PolicyConfirm
+	tool.forceConfirm = c.requiresConfirmation(operation)
 	tool.sanitize = c.sanitize
 	c.ByName[tool.Definition.Name] = tool
 	c.Definitions = append(c.Definitions, tool.Definition)
@@ -178,15 +221,21 @@ func (a *Reporter) ListTools(c DiscoveryContext, target string, interactive bool
 		tools = append(tools, additions...)
 	}
 
-	a.SyncOperations(c)
+	builtinsPublished := a.SyncOperations(c)
 
 	// 3. 统一分配模型可用名称，绑定当前目录的脱敏规则。
 	catalog := mapTools(tools)
+	if !builtinsPublished {
+		catalog.unpublished = a.Builtins
+	}
 	catalog.AccountID = accountID
 	catalog.policies = policies
 	catalog.sanitize = a.Sanitize
 	for name, tool := range catalog.ByName {
 		tool.sanitize = a.Sanitize
+		if tool.Local != nil {
+			tool.forceConfirm = catalog.requiresConfirmation(tool.original)
+		}
 		catalog.ByName[name] = tool
 	}
 
@@ -370,10 +419,11 @@ func (t Tool) Skipped(run *records.Run, arguments json.RawMessage, reason string
 }
 
 // Invoke 在同一出口记录拦截或实际执行，保留原始结果、回执和成功工具的结束请求。
-func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial error) (record agentmemory.ToolCallRecord, deliveries []*message.SendResult, terminate bool) {
+func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial error) (record agentmemory.ToolCallRecord, deliveries []*message.SendResult, terminate bool, images []provider.Image) {
 	started := time.Now()
 	arguments := outcome.Call.Arguments
 	var content string
+	var local AgentToolResult
 	record = t.callRecord(arguments)
 	record.Status = "ok"
 	slog.Info("Agent started a tool call", "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
@@ -385,6 +435,13 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 		record.DurationMs = time.Since(started).Milliseconds()
 		raw := content
 		content = ToolResult(content, failure)
+		if len(local.Details) > 0 {
+			raw = string(local.Details)
+		}
+		// 结构化失败回执已包含错误，保持模型可直接解析的原文。
+		if local.IsError && failure == nil {
+			failure = errors.New(content)
+		}
 		if t.peer != nil {
 			raw = t.peer.Config.Sanitize(raw)
 			content = t.peer.Config.Sanitize(content)
@@ -422,7 +479,16 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 		return
 	}
 	if t.Local != nil {
-		content, failure = t.Local(ctx, t.approval(ctx), arguments)
+		local, failure = t.Local(ctx, t.approval(ctx), arguments)
+		for _, block := range local.Content {
+			if block.Type == "image" {
+				images = append(images, provider.Image{MediaType: block.MIMEType, Data: block.Data, Legend: block.Legend})
+			} else {
+				content += block.Text
+			}
+		}
+		outcome.Raw = local.StructuredContent
+		terminate = local.Terminate && !local.IsError && failure == nil
 		return
 	}
 	if t.peer == nil {

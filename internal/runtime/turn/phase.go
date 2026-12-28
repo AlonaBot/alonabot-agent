@@ -165,6 +165,7 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 		slog.Info("Agent is applying supplemental input to a model request", "run", r.id, "regeneration", r.regenerations, "inputs", len(inputs))
 	}
 	for _, input := range inputs {
+		r.round.RememberMessages(input.MessageAccount, input.MessageRefs)
 		r.round.AddAttachments(input.Attachments)
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images, Inline: input.Inline})
 		r.historyInputs = append(r.historyInputs, input)
@@ -263,6 +264,9 @@ func (r *Run) EndTool() (bool, error) {
 func (r *Run) retainInputs(user *memory.Entry, images *[]provider.Image) {
 	for _, input := range r.historyInputs {
 		user.Content += "\n" + input.Text
+		if input.MessageAccount == user.MessageAccount {
+			user.MessageRefs = append(user.MessageRefs, input.MessageRefs...)
+		}
 		user.ImagePaths = append(user.ImagePaths, input.ImagePaths...)
 		*images = append(*images, input.Images...)
 	}

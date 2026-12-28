@@ -27,23 +27,23 @@ func addImageTools(r *messaging.Round, catalog *tools.Catalog) {
 		definition.Description += " Provide exactly one of attachment or path. path is an image file on the Core host. To inspect visual content such as scanned pages or video frames, export it as images with Shell and view them by path."
 		definition.InputSchema = json.RawMessage(`{"type":"object","properties":{"attachment":{"type":"string","minLength":1},"path":{"type":"string","minLength":1}},"additionalProperties":false}`)
 	}
-	catalog.AddLocal(tools.NewLocal(viewImageOperation, definition, func(ctx context.Context, approve tools.Approval, raw json.RawMessage) (string, error) {
+	catalog.AddLocal(tools.NewLocalResult(viewImageOperation, definition, func(ctx context.Context, approve tools.Approval, raw json.RawMessage) (tools.AgentToolResult, error) {
 		var input struct {
 			Attachment string `json:"attachment,omitempty"`
 			Path       string `json:"path,omitempty"`
 		}
 		if err := httpapi.DecodeMessageArguments(raw, &input); err != nil {
-			return "", err
+			return tools.AgentToolResult{}, err
 		}
 		if (input.Attachment == "") == (input.Path == "") {
-			return "", errcode.InvalidArgument.New("provide exactly one of attachment or path")
+			return tools.AgentToolResult{}, errcode.InvalidArgument.New("provide exactly one of attachment or path")
 		}
 		// 钩子可能在登记后移除 Shell，本地路径须按调用时的目录复核。
 		if input.Path != "" && !catalog.HasTool(shellToolName) {
-			return "", errcode.PermissionDenied.New("path requires the Shell tool")
+			return tools.AgentToolResult{}, errcode.PermissionDenied.New("path requires the Shell tool")
 		}
 		if err := approve(tools.ConfirmSummary(string(raw)), toolapi.ReadOnly, false); err != nil {
-			return "", err
+			return tools.AgentToolResult{}, err
 		}
 		var image provider.Image
 		var err error
@@ -53,10 +53,11 @@ func addImageTools(r *messaging.Round, catalog *tools.Catalog) {
 			image, err = r.AttachmentImage(input.Attachment)
 		}
 		if err != nil {
-			return "", err
+			return tools.AgentToolResult{}, err
 		}
-		catalog.ResultImages = append(catalog.ResultImages, image)
-		return messaging.MessageJSON(input), nil
+		result := tools.TextResult(messaging.MessageJSON(input))
+		result.Content = append(result.Content, tools.ContentBlock{Type: "image", MIMEType: image.MediaType, Data: image.Data, Legend: image.Legend})
+		return result, nil
 	}))
 	if catalog.Policy(renderImageOperation) == toolapi.PolicyDeny || !r.EnableRendering() {
 		return

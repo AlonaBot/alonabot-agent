@@ -58,6 +58,9 @@ func blankChain(chain message.Chain, bot string) bool {
 func EventHeader(e *message.Event, showGroup bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Event source=%d type=%q session=%q instance=%q bot_id=%q", e.Source, e.Type, e.Session, e.AdapterInstanceID, e.AccountID)
+	if ref := e.Ref(); ref != "" {
+		fmt.Fprintf(&b, " message_ref=%q", ref)
+	}
 	if !e.OccurredAt.IsZero() {
 		fmt.Fprintf(&b, " time=%s", e.OccurredAt.Format(time.RFC3339))
 	}

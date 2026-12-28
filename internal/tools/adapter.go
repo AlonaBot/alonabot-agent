@@ -14,11 +14,12 @@ import (
 
 // adapterSource 固定当前目标在本轮的动作调用入口及可读模型名称。
 type adapterSource struct {
-	call func(json.RawMessage) (json.RawMessage, error)
-	base string
+	referenceSession string // 仅声明消息句柄的会话动作使用 SDK 解析后的 SID。
+	call             func(json.RawMessage) (json.RawMessage, error)
+	base             string
 }
 
-// adapterTools 只为可信显式目标提供每个动作的最高可用版本，不改变独立 RPC 能调用的工具范围。
+// adapterTools 为当前会话或显式目标提供每个动作的最高可用版本，不改变独立 RPC 能调用的工具范围。
 func adapterTools(c interface {
 	AdapterFor(string) (*platformapi.Client, error)
 }, target string, interactive bool) ([]Tool, string, error) {
@@ -56,6 +57,9 @@ func adapterTools(c interface {
 			call: func(args json.RawMessage) (json.RawMessage, error) {
 				return client.Call(action.Name, action.Version, args)
 			},
+		}
+		if declaresMessageRefs(action) {
+			source.referenceSession = client.Session()
 		}
 		entries = append(entries, Tool{
 			original: key, confirm: action.Policy == toolapi.PolicyConfirm, Visibility: VisibilityDeferred, source: source, effect: action.Effect,

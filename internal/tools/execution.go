@@ -13,12 +13,13 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
 
-// Approval 将本次工具的操作键和策略绑定到实际授权点，强制确认用于本地文件上传。
+// Approval 将本次工具的操作键和策略绑定到实际授权点，本地操作可另行要求强制确认。
 type Approval func(summary string, effect toolapi.Effect, force bool) error
 
 // approval 仅在校验完成、即将请求 Core 授权时记录等待，授权结果与后续执行结果独立。
 func (t Tool) approval(ctx context.Context) Approval {
 	return func(summary string, effect toolapi.Effect, force bool) error {
+		force = force || t.forceConfirm
 		authorize := toolapi.Authorize
 		if force {
 			authorize = toolapi.RequireConfirmation

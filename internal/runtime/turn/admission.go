@@ -115,6 +115,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 		return nil, reply.Markdown(c, c.T("agent.missed"))
 	}
 	if active != nil && active.target.Generation == incoming.ResetGeneration && active.accepts(incoming.Action, policy) && (incoming.Action != "" || !service.hasQueued(active)) {
+		input.Text = agentmessaging.EventHeader(c.Event(), c.Config().Bool("show_group_name")) + input.Text
 		err = active.offer(*input, policy, incoming.Arrived)
 		service.mutex.Unlock()
 		if err != nil {
@@ -179,6 +180,9 @@ func (a *Admission) Collect(ctx context.Context, c *sdk.ContinuationContext, exp
 		}
 		for _, part := range additions {
 			input.Text += "\n" + part.Text
+			if part.MessageAccount == input.MessageAccount {
+				input.MessageRefs = append(input.MessageRefs, part.MessageRefs...)
+			}
 			input.Images = append(input.Images, part.Images...)
 			input.Inline = append(input.Inline, part.Inline...)
 			input.Media = append(input.Media, part.Media...)

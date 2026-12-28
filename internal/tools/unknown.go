@@ -14,7 +14,7 @@ func (c *Catalog) Unknown(name string) Tool {
 	if tool, found := c.deferredTool(name); found && c.loaded != nil && !c.loaded[tool.Definition.Name] {
 		err = errcode.NotFound.Errorf("tool is not loaded: call %s with query %q first, then use %s", SearchToolsName, searchSelectPrefix+tool.Definition.Name, CallDeferredName)
 	}
-	return Tool{sanitize: c.sanitize, original: name, Definition: provider.Tool{Name: name}, Local: func(context.Context, Approval, json.RawMessage) (string, error) {
-		return "", err
+	return Tool{sanitize: c.sanitize, original: name, Definition: provider.Tool{Name: name}, Local: func(context.Context, Approval, json.RawMessage) (AgentToolResult, error) {
+		return AgentToolResult{}, err
 	}}
 }

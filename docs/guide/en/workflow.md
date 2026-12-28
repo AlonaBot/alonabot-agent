@@ -20,6 +20,12 @@ In the header of a quoted or forwarded message, `self=true` means this bot accou
 
 With `member_sessions` enabled, each member has separate history (including summaries) and user memory. **Chat memory remains shared across the group.**
 
+## Choosing a reply format and changing messages
+
+Try “Send the image Sam just posted once more, image only.” The AI chooses the reply content, mentions and quotes. Even when you start with `/ask`, AI replies have no automatic mention, quote or prefix. Interactive replies keep the long-message forwarding threshold. Command feedback still follows the configured reply settings. When a rich message completes the request, the model can use `terminate` to finish after confirmed delivery without an extra “Sent” message.
+
+To correct or retract a message, quote it and describe the change, for example “Change the time in this message to Friday at 3 pm.” `EditMessage` edits one text message in place. `DeleteMessage` can retract several messages. The Agent checks history or asks you to clarify ambiguous targets. Retraction requires confirmation by default. Editing is allowed by default. Administrators can change either policy. Platform support and bot permissions also apply. Check each retraction separately and review the chat if the outcome is unknown. See [message tools and permissions](../../reference/en/tools.md).
+
 ## When a task stops or returns no reply
 
 If the model returns an empty response and nothing was delivered during the turn, the Agent sends a notice. You won’t get this notice after a progress update or a `SendMessage` delivery, after a plugin tool posts to the current chat, when a tool or hook ends the turn, or when a plugin requests silence. You still get it if the plugin’s message failed, has an unknown outcome or went to another chat. An internal error before the first reply triggers a short failure message. If it says some actions may already have been performed, check the results before starting the task again.
