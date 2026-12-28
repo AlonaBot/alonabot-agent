@@ -1299,7 +1299,7 @@
   },
   "datetime_prompt": {
     "type": "bool",
-    "description": "Include the date and time after the current input",
+    "description": "Append the current date and time at the end of each model request",
     "default": true,
     "profile": true
   },

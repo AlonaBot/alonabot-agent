@@ -915,7 +915,7 @@
     "respond_to_bare_mention": {"description": "仅 @ 机器人时也回复"},
     "show_group_name": {"description": "向模型显示群名"},
     "timezone": {"description": "时区", "hint": "留空使用服务器时区。"},
-    "datetime_prompt": {"description": "在本轮输入后附加日期与时间"},
+    "datetime_prompt": {"description": "在每次模型请求末尾附加当前日期与时间"},
     "member_sessions": {
       "description": "群成员独立会话"
     },

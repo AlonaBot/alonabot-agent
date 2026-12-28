@@ -10,7 +10,11 @@
 
 已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。`hook_allowed_plugins` 指定准入的插件，默认 `["*"]` 允许所有插件；填写具体插件 ID 可收紧范围，清空列表则关闭 AI 钩子。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `ai.generate` 和 `ai.generate.stream` 只运行 `BeforeRequest`、`OnResponse` 和对应的[正文改写钩子](#修改钩子)；调用链重入 Agent 时跳过钩子。
 
-系统提示词保留人格、`skills`、运行指引和插件注入。`alonabot-agent-official` 将 `memory`（当前会话记忆）、`profile`（当前发言人可见的用户记忆）和 `datetime`（日期、时间、星期和时区）放在本轮输入之后、工具往返之前。会话记忆和用户记忆标明来源，仅作资料。三者每轮读取一次，重试和工具循环复用，仅随请求发送。Agent 段落使用 Request 作用域，RouteID 为空。关闭 `memory_enabled` 时省略 `memory` 和 `profile`。没有会话记忆时 `memory` 文本为空，空技能和用户记忆省略。压缩将人格和 Agent 段落计入固定内容。
+系统提示词保留人格、`skills`、运行指引和默认位置的插件注入。`alonabot-agent-official` 将 `memory`（当前会话记忆）和 `profile`（当前发言人可见的用户记忆）放在本轮输入之后、工具往返之前。会话记忆和用户记忆标明来源，仅作资料。每次推理重新读取 `datetime`（日期、时间、星期和时区），放在请求末尾，排在所有工具结果之后。重试和模型回退复用该时间。这些段落仅随请求发送。Agent 段落使用 Request 作用域，RouteID 为空。关闭 `memory_enabled` 时省略 `memory` 和 `profile`。没有会话记忆时 `memory` 文本为空，空技能和用户记忆省略。压缩将人格和 Agent 段落计入固定内容。
+
+`InjectionChange.Position` 控制段落位置，`Scope` 控制有效期。省略位置或使用 `hook.System` 时沿用系统指令。一次检索供整轮使用时选 `hook.Run` 和 `hook.Turn`，资料跟在本轮输入之后。每次刷新实时状态时选 `hook.Request` 和 `hook.RequestEnd`，资料放在全部工具结果之后、当前时间之前。恢复的 `known_formats` 也在本轮输入之后。独立生成将两类资料依次放在输入末尾。`SystemText()` 只拼接人格与系统段落。
+
+新 Agent 通过 `in.Meta.InjectionPositions` 声明位置支持。旧 Agent 上，SDK 的 `AgentHook` 对非系统位置的写入返回 `FailedPrecondition`，避免把检索资料提升为系统指令。插件可以主动跳过不支持的位置。更新和删除仍按插件、作用域和 Key 定位。动态改写系统指令、工具或历史会缩短可复用前缀。
 
 Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启用自动缓存。实际命中取决于模型的最短缓存长度和前缀是否相同。
 

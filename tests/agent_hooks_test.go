@@ -76,7 +76,14 @@ func TestAgentHooks(t *testing.T) {
 		first := len(personas) == 1
 		mu.Unlock()
 		if first {
-			return hook.RequestPatch{Injections: []hook.InjectionChange{{Op: hook.Upsert, Scope: hook.Run, Key: "memory", Text: "semantic-memory-only-this-run"}}}, nil
+			if !in.Meta.InjectionPositions {
+				return hook.RequestPatch{}, fmt.Errorf("missing injection position support")
+			}
+			return hook.RequestPatch{Injections: []hook.InjectionChange{
+				{Op: hook.Upsert, Scope: hook.Run, Key: "memory", Text: "semantic-memory-only-this-run"},
+				{Op: hook.Upsert, Scope: hook.Run, Key: "reference", Position: hook.Turn, Text: "turn-reference"},
+				{Op: hook.Upsert, Scope: hook.Request, Key: "live", Position: hook.RequestEnd, Text: "request-live"},
+			}}, nil
 		}
 		return hook.RequestPatch{}, nil
 	}
@@ -104,7 +111,7 @@ func TestAgentHooks(t *testing.T) {
 		}
 	}
 
-	// 3. 注入只进入当前 system；长期历史和投递回执保留原始事实。
+	// 3. 核对插件段落位置与有效期；长期历史和投递回执保留原始事实。
 	mu.Lock()
 	defer mu.Unlock()
 	if len(requests) != 2 || len(outcomes) != 2 || len(personas) != 2 || embeddings != 2 {
@@ -127,7 +134,22 @@ func TestAgentHooks(t *testing.T) {
 			t.Error("unexpected group speaker reminder in private chat")
 		}
 	}
-	if strings.Contains(string(requests[1]), "semantic-memory-only-this-run") {
+	if strings.Contains(first.Messages[0].Content, "turn-reference") || strings.Contains(first.Messages[0].Content, "request-live") {
+		t.Fatal("reference material entered system prompt")
+	}
+	if len(first.Messages) < 2 || len(second.Messages) < 2 || second.Messages[1].Role != "user" {
+		t.Fatal("missing user message or replay")
+	}
+	original, _, found := strings.Cut(first.Messages[1].Content, "\n\n")
+	if !found || !strings.HasSuffix(original, "\nfirst") || second.Messages[1].Content != original+"\n[End of external history message]" {
+		t.Fatalf("user input changed during replay: %q -> %q", first.Messages[1], second.Messages[1])
+	}
+	body := string(requests[0])
+	turn, end := strings.Index(body, "turn-reference"), strings.Index(body, "request-live")
+	if turn < 0 || end <= turn || strings.Index(body, currentTimePrefix) <= end {
+		t.Fatalf("incorrect position: %s", body)
+	}
+	if strings.Contains(string(requests[1]), "turn-reference") || strings.Contains(string(requests[1]), "request-live") || strings.Contains(string(requests[1]), "semantic-memory-only-this-run") {
 		t.Fatalf("injection leaked into second run: %s", requests[1])
 	}
 	if personas[0] != "You are AlonaBot, a helpful assistant. Reply in the user's language and keep answers concise." || !strings.HasPrefix(first.Messages[0].Content, personas[0]+"\n\n") || personas[0] != personas[1] {

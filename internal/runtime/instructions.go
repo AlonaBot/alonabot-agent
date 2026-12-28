@@ -12,7 +12,7 @@ import (
 func runtimeInjections(injections []hook.Injection, round *messaging.Round, catalog *tools.Catalog, search bool) []hook.Injection {
 	injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Key: "formatting", Text: round.FormattingInstructions()})
 	if definitions := round.RetainedFormatInstructions(); definitions != "" && catalog.Contains(builtin.MessageFormatOperation) {
-		injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Key: "known_formats", Text: definitions})
+		injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Position: hook.Turn, Key: "known_formats", Text: definitions})
 	}
 	if search {
 		if directory := catalog.DeferredDirectory(); directory != "" {

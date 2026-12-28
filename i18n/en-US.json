@@ -836,7 +836,7 @@
     "respond_to_bare_mention": {"description": "Reply to mentions without text"},
     "show_group_name": {"description": "Include the group name in model input"},
     "timezone": {"description": "Time zone", "hint": "Leave empty to use the server time zone."},
-    "datetime_prompt": {"description": "Include the date and time after the current input"},
+    "datetime_prompt": {"description": "Append the current date and time at the end of each model request"},
     "member_sessions": {
       "description": "Separate group conversations by member"
     },
