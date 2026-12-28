@@ -4,7 +4,7 @@
 
 `BeforeRun` 和 `BeforeRequest` 只提供媒体模态、MIME、大小和文件名。替换消息时保持媒体所在位置和角色，Agent 沿用原授权。
 
-自动压缩（`auto`）和 `/compact`（`manual`，有 Session、无 RunID）沿用 `hook_allowed_plugins`。每批移出记录先同步调用 `compact.Before`；摘要基础指令在 `compression_prompt` 非空时直接替换内置提示词（留空沿用内置提示词），其后按用户重点、带插件 ID 的追加段落排列。后续插件可读前序贡献。裁剪（`trim`）忽略重点，摘要（`summary`）使用重点。检查点发布后、模型请求发出前同步调用 `compact.After`，裁剪时摘要为空；重置或更大检查点使本次发布作废时跳过通知。
+自动压缩（`auto`）和 `/compact`（`manual`，有 Session、无 RunID）沿用 `hook_allowed_plugins`。每批移出记录先同步调用 `BeforeAgentCompact`；摘要基础指令在 `compression_prompt` 非空时直接替换内置提示词（留空沿用内置提示词），其后按用户重点、带插件 ID 的追加段落排列。后续插件可读前序贡献。裁剪（`trim`）忽略重点，摘要（`summary`）使用重点。检查点发布后、模型请求发出前同步调用 `AfterAgentCompact`，裁剪时摘要为空；重置或更大检查点使本次发布作废时跳过通知。
 
 两个阶段只接收发言人、角色和带媒体占位及工具摘要的文本。小窗口回退可能再次压缩不同记录，同一请求仍只调用一次 `BeforeRequest`。本轮工具活动摘要跳过压缩钩子，内部摘要请求跳过 `BeforeRequest`、`OnResponse` 和修改钩子。
 
@@ -14,7 +14,7 @@
 
 `InjectionChange.Position` 控制段落位置，`Scope` 控制有效期。省略位置或使用 `hook.System` 时沿用系统指令。一次检索供整轮使用时选 `hook.Run` 和 `hook.Turn`，资料跟在本轮输入之后。每次刷新实时状态时选 `hook.Request` 和 `hook.RequestEnd`，资料放在全部工具结果之后、当前时间之前。恢复的 `known_formats` 也在本轮输入之后。独立生成将两类资料依次放在输入末尾。`SystemText()` 只拼接人格与系统段落。
 
-新 Agent 通过 `in.Meta.InjectionPositions` 声明位置支持。旧 Agent 上，SDK 的 `AgentHook` 对非系统位置的写入返回 `FailedPrecondition`，避免把检索资料提升为系统指令。插件可以主动跳过不支持的位置。更新和删除仍按插件、作用域和 Key 定位。动态改写系统指令、工具或历史会缩短可复用前缀。
+新 Agent 通过 `in.Meta.InjectionPositions` 声明位置支持。旧 Agent 上，SDK 的 `BeforeAgentRun` / `BeforeAgentRequest` 对非系统位置的写入返回 `FailedPrecondition`，避免把检索资料提升为系统指令。插件可以主动跳过不支持的位置。更新和删除仍按插件、作用域和 Key 定位。动态改写系统指令、工具或历史会缩短可复用前缀。
 
 Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启用自动缓存。实际命中取决于模型的最短缓存长度和前缀是否相同。
 
