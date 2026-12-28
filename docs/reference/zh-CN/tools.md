@@ -40,7 +40,11 @@ AI 正文（包括流式和缓冲输出）及 `SendMessage` 由模型决定是�
 
 `DeleteMessage` 用非空的 `message_refs` 数组撤回一条或多条消息，引用须互不重复。逐项核对 `items` 中的 `accepted`、`rejected`、`not_attempted` 或 `unknown`。`EditMessage` 用单个 `message_ref` 和非空 `text` 原地替换正文。平台不支持编辑时，Agent 会说明限制，避免撤回重发。结果未知时先核实，避免重复操作。
 
-两个工具要求当前会话和机器人账号匹配。完整引用取自入站消息、可读引用、已确认的发送回执或群历史。目标不清时先查历史，再向用户确认。`agent/delete_message` 属于破坏性操作，默认 `confirm`。`agent/send_message` 和 `agent/edit_message` 属于写操作，默认 `allow`。管理员可在 Profile 中分别设置 `allow`、`confirm` 或 `deny`。确认需要可信交互用户，平台仍须支持该操作并授予机器人相应权限，尤其是撤回其他成员的消息。
+两个工具要求当前会话和机器人账号匹配。完整引用取自入站消息、可读引用、已确认的发送回执或成功的会话动作（Chat scope）。
+
+Adapter Action 的结果 Schema 须在顶层 `properties` 中显式声明 `alonabot_message_refs` 为字符串数组（支持 SDK 为 `[]string` 生成的可空数组）。Agent 只登记当前机器人账号和会话下的完整句柄，保留动作原始结果。失败回执、嵌套字段、未声明字段和裸消息 ID 均不提供操作依据。
+
+目标不清时先查历史，再向用户确认。`agent/delete_message` 属于破坏性操作，默认 `confirm`。`agent/send_message` 和 `agent/edit_message` 属于写操作，默认 `allow`。管理员可在 Profile 中分别设置 `allow`、`confirm` 或 `deny`。确认需要可信交互用户，平台仍须支持该操作并授予机器人相应权限，尤其是撤回其他成员的消息。
 
 富消息发送保留原始 `parts` 下标。`BeforeSend` Hook 改变消息链时，Core 在平台投递前以 `FAILED_PRECONDITION` 拒绝发送；工具结果和 rich 历史保留 rejected 回执及错误。正文流沿用原有 Hook 行为。
 

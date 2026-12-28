@@ -54,7 +54,7 @@ const (
 	VisibilityDeferred
 )
 
-// AgentToolResult 使用 Pi 的本地工具结果结构，只有 Content 进入模型上下文。
+// AgentToolResult 保存本地工具的执行结果，只有 Content 进入模型上下文。
 type AgentToolResult struct {
 	Content           []ContentBlock  `json:"content"`
 	Details           json.RawMessage `json:"details"`                     // 日志与界面使用的详情。

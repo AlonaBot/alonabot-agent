@@ -13,13 +13,13 @@ import (
 // EditMessageToolName 标识原地编辑工具，供历史记录移除正文参数摘要。
 const EditMessageToolName = "EditMessage"
 
-const targetInstructions = " Use only full message_refs from the current event, readable quote, confirmed delivery or group history. Verify the sender and content first. Query history if unclear, then ask the user if still ambiguous. Never guess IDs or retry unknown results."
+const targetInstructions = " Use only full message_refs from the current event, readable quote, confirmed delivery or the declared top-level alonabot_message_refs array of a successful chat action. Verify the sender and content first. Query history if unclear, then ask the user if still ambiguous. Never guess IDs or retry unknown results."
 
 func addMessageChanges(r *messaging.Round, catalog *tools.Catalog) {
 	if !r.CanChangeMessages(catalog.AccountID) {
 		return
 	}
-	catalog.BindGroupHistory(r.RememberMessages)
+	catalog.BindMessageRefs(r.RememberMessages)
 	catalog.AddLocal(tools.NewLocalResult(deleteMessageOperation, provider.Tool{Name: "DeleteMessage", Description: "Retract specified messages in this chat, including other members' messages when permitted. Check each item's status." + targetInstructions, InputSchema: json.RawMessage(`{"type":"object","properties":{"message_refs":{"type":"array","items":{"type":"string"},"minItems":1,"uniqueItems":true}},"required":["message_refs"],"additionalProperties":false}`)}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (tools.AgentToolResult, error) {
 		var input struct {
 			Refs []string `json:"message_refs"`
