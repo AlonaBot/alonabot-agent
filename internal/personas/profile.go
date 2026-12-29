@@ -62,12 +62,12 @@ func SetProfile(c *sdk.CommandContext, path, value string) error {
 		return ProfileError(c, err)
 	}
 	key := "agent.profile_" + path
-	if response.Profile.PresetName != "" {
+	if response.PresetName != "" {
 		return reply.Markdown(c, c.T(
 			key+"_preset",
-			"name", reply.Escape(response.Profile.PresetName),
+			"name", reply.Escape(response.PresetName),
 			"value", reply.Escape(value),
-			"sessions", strconv.FormatUint(response.Profile.Sessions, 10),
+			"sessions", strconv.FormatUint(response.AffectedSessions, 10),
 		))
 	}
 	if response.Reloading {
