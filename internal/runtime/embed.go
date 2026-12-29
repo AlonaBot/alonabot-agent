@@ -15,7 +15,7 @@ import (
 // Embed 校验调用方与向量模型后批量生成同序向量。
 func (a *Engine) Embed(c *sdk.RPCContext, request embedapi.Request) (embedapi.Response, error) {
 	// 1. 在 Provider 请求前完成调用方、输入与模型来源校验。
-	if err := generation.AllowModelService(c, a.Configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return embedapi.Response{}, err
 	}
 	if len(request.Inputs) == 0 {

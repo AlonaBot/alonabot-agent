@@ -21,7 +21,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const defaultSystemPrompt = "You are AlonaBot, a helpful assistant. Reply in the user's language and keep answers concise."
+const (
+	defaultSystemPrompt = "You are AlonaBot, a helpful assistant. Reply in the user's language and keep answers concise."
+	defaultProfileID    = "default"
+)
 
 // Persona 保存具名人格的原始提示词。
 type Persona struct {
@@ -149,7 +152,7 @@ func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaRefe
 		return nil, fmt.Errorf("list profiles: %w", err)
 	}
 
-	// 2. 用各 Profile 的有效人格归组，并按 Profile ID 稳定排序。
+	// 2. 用各 Profile 绑定的配置方案解析有效人格并归组，按 Profile ID 稳定排序。
 	base := a.GetBasePersona()
 	result := make(map[string][]PersonaReference)
 	for _, profile := range profiles.Profiles {
@@ -158,6 +161,9 @@ func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaRefe
 			if err := json.Unmarshal(raw, &name); err != nil {
 				return nil, fmt.Errorf("decode persona override: %w", err)
 			}
+		} else if profile.Id == defaultProfileID && profile.PresetId != "" {
+			// Core 未展开默认 Profile 的覆盖时，SDK 仍可按命名方案读取有效配置。
+			name = a.PresetPersona(profile.PresetId)
 		}
 		if name != "" {
 			result[name] = append(result[name], PersonaReference{ID: profile.Id, Name: profile.Name, Sessions: profile.Sessions})
@@ -171,6 +177,7 @@ func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaRefe
 
 // Store 拥有基础人格快照锁，通过 Core 更新持久配置与 Profile 引用。
 type Store struct {
-	personaMu   sync.RWMutex
-	basePersona string
+	PresetPersona func(string) string // PresetPersona 读取指定配置方案的有效人格名。
+	personaMu     sync.RWMutex
+	basePersona   string
 }

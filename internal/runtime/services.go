@@ -23,7 +23,7 @@ import (
 // Transcribe 在准入和模型校验后读取调用方授权的完整音频。
 func (a *Engine) Transcribe(c *sdk.RPCContext, request speech.TranscribeRequest) (speech.TranscribeResponse, error) {
 	// 1. 校验输入与模型，避免无效请求读取媒体。
-	if err := generation.AllowModelService(c, a.Configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return speech.TranscribeResponse{}, err
 	}
 	part := request.Audio
@@ -52,7 +52,7 @@ func (a *Engine) Transcribe(c *sdk.RPCContext, request speech.TranscribeRequest)
 // Synthesize 仅向直接调用插件授权，缺少会话时只允许读取。
 func (a *Engine) Synthesize(c *sdk.RPCContext, request speech.SynthesizeRequest) (speech.SynthesizeResponse, error) {
 	// 1. 校验调用权限和输入后合成音频。
-	if err := generation.AllowModelService(c, a.Configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return speech.SynthesizeResponse{}, err
 	}
 	if strings.TrimSpace(request.Text) == "" {
@@ -85,7 +85,7 @@ func (a *Engine) Synthesize(c *sdk.RPCContext, request speech.SynthesizeRequest)
 
 // Rerank 要求每篇文档都有正文，保留原始序号供调用方关联。
 func (a *Engine) Rerank(c *sdk.RPCContext, request rerank.Request) (rerank.Response, error) {
-	if err := generation.AllowModelService(c, a.Configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return rerank.Response{}, err
 	}
 	if strings.TrimSpace(request.Query) == "" || len(request.Documents) == 0 {
@@ -105,7 +105,7 @@ func (a *Engine) Rerank(c *sdk.RPCContext, request rerank.Request) (rerank.Respo
 
 // Decide 在调用供应商前校验整组问题，仅允许决策模型和对话模型。
 func (a *Engine) Decide(c *sdk.RPCContext, request decide.Request) (decide.Response, error) {
-	if err := generation.AllowModelService(c, a.Configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return decide.Response{}, err
 	}
 	if strings.TrimSpace(request.Input) == "" || len(request.Questions) == 0 {

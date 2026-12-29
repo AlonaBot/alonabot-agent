@@ -83,9 +83,9 @@ The main settings below follow [plugin_config_schema.json](plugin_config_schema.
 | `cooldown_enabled` | Skip rate-limited keys until the reported recovery time | `true` |
 | `fallback_chat_models` | Chat models to try in order after retryable failures | `[]` |
 | `image_caption_model` | Image-capable chat model for captioning images for text-only models; leave empty to keep placeholders | Unspecified |
-| `image_caption_prompt` | Prompt for image captioning | Unspecified |
+| `image_caption_prompt` | Prompt for image captioning | Describe visible content and readable text only |
 | `mcp_servers` | MCP connections: command, args, and secret env for `stdio`; URL and secret headers for `streamable-http` | Unspecified; transport defaults to `stdio` |
-| `llm_service_allowed_plugins` | Plugins allowed to call model services | `["*"]` |
+| `conversation_service_enabled` | Allow users to chat directly with the Agent | `true` |
 
 Provider protocols: `openai`, `openai-compatible`, `anthropic-messages`, `openai-responses`, `gemini-generate-content`, and `ollama-chat`.
 

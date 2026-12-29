@@ -2,7 +2,7 @@
 
 [English](../en/hooks.md) · [目录](README.md)
 
-在 hook_allowed_plugins 中允许调用插件。初始化时注册请求修改器和投递观察器。
+初始化时注册请求修改器和投递观察器。
 
 ~~~go
 p.BeforeAgentRequest().Handle(beforeRequest)

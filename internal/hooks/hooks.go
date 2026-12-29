@@ -35,9 +35,6 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
-// allHookPlugins 表示钩子配置允许所有插件。
-const allHookPlugins = "*"
-
 // 轮次主动结束时使用的历史说明，追补发起下一次请求时清空。
 const (
 	ToolEnded = "A tool or hook ended the turn"
@@ -92,19 +89,15 @@ func (a *Dispatcher) NewHookRun(ctx context.Context, meta hook.Meta, inputs []ho
 		h.Result.RunID = run.ID
 	}
 
-	// 2. 按重入状态和名单决定是否发现服务，整轮只持有这一份快照。
+	// 2. 重入调用跳过钩子，其余轮次发现全部已注册钩子并固定排序快照。
 	if call, ok := ctx.(interface{ Reentrant() bool }); ok && call.Reentrant() {
-		return h, nil
-	}
-	allowed := a.Configuration.HookAllowedPlugins
-	if len(allowed) == 0 {
 		return h, nil
 	}
 	routes, err := rpc.Discover(ctx, rpc.Filter{})
 	if err != nil {
 		return h, &Failure{err}
 	}
-	h.routes = allowedHookRoutes(routes, allowed)
+	h.routes = sortHookRoutes(routes)
 	return h, nil
 }
 
@@ -795,14 +788,9 @@ func (h *Run) applyRequestPatch(r rpc.Descriptor, p hook.RequestPatch, view *hoo
 	return h.changes(r, p.Injections)
 }
 
-// allowedHookRoutes 按插件名单过滤服务，再按优先级及稳定身份排序。
-func allowedHookRoutes(routes []rpc.Descriptor, allowed []string) []rpc.Descriptor {
-	var selected []rpc.Descriptor
-	for _, r := range routes {
-		if slices.Contains(allowed, allHookPlugins) || slices.Contains(allowed, r.PluginID) {
-			selected = append(selected, r)
-		}
-	}
+// sortHookRoutes 按优先级及稳定身份排序全部已发现的钩子路由。
+func sortHookRoutes(routes []rpc.Descriptor) []rpc.Descriptor {
+	selected := slices.Clone(routes)
 	sort.Slice(selected, func(i, j int) bool {
 		x, y := selected[i], selected[j]
 		if x.Priority != y.Priority {
@@ -911,6 +899,5 @@ func (h *Run) AfterCompact(ctx context.Context, out compactapi.Outcome) {
 
 // Dispatcher 借用模型目录建立钩子调度，单轮状态留在 Run。
 type Dispatcher struct {
-	Configuration *agentconfig.Configuration
-	Models        *models.Registry
+	Models *models.Registry
 }

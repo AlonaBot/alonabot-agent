@@ -4,11 +4,11 @@
 
 `BeforeRun` 和 `BeforeRequest` 只提供媒体模态、MIME、大小和文件名。替换消息时保持媒体所在位置和角色，Agent 沿用原授权。
 
-自动压缩（`auto`）和 `/compact`（`manual`，有 Session、无 RunID）沿用 `hook_allowed_plugins`。每批移出记录先同步调用 `BeforeAgentCompact`；摘要基础指令在 `compression_prompt` 非空时直接替换内置提示词（留空沿用内置提示词），其后按用户重点、带插件 ID 的追加段落排列。后续插件可读前序贡献。裁剪（`trim`）忽略重点，摘要（`summary`）使用重点。检查点发布后、模型请求发出前同步调用 `AfterAgentCompact`，裁剪时摘要为空；重置或更大检查点使本次发布作废时跳过通知。
+自动压缩（`auto`）和 `/compact`（`manual`，有 Session、无 RunID）调用已注册的压缩钩子。每批移出记录先同步调用 `BeforeAgentCompact`；摘要基础指令在 `compression_prompt` 非空时直接替换内置提示词（留空沿用内置提示词），其后按用户重点、带插件 ID 的追加段落排列。后续插件可读前序贡献。裁剪（`trim`）忽略重点，摘要（`summary`）使用重点。检查点发布后、模型请求发出前同步调用 `AfterAgentCompact`，裁剪时摘要为空；重置或更大检查点使本次发布作废时跳过通知。
 
 两个阶段只接收发言人、角色和带媒体占位及工具摘要的文本。小窗口回退可能再次压缩不同记录，同一请求仍只调用一次 `BeforeRequest`。本轮工具活动摘要跳过压缩钩子，内部摘要请求跳过 `BeforeRequest`、`OnResponse` 和修改钩子。
 
-已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。`hook_allowed_plugins` 指定准入的插件，默认 `["*"]` 允许所有插件；填写具体插件 ID 可收紧范围，清空列表则关闭 AI 钩子。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `ai.generate` 和 `ai.generate.stream` 只运行 `BeforeRequest`、`OnResponse` 和对应的[正文改写钩子](#修改钩子)；调用链重入 Agent 时跳过钩子。
+已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `ai.generate` 和 `ai.generate.stream` 只运行 `BeforeRequest`、`OnResponse` 和对应的[正文改写钩子](#修改钩子)；调用链重入 Agent 时跳过钩子。
 
 系统提示词保留人格、`skills`、运行指引和默认位置的插件注入。`alonabot-agent-official` 将 `memory`（当前会话记忆）和 `profile`（当前发言人可见的用户记忆）放在本轮输入之后、工具往返之前。会话记忆和用户记忆标明来源，仅作资料。每次推理重新读取 `datetime`（日期、时间、星期和时区），放在请求末尾，排在所有工具结果之后。重试和模型回退复用该时间。这些段落仅随请求发送。Agent 段落使用 Request 作用域，RouteID 为空。关闭 `memory_enabled` 时省略 `memory` 和 `profile`。没有会话记忆时 `memory` 文本为空，空技能和用户记忆省略。压缩将人格和 Agent 段落计入固定内容。
 

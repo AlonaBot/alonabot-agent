@@ -2,7 +2,7 @@
 
 [简体中文](../zh-CN/hooks.md) · [Index](README.md)
 
-Allow the caller in hook_allowed_plugins. Register a modifier and observer during setup.
+Register a modifier and observer during setup.
 
 ~~~go
 p.BeforeAgentRequest().Handle(beforeRequest)

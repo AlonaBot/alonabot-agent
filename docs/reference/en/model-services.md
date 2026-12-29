@@ -2,7 +2,7 @@
 
 [简体中文](../zh-CN/model-services.md) · [Index](README.md)
 
-Plugins can call the Agent task services `agent.Run` (`@agent/agent.run`) and `agent.RunStream` (`@agent/agent.run.stream`), plus the no-tool-loop services `llm.Generate` (`@agent/ai.generate`), `llm.GenerateStream` (`@agent/ai.generate.stream`), and `embed.Text` (`@agent/ai.embed`) through the SDK. These services support reentrant calls. Agent tasks use the tools available to the Agent; a nil `Tools` uses the full catalog and an empty names list disables tools. Independent model-service access shares `llm_service_allowed_plugins`, including `*`.
+Plugins can call the Agent task services `agent.Run` (`@agent/agent.run`) and `agent.RunStream` (`@agent/agent.run.stream`), plus the no-tool-loop services `llm.Generate` (`@agent/ai.generate`), `llm.GenerateStream` (`@agent/ai.generate.stream`), and `embed.Text` (`@agent/ai.embed`) through the SDK. These services support reentrant calls. Agent tasks use the tools available to the Agent; a nil `Tools` uses the full catalog and an empty names list disables tools. The Agent checks the plugin identity supplied by Core.
 
 Hook denials and unknown tools still produce `ToolStarted`, `ToolFinished` and a failed step. Calls skipped because of the call limit, repetition or consecutive failures are recorded as `skipped` without those events or steps. If the summary request fails, the run error retains both the stop reason and the summary error.
 
@@ -10,13 +10,13 @@ Administrators can query Core’s `GET /api/v1/usage` for chat, speech recogniti
 
 `llm.Response` totals usage for one generation and `agent.RunResult` for the entire run. `InputTokens` includes `CacheReadTokens` and `CacheWriteTokens`; `OutputTokens` includes `ReasoningTokens`. Each total is `nil` if any request omitted that count. An explicit `0` is preserved. For example, if a rate-limited request reports no usage, the totals stay empty even when fallback succeeds. Core records the successful request’s usage separately.
 
-`agent.GetContext` (`@agent/agent.context`) reads one conversation without starting a run or writing history. An empty `Session` inherits the caller's chat, and a caller without a chat receives `FailedPrecondition`. `hook_allowed_plugins` gates the call: a plugin outside the list receives `PermissionDenied`, clearing the list disables reads for every plugin, and a Core call without a caller is denied too. The result carries the persona identifier and prompt, the configured model, the last model that served a request, and the effective thinking level for the current conversation (empty for other sessions or when unknown). Persona and model fields come from the calling profile, not from the profile of a session named in `Session`.
+`agent.GetContext` (`@agent/agent.context`) reads one conversation without starting a run or writing history. An empty `Session` inherits the caller's chat, and a caller without a chat receives `FailedPrecondition`. Missing caller identity returns `PermissionDenied`. The result carries the persona identifier and prompt, the configured model, the last model that served a request, and the effective thinking level for the current conversation (empty for other sessions or when unknown). Persona and model fields come from the calling profile, not from the profile of a session named in `Session`.
 
 `RecentMessages` and `Summary` are a text view of what the next round sends to the model. Images become placeholder text, so media credentials never reach plugins, and `Summary` stays empty when the chat model has no configured `context_window`, matching the round that then sends history without a summary. For a different `Session`, only group chats are supported. A private-chat or other non-group session returns `Unsupported`. History and summaries are read only from the caller's own chat, and with `member_sessions` the member identity comes from the trusted call context.
 
 ## Plugin turns and result retrieval
 
-`turn.Run`, `FollowUp` and `Steer` check the direct caller against `llm_service_allowed_plugins` on every call. Unlisted plugins receive `PermissionDenied`. A plugin removed from the list can still look up its own turns, check status, subscribe to events, read results and cancel turns.
+`turn.Run`, `FollowUp` and `Steer` require a plugin identity.
 
 `turn.Run` returns a `turn.Handle` handle with an ID. The Agent delivers replies automatically. Use `Input` for event content and `Instruction` for one-turn guidance that is never attributed to a chat member. Only BeforeRun hooks see `Metadata`. `Session` defaults to the caller’s chat. An explicit target must use the same adapter instance so the Agent can resolve the history key. Scheduled calls must specify a target; if the call lacks a trusted instance or platform, submission returns `FailedPrecondition` even with an explicit `Session`.
 
@@ -45,7 +45,7 @@ When BeforeRun returns `RunPatch.Skip`, the turn calls no model and writes no ch
 
 ## Transcription, synthesis, reranking and decisions
 
-These public, reentrant services check the direct calling plugin identified by Core against `llm_service_allowed_plugins`. `["*"]` allows all plugins. An empty list denies all. Missing or unauthorized plugin identities receive `PermissionDenied`. Each call requires a model configuration name in `Model`. An empty name, unknown model or incorrect type returns `InvalidArgument`. Provider failures return `Unavailable`. If usage reporting fails, Agent logs a warning and returns the original call outcome.
+These public, reentrant services return `PermissionDenied` if the caller has no plugin identity. Each call requires a model configuration name in `Model`. An empty name, unknown model or incorrect type returns `InvalidArgument`. Provider failures return `Unavailable`. If usage reporting fails, Agent logs a warning and returns the original call outcome.
 
 | SDK and service address | Model type | Input and result |
 | --- | --- | --- |

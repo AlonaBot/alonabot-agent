@@ -34,12 +34,7 @@ func (a *Engine) resetTips(c *sdk.CommandContext) []string {
 		}
 	}
 
-	if agentconfig.UsageEnabled(cfg) {
-		tips = append(tips, "agent.tip.usage")
-	}
-	if cfg.Bool("advanced_controls") || c.Has(permissionapi.Admin) {
-		tips = append(tips, "agent.tip.busy")
-	}
+	tips = append(tips, "agent.tip.usage", "agent.tip.busy")
 	if c.Has(permissionapi.Admin) {
 		tips = append(tips,
 			"agent.tip.persona",
