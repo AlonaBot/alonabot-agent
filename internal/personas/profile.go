@@ -71,7 +71,12 @@ func SetProfile(c *sdk.CommandContext, path, value string) error {
 		))
 	}
 	if response.Reloading {
-		key += "_pending"
+		return reply.Markdown(c, c.T(
+			key+"_pending",
+			"value", reply.Escape(value),
+			"profiles", strconv.Itoa(len(response.AffectedProfileIds)),
+			"sessions", strconv.FormatUint(response.AffectedSessions, 10),
+		))
 	}
 	return reply.Markdown(c, c.T(key, "name", reply.Escape(response.Profile.Name), "value", reply.Escape(value)))
 }
