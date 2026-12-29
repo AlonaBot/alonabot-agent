@@ -86,6 +86,7 @@
     "agent.tool_limit": "本轮工具调用已达上限（{limit} 次），你可以继续发送消息接着处理。",
     "agent.tools_error": "工具服务暂时不可用，请稍后再试。",
     "agent.no_model": "当前未启用对话模型。",
+    "agent.conversation_disabled": "当前未开启对话服务。",
     "agent.no_model.admin": "尚未配置对话模型，请前往 WebUI「模型」页添加并选择，或发送 `/provider` 切换。",
     "agent.models": "模型：{names}",
     "agent.models.title": "可用对话模型",
@@ -97,8 +98,10 @@
     "agent.profile_selected": "已切换到「{name}」配置文件。",
     "agent.profile_default_persona": "「{name}」的人格已切换为「{value}」。",
     "agent.profile_default_persona_pending": "「{name}」的人格将切换为「{value}」。",
+    "agent.profile_default_persona_preset": "配置方案「{name}」的人格已切换为「{value}」（{sessions} 个会话）。",
     "agent.profile_chat_model": "「{name}」的对话模型已切换为「{value}」。",
     "agent.profile_chat_model_pending": "「{name}」的对话模型将切换为「{value}」。",
+    "agent.profile_chat_model_preset": "配置方案「{name}」的对话模型已切换为「{value}」（{sessions} 个会话）。",
     "agent.profile_upgrade": "当前 Core 版本不支持切换 Agent，请先更新 Core。",
     "agent.profile_error": "配置文件操作出错，{reason}",
     "agent.profiles.title": "可用配置文件",
@@ -785,8 +788,9 @@
     "history_entries": {
       "description": "历史条数"
     },
-    "llm_service_allowed_plugins": {
-      "description": "允许调用模型服务或通过 turn.Run、FollowUp、Steer 提交对话输入的插件"
+    "conversation_service_enabled": {
+      "description": "对话服务",
+      "hint": "开启后允许用户通过聊天与 Agent 对话，关闭不影响其他插件调用模型服务。"
     },
     "embedding_model": {
       "description": "嵌入模型"
@@ -912,8 +916,6 @@
     "merge_max_seconds": {"description": "最长等待（秒）", "hint": "从第一条消息开始计时。"},
     "follow_up_seconds": {"description": "群内免 @ 追问（秒）", "hint": "仅限发起人，从任务开始计时。设为 0 关闭。"},
     "busy_policy": {"description": "默认忙碌策略", "hint": "优先使用成员在当前会话中设置的策略。"},
-    "usage_enabled": {"description": "查询用量 /usage", "hint": "用户只能查看自己的用量。"},
-    "advanced_controls": {"description": "普通成员使用 /busy", "hint": "允许普通成员为自己设置当前会话的忙碌策略。"},
     "respond_to_bare_mention": {"description": "仅 @ 机器人时也回复"},
     "show_group_name": {"description": "向模型显示群名"},
     "timezone": {"description": "时区", "hint": "留空使用服务器时区。"},
@@ -924,8 +926,8 @@
     "compression_mode": {
       "description": "上下文压缩",
       "labels": [
-        "裁剪旧轮次",
-        "滚动摘要"
+        "滚动摘要",
+        "裁剪旧轮次"
       ]
     },
     "compression_model": {

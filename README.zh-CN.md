@@ -83,9 +83,9 @@ alonabot plugin install --source AlonaBot/alonabot-agent --yes
 | `cooldown_enabled` | 跳过限流的密钥，直到上游指定的恢复时间 | `true` |
 | `fallback_chat_models` | 可重试故障发生后，按顺序尝试的备用对话模型 | `[]` |
 | `image_caption_model` | 为纯文本模型转述图片的识图对话模型；留空保留图片占位 | 未指定 |
-| `image_caption_prompt` | 图像转述提示词 | 未指定 |
+| `image_caption_prompt` | 图像转述提示词 | 仅描述可见内容与可读文字 |
 | `mcp_servers` | MCP 连接：`stdio` 配置命令、参数与秘密环境变量；`streamable-http` 配置 URL 与秘密请求头 | 未指定；传输方式默认 `stdio` |
-| `llm_service_allowed_plugins` | 允许调用模型服务的插件 | `["*"]` |
+| `conversation_service_enabled` | 允许用户直接与 Agent 对话 | `true` |
 
 提供商协议支持 `openai`、`openai-compatible`、`anthropic-messages`、`openai-responses`、`gemini-generate-content` 和 `ollama-chat`。
 

@@ -18,13 +18,13 @@ When no task is available, the command list hides `/status`, `/stop`, `/queue` a
 
 `/status` appears while you have a running or queued task in this chat. It shows your RunID, phase, actual provider and model, thinking level, and how many of your tasks follow it. Before model selection it estimates retained history; afterwards it estimates the prepared input. During automatic compression, the first line shows “compressing context” and the context line shows the pre-compression input estimate. Estimates use K and M in English or 万 and 亿 in Chinese, with at most one decimal place. For example, `400K / 1M tokens (40%)`. An unknown window omits the percentage. Use `/stop` to cancel the turn and keep history, or `/new` to cancel and clear the conversation. Even in shared groups, admins see only their own tasks here.
 
-Enable `usage_enabled` in the Profile to use `/usage` (today), `/usage 7d` or `/usage 30d`. The range includes today in the configured `timezone` (host time by default). Core counts your chat, speech recognition, speech synthesis, embedding, reranking and decision requests across conversations on this instance. It groups them by the provider and model used. Input includes cache reads and writes; output includes reasoning. Request and token counts use exact values with thousands separators. A fraction shows reporting coverage. Unreported counts appear separately from zero.
+With Core command permission, use `/usage` (today), `/usage 7d` or `/usage 30d`. The range includes today in the configured `timezone` (host time by default). Core counts your chat, speech recognition, speech synthesis, embedding, reranking and decision requests across conversations on this instance. It groups them by the provider and model used. Input includes cache reads and writes; output includes reasoning. Request and token counts use exact values with thousands separators. A fraction shows reporting coverage. Unreported counts appear separately from zero.
 
 ## Changing a task in progress
 
 A one-off command overrides your saved choice for this chat, which overrides the Profile. Both the menu and execution check the current actor and task. Quoting someone grants no control over their work.
 
-- `/busy` shows your policy, phase and queue size. `/busy auto|queue|steer|interrupt` saves your choice; `/busy reset` restores the Profile. Bot admins have access; other users need `advanced_controls` enabled.
+- `/busy` shows your policy, phase and queue size. `/busy auto|queue|steer|interrupt` saves your choice; `/busy reset` restores the Profile. Core command permissions govern access.
 - `/queue` shows your queue size. `/queue text` starts a separate turn after the current task.
 - `/steer Send it to Lee instead` redirects your task. A running tool finishes, pending confirmations expire and remaining calls are skipped. You can include images, quotes and attachments. The Agent explains when the model lacks image support.
 - `/interrupt text` cancels and resubmits your pending request before any text or tool call appears. This can cost extra tokens. After that point use `/steer` or `/queue`.

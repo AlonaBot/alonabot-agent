@@ -42,7 +42,9 @@ func Register(p *sdk.Plugin) {
 	registry := &models.Registry{}
 	store := &memory.Store{}
 	directory := &skills.Directory{}
-	personaStore := &personas.Store{}
+	personaStore := &personas.Store{PresetPersona: func(id string) string {
+		return p.Config(id).String("default_persona")
+	}}
 	connections := &mcp.Connections{}
 	operations := &tools.Reporter{MCP: connections, Builtins: builtin.Operations}
 	connections.Changed = operations.Changed
@@ -54,7 +56,7 @@ func Register(p *sdk.Plugin) {
 		return text
 	}
 	coordinator := &compression.Coordinator{Configuration: configuration, Models: registry, Memory: store}
-	dispatcher := &hooks.Dispatcher{Configuration: configuration, Models: registry}
+	dispatcher := &hooks.Dispatcher{Models: registry}
 	engine := &runtime.Engine{Configuration: configuration, Models: registry, Memory: store, Skills: directory, Personas: personaStore, Hooks: dispatcher, Compression: coordinator, Operations: operations}
 	router := &pages.Router{ResetRuns: engine.Turns.ResetRuns, TaskRuns: &engine.TaskRuns, Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
 

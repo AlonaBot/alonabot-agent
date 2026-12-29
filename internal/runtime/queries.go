@@ -27,7 +27,7 @@ func (a *Engine) registerQueries(p *sdk.Plugin) {
 		state, _, _, err := a.Turns.OwnTask(c)
 		return state.Task.RunID != "", err
 	}).Handle(a.status)
-	p.Command("usage").Permission(permission.User).Description("Show your model usage").Menu().AvailableWhen(func(c *sdk.CheckContext) (bool, error) { return config.UsageEnabled(c.Config()), nil }).Handle(usage)
+	p.Command("usage").Permission(permission.User).Description("Show your model usage").Menu().Handle(usage)
 }
 
 // status 复核本人任务；尚未准备请求时按目标模型估算可重放历史。
@@ -143,9 +143,6 @@ func dayStart(year int, month time.Month, day int, loc *time.Location) time.Time
 // usage 按配置时区选择含今天的自然日，用户和实例身份由 Core 父调用提供。
 func usage(c *sdk.CommandContext, args usageArguments) error {
 	c.StopPropagation()
-	if !config.UsageEnabled(c.Config()) {
-		return reply.Markdown(c, c.T("agent.usage.disabled"))
-	}
 
 	// 1. 用自然日边界构造左闭右开区间。
 	days := map[string]int{"today": 1, "7d": 7, "30d": 30}[args.Period]

@@ -36,6 +36,8 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
+const conversationServiceEnabled = "conversation_service_enabled"
+
 // RegisterConversation 登记按钮、ask 命令与自由对话入口，统一进入完整轮次编排。
 func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	p.OnButton(agentmessaging.AgentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
@@ -51,6 +53,9 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+		if !c.Config().Bool(conversationServiceEnabled) {
+			return nil
+		}
 		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_bare_mention") || c.Config().Bool("merge_messages")) {
 			return nil
 		}
@@ -71,6 +76,9 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	})
 	// 未点名的消息只旁听本人的有效窗口，其他路由仍可处理。
 	p.OnMessage().ID("follow-up").Filter(eventapi.MessageFilter{ChatTypes: []message.ChatType{message.ChatGroup}}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+		if !c.Config().Bool(conversationServiceEnabled) {
+			return nil
+		}
 		if !agentmessaging.AcceptMessage(c.Event(), false) {
 			return nil
 		}
@@ -88,7 +96,10 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Position, chain message.Chain, explicit bool, action string, expected *turn.Run) (turnError error) {
 	arrived := time.Now()
 
-	// 1. 先检查对话模型；自由对话在未配置模型时静默忽略，显式触发再按身份提示。
+	// 1. 按钮、ask 和任务控制命令统一检查发言开关，自由消息在接管事件前检查。
+	if explicit && !c.Config().Bool(conversationServiceEnabled) {
+		return agentreply.Markdown(c, c.T("agent.conversation_disabled"))
+	}
 	selected := a.Models.Model(c.Config().String("chat_model"))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		if !explicit {
@@ -357,7 +368,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	captionModel := a.Models.Model(captionName)
 	h.ImagesRequired = len(incoming) > 0 && captionModel == nil
 
-	restore := a.imageRestorer(events.Context(c), captionModel, incoming, input.ImagePaths)
+	restore := a.imageRestorer(events.Context(c), captionModel, c.Config().String("image_caption_prompt"), incoming, input.ImagePaths)
 	var attemptCaption *string
 	compression.Compressing = run.Compressing
 	h.Prepared = run.Prepared

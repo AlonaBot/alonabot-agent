@@ -780,6 +780,7 @@
     "type": "int",
     "description": "History entries",
     "default": 20,
+    "profile": true,
     "slider": {
       "min": 0,
       "max": 500,
@@ -874,12 +875,12 @@
     "profile": true,
     "invisible": true
   },
-  "llm_service_allowed_plugins": {
-    "type": "list",
-    "description": "Plugins allowed to call model services or submit conversation input through turn.Run, FollowUp and Steer",
-    "default": [
-      "*"
-    ]
+  "conversation_service_enabled": {
+    "type": "bool",
+    "description": "Enable conversation service",
+    "hint": "Allow users to chat with the Agent directly. Turning this off does not affect plugins calling model services.",
+    "default": true,
+    "profile": true
   },
   "embedding_model": {
     "type": "string",
@@ -1134,7 +1135,8 @@
   "image_caption_prompt": {
     "type": "text",
     "description": "Image caption prompt",
-    "default": "Describe only what is visible in the image, including readable text. Do not speculate about anything that cannot be seen."
+    "default": "Describe only what is visible in the image, including readable text. Do not speculate about anything that cannot be seen.",
+    "profile": true
   },
   "triggers": {
     "type": "list",
@@ -1215,20 +1217,6 @@
       "interrupt"
     ]
   },
-  "usage_enabled": {
-    "type": "bool",
-    "description": "Usage queries with /usage",
-    "hint": "Users can only see their own usage.",
-    "default": false,
-    "profile": true
-  },
-  "advanced_controls": {
-    "type": "bool",
-    "description": "Member access to /busy",
-    "hint": "Members can set their own busy policy for this chat.",
-    "default": false,
-    "profile": true
-  },
   "show_group_name": {
     "type": "bool",
     "description": "Include the group name in model input",
@@ -1245,12 +1233,12 @@
     "type": "string",
     "description": "Context compression",
     "options": [
-      "truncate",
-      "summary"
+      "summary",
+      "truncate"
     ],
     "labels": [
-      "Trim old turns",
-      "Rolling summary"
+      "Rolling summary",
+      "Trim old turns"
     ],
     "default": "summary",
     "profile": true
@@ -1289,13 +1277,6 @@
     "description": "Context compression prompt",
     "hint": "Replaces the built-in summary prompt when set. Leave empty to use the built-in prompt.",
     "profile": true
-  },
-  "hook_allowed_plugins": {
-    "type": "list",
-    "description": "Plugins whose AI hooks run",
-    "default": [
-      "*"
-    ]
   },
   "datetime_prompt": {
     "type": "bool",

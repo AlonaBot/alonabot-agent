@@ -2,7 +2,7 @@
 
 [English](../en/model-services.md) · [目录](README.md)
 
-插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/ai.generate`）、`llm.GenerateStream`（`@agent/ai.generate.stream`）和 `embed.Text`（`@agent/ai.embed`）。这些服务支持可重入调用；Agent 任务使用开放给 Agent 的工具，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。独立模型服务准入共用 `llm_service_allowed_plugins`，支持 `*`。
+插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/ai.generate`）、`llm.GenerateStream`（`@agent/ai.generate.stream`）和 `embed.Text`（`@agent/ai.embed`）。这些服务支持可重入调用；Agent 任务使用开放给 Agent 的工具，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。Agent 校验 Core 认证的调用插件身份。
 
 钩子拦截和未知工具仍会产生 `ToolStarted`、`ToolFinished` 和失败步骤。因次数上限、重复检测或连续失败而跳过的调用只记录 `skipped`。总结请求失败时，运行错误保留停止原因和总结错误。
 
@@ -10,13 +10,13 @@
 
 `llm.Response` 与 `agent.RunResult` 分别汇总本次生成和整轮运行的用量。`InputTokens` 已含 `CacheReadTokens` 和 `CacheWriteTokens`，`OutputTokens` 已含 `ReasoningTokens`。每项单独汇总：任一请求缺报该项时返回 `nil`，明确报告的 `0` 会保留。例如，首次请求限流且未返回用量，即使回退成功，合计也留空；可在 Core 执行记录中查看成功请求的用量。
 
-`agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。`hook_allowed_plugins` 控制准入：不在名单内的插件收到 `PermissionDenied`，清空名单后所有插件都无法读取，没有调用方的 Core 直接调用同样被拒。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
+`agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。缺少调用插件身份时返回 `PermissionDenied`。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
 
 `RecentMessages` 与 `Summary` 是下一轮发给模型的内容的文本视图：图片替换为占位文字，媒体凭据不向插件暴露；聊天模型未配置 `context_window` 时该轮不发送摘要，`Summary` 也为空。指定其他会话的 `Session` 时仅支持群聊，私聊或其他非群聊 SID 返回 `Unsupported`。历史与摘要只从调用方自身会话读取；开启 `member_sessions` 时成员身份取自可信调用上下文。
 
 ## 插件轮次与结果读取
 
-`turn.Run`、`FollowUp` 和 `Steer` 每次都按 `llm_service_allowed_plugins` 检查直接调用插件。名单外的插件收到 `PermissionDenied`。名单收紧后，原插件仍可查询自己的轮次、订阅事件、读取结果或取消轮次。
+`turn.Run`、`FollowUp` 和 `Steer` 均要求调用插件身份。
 
 `turn.Run` 返回带 ID 的 `turn.Handle`，Agent 自动投递回复。`Input` 放真实事件内容，`Instruction` 只在本轮生效且不记为成员发言，`Metadata` 只交给 BeforeRun 钩子。`Session` 默认取调用方会话。显式目标须与调用方在同一适配器实例，Agent 才能解析历史键。定时任务须指定目标；调用上下文缺少可信实例或平台时，即使指定了 `Session`，提交也会返回 `FailedPrecondition`。
 
@@ -45,7 +45,7 @@ BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史�
 
 ## 转写、合成、重排与决策
 
-下列服务均公开、可重入。Agent 先按 `llm_service_allowed_plugins` 检查 Core 认证的直接调用插件。`["*"]` 允许所有插件，空列表拒绝所有插件。未获准或缺少插件身份时返回 `PermissionDenied`。每次调用都要在 `Model` 填写模型配置名。留空、模型不存在或类型不符会返回 `InvalidArgument`。供应商调用失败返回 `Unavailable`。用量上报失败时，Agent 记录警告，调用方仍收到原始调用结果。
+下列服务均公开、可重入。缺少调用插件身份时返回 `PermissionDenied`。每次调用都要在 `Model` 填写模型配置名。留空、模型不存在或类型不符会返回 `InvalidArgument`。供应商调用失败返回 `Unavailable`。用量上报失败时，Agent 记录警告，调用方仍收到原始调用结果。
 
 | SDK 与服务地址 | 模型类型 | 输入与结果 |
 | --- | --- | --- |

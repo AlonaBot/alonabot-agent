@@ -232,7 +232,7 @@ func (s *Service) Stop(ctx context.Context) error {
 
 // Run 接受一轮新提交，登记后立即返回稳定 ID，由服务延续执行。
 func (s submission) Run(c *sdk.RPCContext, input turnapi.Submission) (turnapi.Reference, error) {
-	if err := generation.AllowModelService(c, s.configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return turnapi.Reference{}, err
 	}
 
@@ -340,7 +340,7 @@ func (s *Service) Cancel(c *sdk.RPCContext, input turnapi.Reference) (turnapi.St
 
 // FollowUp 沿用原会话和历史键，以本次调用的身份提交新轮次。
 func (s submission) FollowUp(c *sdk.RPCContext, input turnapi.Addition) (turnapi.Reference, error) {
-	if err := generation.AllowModelService(c, s.configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return turnapi.Reference{}, err
 	}
 	run, err := s.access(c, input.RunID)
@@ -365,7 +365,7 @@ func (s submission) FollowUp(c *sdk.RPCContext, input turnapi.Addition) (turnapi
 
 // Steer 给当前轮追加输入；已终止或正在收尾的轮次拒绝，接受的输入交给下一次模型请求。
 func (s *Service) Steer(c *sdk.RPCContext, input turnapi.Addition) (turnapi.SteerReceipt, error) {
-	if err := generation.AllowModelService(c, s.configuration); err != nil {
+	if err := generation.AllowModelService(c); err != nil {
 		return "", err
 	}
 	run, err := s.access(c, input.RunID)

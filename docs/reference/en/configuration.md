@@ -4,7 +4,11 @@
 
 See [schema](../../../plugin_config_schema.json) for nested templates. A dash means no explicit default.
 
-In the WebUI, use **Profiles → AI** for conversations and message handling, **Models** for providers, models and service settings, and **Permissions → Agent access** for plugin grants and per-profile restrictions on `/usage` and `/busy`.
+Use **Profiles → AI** for conversations and message handling and **Models** for providers and models. Core command permissions govern `/usage` and `/busy`.
+
+`conversation_service_enabled` controls direct chat only. When disabled, the Agent skips free chat and follow-ups and replies to `/ask` and choice buttons with a disabled notice. Plugins can still call model services. The Agent rejects user input through `/queue text`, `/steer` and `/interrupt` even when a plugin started the task. Users can still check the queue with `/queue`, view the task with `/status` or stop it with `/stop`.
+
+Migration stops if `llm_service_allowed_plugins` or `hook_allowed_plugins` lacks `"*"`, including empty lists. Review model access, hooks and context reads for installed plugins before deleting a restricted list to allow access.
 
 The standard form hides `turn_result_retention_seconds`, the legacy migration field `mcp_servers`, the `skills` map managed by the Skills panel, and the memory settings `memory_enabled` and `memory_profile_scope`.
 
@@ -14,10 +18,10 @@ The standard form hides `turn_result_retention_seconds`, the legacy migration fi
 | `providers` | template_list | — | — | Providers |
 | `default_persona` | string | — | ✓ | Default persona. A missing persona logs a warning and startup continues with the default system prompt. Deletion leaves references in place |
 | `turn_result_retention_seconds` | int | 3600 | — | Turn result retention (seconds) |
-| `history_entries` | int | 20 | — | History entries |
+| `history_entries` | int | 20 | ✓ | History entries |
 | `mcp_servers` | list | — | — | Legacy MCP servers (migrated to mcp.json) |
 | `skills` | dict | `{}` | ✓ | Map from skill name to whether it is on. Skills not listed are on. Set it in **Profiles → AI → Skills**; see [Skill format](skills.md) |
-| `llm_service_allowed_plugins` | list | ["*"] | — | Plugins allowed to call model services or submit conversation input through turn.Run, FollowUp and Steer |
+| `conversation_service_enabled` | bool | true | ✓ | Allow users to chat directly with the Agent |
 | `embedding_model` | string | — | — | Embedding model |
 | `memory_enabled` | bool | false | ✓ | Enable built-in memory |
 | `memory_profile_scope` | string | `global` | — | Administrator setting for user memory. `global` shares entries across chats. `per_chat` limits groups to their own entries. The speaker’s private chat includes all entries. |
@@ -29,14 +33,12 @@ The standard form hides `turn_result_retention_seconds`, the legacy migration fi
 | `cooldown_enabled` | bool | true | — | Enable rate limit cooldown by default |
 | `fallback_chat_models` | list | [] | — | Fallback chat models |
 | `image_caption_model` | string | — | ✓ | Image caption model |
-| `image_caption_prompt` | text | Describe visible content and readable text only, without speculation | — | Image caption prompt |
+| `image_caption_prompt` | text | Describe visible content and readable text only, without speculation | ✓ | Image caption prompt |
 | `merge_messages` | bool | false | ✓ | Merge consecutive messages. Enable for personal and productivity use |
 | `merge_quiet_seconds` | float | 2 | ✓ | Quiet seconds. Personal: 1.5; productivity: 2 |
 | `merge_max_seconds` | float | 10 | ✓ | Maximum seconds from first message. Use 10 for both |
 | `follow_up_seconds` | float | 15 | ✓ | Group initiator window in seconds; 0 disables it. Private chats use triggers; productivity: 30. Requires unmentioned events |
 | `busy_policy` | string | auto | ✓ | Personal: `auto` adapts to the phase. Productivity: `steer` redirects at the next output or tool boundary. `queue` starts a separate turn. `interrupt` restarts pending requests and otherwise queues |
-| `usage_enabled` | bool | false | ✓ | Allow users to query their own model usage on this instance with `/usage` |
-| `advanced_controls` | bool | false | ✓ | Allow non-admins to use `/busy` |
 | `triggers` | list | ["private", "mention"] | ✓ | Free conversation triggers |
 | `wake_words` | list | [] | ✓ | Wake words |
 | `respond_to_bare_mention` | bool | true | ✓ | Reply to a group mention without a message |
@@ -46,7 +48,6 @@ The standard form hides `turn_result_retention_seconds`, the legacy migration fi
 | `compression_model` | string | — | ✓ | Compression model |
 | `compression_threshold` | int | 80 | ✓ | Compression threshold (%) |
 | `compression_prompt` | text | — | ✓ | Context compression prompt (replaces built-in prompt when set) |
-| `hook_allowed_plugins` | list | ["*"] | — | Plugins whose AI hooks run |
 | `datetime_prompt` | bool | true | ✓ | Include the date and time after the current input |
 | `timezone` | string | "" | ✓ | Time zone for date prompts, usage queries and scheduled tasks |
 

@@ -13,9 +13,12 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
-// DescribeImage 请求单张图片转述，空响应和上游失败交给调用路径处理。
-func (a *Service) DescribeImage(c context.Context, model *models.Model, image provider.Image) (string, error) {
-	request := provider.Request{Model: model.Model, MaxTokens: model.MaxOutputTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: a.Configuration.ImageCaptionPrompt, Images: []provider.Image{image}}}}
+// DescribeImage 请求单张图片转述，空响应和上游失败交给调用路径处理；prompt 留空时回退到全局转述提示词。
+func (a *Service) DescribeImage(c context.Context, model *models.Model, prompt string, image provider.Image) (string, error) {
+	if strings.TrimSpace(prompt) == "" {
+		prompt = a.Configuration.ImageCaptionPrompt
+	}
+	request := provider.Request{Model: model.Model, MaxTokens: model.MaxOutputTokens, Messages: []provider.Message{{Role: provider.RoleUser, Content: prompt, Images: []provider.Image{image}}}}
 	var description strings.Builder
 	started := time.Now()
 	slog.Info(fmt.Sprintf("Agent is requesting image caption model %s", model.Name), "model", model.Name)

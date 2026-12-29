@@ -191,7 +191,7 @@ func (s *Context) visibleHistory(legacy bool) []agentmemory.Entry {
 	}
 
 	if legacy || s.Policy.Mode == agentconfig.CompressionTruncate {
-		count := s.agent.Configuration.HistoryEntries
+		count := s.Policy.HistoryEntries
 		if len(history) > count {
 			start := len(history) - count
 			if !legacy {

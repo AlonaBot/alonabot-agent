@@ -11,15 +11,14 @@ import (
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
-	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 )
 
 // Context 读取会话的人格、近期历史与模型信息，不启动轮次也不写入历史。
 func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (agentapi.Context, error) {
-	// 1. 按 hook_allowed_plugins 校验插件准入，缺省读取调用方自身会话。
-	if err := a.allowContext(c); err != nil {
-		return agentapi.Context{}, err
+	// 1. 仅允许插件调用方读取，缺省读取调用方自身会话。
+	if c.Caller() == "" {
+		return agentapi.Context{}, errcode.PermissionDenied.New("agent context access denied")
 	}
 	session := request.Session
 	if session == "" {
@@ -87,11 +86,6 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 	}
 
 	return result, nil
-}
-
-// allowContext 按 hook_allowed_plugins 校验插件能否读取会话上下文。
-func (a *Engine) allowContext(c *sdk.RPCContext) error {
-	return generation.AllowPlugins(c.Caller(), a.Configuration.HookAllowedPlugins, "agent context access denied")
 }
 
 // modelMessages 把历史模型消息转换为 SDK 的纯文本消息，图片占位已由重放附在正文中。

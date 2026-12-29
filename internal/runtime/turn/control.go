@@ -88,7 +88,7 @@ func (s *Service) control(c controlActor, action string) (*Run, int, bool, error
 	r, n := s.current(c, key, action)
 	switch action {
 	case "busy":
-		return r, n, c.User() != "" && (c.Config().Bool("advanced_controls") || c.Has(permission.Admin)), nil
+		return r, n, c.User() != "", nil
 	case policyInterrupt:
 		return r, n, r != nil && r.phase == waiting, nil
 	default:

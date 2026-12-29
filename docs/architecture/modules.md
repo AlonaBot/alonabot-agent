@@ -47,7 +47,7 @@
 
 `turn.Service.mutex` 保护轮次所有权、转向队列、事件序号、终态发布和过期移除。插件轮次登记时启动 `startTimer`，保留期内延续未开始则由 `abandon` 标记中断；回调开始后停止该计时器。`execute` 在退出时统一调用 `finish`，遇到 panic 也保留部分结果并向 SDK 返回 `Internal`。`finish` 在关闭 `done` 前固定 `ended` 事件并启动结果保留计时。原插件可重复读取 `Result`，经过 `turn_result_retention_seconds`（默认 3600 秒）后删除轮次。删除后插件按 ID 查询返回 `NotFound`。
 
-`/status` 从登记锁内的本人快照读取阶段和后续排队数。`hooks.Run` 在每次请求准备完成后通知轮次更新实际模型、思考等级与输入估算。`/usage` 由 Profile 的 `usage_enabled` 控制，向 `core.agent.usage` 只传时间区间，实例和用户由 Core 从父调用确定。
+`/status` 从登记锁内的本人快照读取阶段和后续排队数。`hooks.Run` 在每次请求准备完成后通知轮次更新实际模型、思考等级与输入估算。`/usage` 由 Core 命令权限控制，向 `core.agent.usage` 只传时间区间，实例和用户由 Core 从父调用确定。
 
 Core 通过私有 `agent.tasks.list` 读取跨会话快照，按历史键从 1 编排队位置，摘要只含阶段。`agent.tasks.cancel` 复用 `/stop` 的取消流程。交互轮次退出后，登记表仅额外保留结束 ID 一个结果保留期，供管理端区分 `already_finished` 与 `not_found`。
 
