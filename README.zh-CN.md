@@ -101,9 +101,9 @@ Agent 默认启用。管理员用 `/agent off` 关闭当前配置文件下所有
 
 在仓库根目录执行 `go run ./cmd/alonabot-agent`，然后在同一终端输入 `/new`。要与模型对话，请[配置 Provider 后使用 `/ask`](docs/guide/zh-CN/quickstart.md)。
 
-- [开发与检查](docs/agent/development/environment.md)
+- [开发与检查](docs/development/environment.md)
 - [贡献指南](CONTRIBUTING.zh-CN.md)
-- [打包与发布](docs/agent/releasing.md)
+- [打包与发布](docs/development/releasing.md)
 - [AlonaBot 文档](https://alonabot.github.io/)
 - [AlonaBot Core 仓库](https://github.com/AlonaBot/AlonaBot)
 

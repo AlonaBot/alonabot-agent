@@ -1,6 +1,6 @@
 # 架构
 
-[维护入口](../README.md)
+[文档目录](../README.zh-CN.md)
 
 - [模块与状态所有者](modules.md)
 - [依赖方向](dependencies.md)

@@ -1,6 +1,6 @@
 # Agent 技术文档
 
-[English](README.md) · [维护导读](agent/README.md) · [教程](https://alonabot.github.io/)
+[English](README.md) · [教程](https://alonabot.github.io/)
 
 ## [指南](guide/zh-CN/README.md)
 
@@ -25,3 +25,11 @@
 - [编写技能](extending/zh-CN/skills.md)
 - [注册钩子](extending/zh-CN/hooks.md)
 - [插件调用模型](extending/zh-CN/model-services.md)
+
+## 维护
+
+- [领域词汇](../CONTEXT.md)
+- [架构](architecture/README.md)
+- [领域概念](concepts/README.md)
+- [开发指南](development/README.md)
+- [编码规范](standards/README.md)

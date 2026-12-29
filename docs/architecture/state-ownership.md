@@ -1,6 +1,6 @@
 # 状态归属
 
-[架构](README.md) · [维护入口](../README.md)
+[架构](README.md) · [文档目录](../README.zh-CN.md)
 
 会话历史、重置代次和图片归属由 memory.Store 在会话分片锁下维护。管理员附件按会话写入插件数据目录的 `workspace`，重置会话时删除；该目录也是 Shell 的工作目录，过期文件由 `memory.SweepWorkspace` 清理。排查重置后旧请求回写时，先比对轮次读取的代次和提交时的代次，再查投递回执。压缩估算的 EMA 由 compression.Coordinator 共享，窗口与检查点属于单轮 Context。
 

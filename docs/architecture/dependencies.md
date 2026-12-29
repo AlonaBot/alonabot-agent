@@ -1,6 +1,6 @@
 # 依赖方向
 
-[架构](README.md) · [维护入口](../README.md)
+[架构](README.md) · [文档目录](../README.zh-CN.md)
 
 下表规定本仓 Go 包之间直接依赖的允许方向，已按 `go list` 的 `Imports` 校准，`tests` 行另计 `XTestImports`。包内临时测试的导入只用于本地验证。标准库、Core SDK/contracts 及已声明第三方依赖按领域职责使用。`tests/` 集成测试从公开 Agent 入口驱动 Core 与协议协作方。
 
