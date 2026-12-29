@@ -349,8 +349,9 @@
       "description": "Enabled skills",
       "hint": "Map skill names to true or false. Skills without an entry are enabled."
     },
-    "llm_service_allowed_plugins": {
-      "description": "Plugins allowed to call model services or submit conversation input through turn.Run, FollowUp and Steer"
+    "conversation_service_enabled": {
+      "description": "Conversation service",
+      "hint": "Allow other plugins to call model services or submit messages to conversations."
     },
     "proxy_url": {
       "description": "Default proxy URL",
@@ -833,8 +834,6 @@
     "merge_max_seconds": {"description": "Maximum wait (seconds)", "hint": "Measured from the first message."},
     "follow_up_seconds": {"description": "Group follow-up window (seconds)", "hint": "Only the sender can follow up without a mention. Set to 0 to turn off."},
     "busy_policy": {"description": "Default busy policy", "hint": "Personal settings for this chat take precedence."},
-    "usage_enabled": {"description": "Usage queries with /usage", "hint": "Users can only see their own usage."},
-    "advanced_controls": {"description": "Member access to /busy", "hint": "Members can set their own busy policy for this chat."},
     "respond_to_bare_mention": {"description": "Reply to mentions without text"},
     "show_group_name": {"description": "Include the group name in model input"},
     "timezone": {"description": "Time zone", "hint": "Leave empty to use the server time zone."},

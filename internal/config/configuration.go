@@ -76,6 +76,26 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 		delete(root, "image_caption_prompt")
 		changed = true
 	}
+	if old, ok := root["llm_service_allowed_plugins"]; ok {
+		if root["conversation_service_enabled"] == nil {
+			var allowed []string
+			if err := json.Unmarshal(old, &allowed); err == nil {
+				if len(allowed) > 0 {
+					root["conversation_service_enabled"] = json.RawMessage(`true`)
+				} else {
+					root["conversation_service_enabled"] = json.RawMessage(`false`)
+				}
+			}
+		}
+		delete(root, "llm_service_allowed_plugins")
+		changed = true
+	}
+	for _, legacy := range []string{"hook_allowed_plugins", "usage_enabled", "advanced_controls"} {
+		if _, ok := root[legacy]; ok {
+			delete(root, legacy)
+			changed = true
+		}
+	}
 	if root["providers"] != nil {
 		var entries []map[string]map[string]json.RawMessage
 		if err := json.Unmarshal(root["providers"], &entries); err != nil {
@@ -161,17 +181,15 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 
 // Configuration 保存启动时通过校验的 Provider、模型与全局配置，生命周期内由各领域只读使用。
 type Configuration struct {
-	ProxyURL                 *url.URL
-	Providers                []Provider
-	Models                   []ModelSettings
-	TurnResultRetention      time.Duration // 插件轮次结束后的结果保留时长。
-	HistoryEntries           int           // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
-	MCPServers               []agentmcp.Server
-	LLMServiceAllowedPlugins []string // 可调用 llm 服务的插件 ID，"*" 表示全部。
-	HookAllowedPlugins       []string // 可调度 AI 钩子的插件 ID，"*" 表示全部；为空时不发现、不调度。
-	EmbeddingModel           string   // 全局模型配置名，保持各 Profile 使用同一向量空间。
-	FallbackChatModels       []string
-	ImageCaptionPrompt       string
+	ProxyURL            *url.URL
+	Providers           []Provider
+	Models              []ModelSettings
+	TurnResultRetention time.Duration // 插件轮次结束后的结果保留时长。
+	HistoryEntries      int           // 模型未配置 context_window 或 truncate 模式下重放的历史条数上限。
+	MCPServers          []agentmcp.Server
+	EmbeddingModel      string // 全局模型配置名，保持各 Profile 使用同一向量空间。
+	FallbackChatModels  []string
+	ImageCaptionPrompt  string
 }
 
 // ValidateToolLimits 在加载默认配置和读取本轮配置文件时校验工具限制。
@@ -202,8 +220,6 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 			return Configuration{}, fmt.Errorf("$.%s: expected non-negative seconds within duration range", key)
 		}
 	}
-	result.LLMServiceAllowedPlugins = values.Strings("llm_service_allowed_plugins")
-	result.HookAllowedPlugins = values.Strings("hook_allowed_plugins")
 	if _, err := PromptTimezone(values.String("timezone")); err != nil {
 		return Configuration{}, err
 	}
@@ -456,6 +472,3 @@ const (
 	// ImagePNG 将缩放后的图片编码为 PNG。
 	ImagePNG = "png"
 )
-
-// UsageEnabled 按当前 Profile 决定是否开放本人用量查询。
-func UsageEnabled(values config.Config) bool { return values.Bool("usage_enabled") }

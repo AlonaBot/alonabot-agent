@@ -25,17 +25,6 @@ type Service struct {
 	Hooks         *hooks.Dispatcher
 }
 
-// allPlugins 表示允许名单配置覆盖所有插件。
-const allPlugins = "*"
-
-// AllowPlugins 按允许名单配置校验插件准入，名单包含 "*" 时允许全部插件。
-func AllowPlugins(caller string, allowed []string, denied string) error {
-	if caller == "" || !slices.Contains(allowed, allPlugins) && !slices.Contains(allowed, caller) {
-		return errcode.PermissionDenied.New(denied)
-	}
-	return nil
-}
-
 // Generate 应用请求级钩子并生成一次文本，失败时保留实际模型和部分正文。
 func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Response, generationError error) {
 	// 1. 校验独立生成的准入、模型与消息。
@@ -71,15 +60,18 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 	return response, generationError
 }
 
-// AllowModelService 按 Core 认证的直接调用方校验模型服务准入。
-func AllowModelService(c *sdk.RPCContext, configuration *agentconfig.Configuration) error {
-	return AllowPlugins(c.Caller(), configuration.LLMServiceAllowedPlugins, "model service access denied")
+// AllowModelService 校验调用方身份以及当前 Profile 是否开启对话服务。
+func AllowModelService(c *sdk.RPCContext) error {
+	if c.Caller() == "" || !c.Config().Bool("conversation_service_enabled") {
+		return errcode.PermissionDenied.New("conversation service is disabled")
+	}
+	return nil
 }
 
 // Prepare 校验独立生成请求并选择聊天模型，构造应用请求钩子所需的 Provider 输入。
 func (a *Service) Prepare(c *sdk.RPCContext, input llm.Request) (*models.Model, provider.Request, error) {
-	// 1. 按 Core 认证的直接调用方做准入，校验消息、角色与输出上限，并解析模型。
-	if err := AllowModelService(c, a.Configuration); err != nil {
+	// 1. 按 Core 认证的直接调用方与当前 Profile 配置做准入，校验消息、角色与输出上限，并解析模型。
+	if err := AllowModelService(c); err != nil {
 		return nil, provider.Request{}, err
 	}
 	if err := llm.Validate(input); err != nil {
@@ -138,7 +130,7 @@ func (a *Service) AttachMedia(ctx context.Context, c *sdk.RPCContext, selected *
 				target.Images = append(target.Images, image)
 				continue
 			}
-			text, err := a.DescribeImage(ctx, caption, image)
+			text, err := a.DescribeImage(ctx, caption, c.Config().String("image_caption_prompt"), image)
 			if err != nil {
 				return err
 			}

@@ -785,8 +785,9 @@
     "history_entries": {
       "description": "历史条数"
     },
-    "llm_service_allowed_plugins": {
-      "description": "允许调用模型服务或通过 turn.Run、FollowUp、Steer 提交对话输入的插件"
+    "conversation_service_enabled": {
+      "description": "对话服务",
+      "hint": "开启后允许其他插件调用模型服务或向对话提交消息。"
     },
     "embedding_model": {
       "description": "嵌入模型"
@@ -912,8 +913,6 @@
     "merge_max_seconds": {"description": "最长等待（秒）", "hint": "从第一条消息开始计时。"},
     "follow_up_seconds": {"description": "群内免 @ 追问（秒）", "hint": "仅限发起人，从任务开始计时。设为 0 关闭。"},
     "busy_policy": {"description": "默认忙碌策略", "hint": "优先使用成员在当前会话中设置的策略。"},
-    "usage_enabled": {"description": "查询用量 /usage", "hint": "用户只能查看自己的用量。"},
-    "advanced_controls": {"description": "普通成员使用 /busy", "hint": "允许普通成员为自己设置当前会话的忙碌策略。"},
     "respond_to_bare_mention": {"description": "仅 @ 机器人时也回复"},
     "show_group_name": {"description": "向模型显示群名"},
     "timezone": {"description": "时区", "hint": "留空使用服务器时区。"},

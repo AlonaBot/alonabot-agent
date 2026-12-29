@@ -357,7 +357,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	captionModel := a.Models.Model(captionName)
 	h.ImagesRequired = len(incoming) > 0 && captionModel == nil
 
-	restore := a.imageRestorer(events.Context(c), captionModel, incoming, input.ImagePaths)
+	restore := a.imageRestorer(events.Context(c), captionModel, c.Config().String("image_caption_prompt"), incoming, input.ImagePaths)
 	var attemptCaption *string
 	compression.Compressing = run.Compressing
 	h.Prepared = run.Prepared
