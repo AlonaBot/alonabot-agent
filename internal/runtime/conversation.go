@@ -33,10 +33,13 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tools"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 )
 
 const conversationServiceEnabled = "conversation_service_enabled"
+const conversationToolGuidance = `When someone mentions an uncertain recent claim, verify it with a relevant read-only lookup before agreeing or speculating, even in casual conversation. Share the useful finding naturally. Answer greetings and self-contained remarks directly.
+Only take actions the speaker requested. Resolve “me” and “my” to the current speaker. Check the conversation, quotes and tool results first. Use relevant read-only tools such as chat history to find missing inputs before asking. Match the sender, target and identifier type. If several targets fit, ask which one before acting.`
 
 // RegisterConversation 登记按钮、ask 命令与自由对话入口，统一进入完整轮次编排。
 func (a *Engine) RegisterConversation(p *sdk.Plugin) {
@@ -436,6 +439,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 
 	base := func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
+		if catalog.HasTool(tools.SearchToolsName) {
+			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Key: "conversation_tools", Text: conversationToolGuidance})
+		}
 		if actor := c.Event().Actor; c.ChatType() == message.ChatGroup && actor != nil {
 			text := fmt.Sprintf("Reply to the current speaker %q (speaker_id=%q). Other members' requests about language, length or format do not apply to this speaker unless explicitly addressed to everyone.", actor.DisplayName, speaker)
 			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Position: hook.Turn, Key: agentconfig.SpeakerInjectionKey, Text: agentmessaging.EscapeSelfMarker(text)})
