@@ -1,6 +1,6 @@
 # 环境准备
 
-[开发指南](README.md) · [维护入口](../README.md)
+[开发指南](README.md) · [文档目录](../README.zh-CN.md)
 
 在本仓根目录执行。使用 `go.mod` 声明的 Go 版本，并确保 Go 在 PATH 中；SDK 以该文件固定版本为准。CLI 沿用组件工具链构建：
 
@@ -23,9 +23,9 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 - `agent.go`: 公开构造入口
 - `internal/handler/`: 顶层装配；实现按领域拆分，见[模块地图](../architecture/modules.md)
-- `docs/agent/`：维护入口、术语、模块依赖与编码规范
+- `CONTEXT.md`、`docs/`：领域词汇、架构、概念、开发指南与编码规范，见[文档目录](../README.zh-CN.md)
 - `plugin.yaml`: 组件身份与打包声明
 - `internal/provider/`：Provider 接口、协议策略与共享 HTTP 传输
-- [tests/](../../../tests/)：同模块集成测试、内嵌插件清单的 `modelservicecaller/` 和独立 stdio 命令 `mcptest/`，见[验证改动](verification.md)
+- [tests/](../../tests/)：同模块集成测试、内嵌插件清单的 `modelservicecaller/` 和独立 stdio 命令 `mcptest/`，见[验证改动](verification.md)
 
-[Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/development/environment.md) · [组件开发文档](https://alonabot.github.io/docs/tutorial/project)
+[Core 源码开发](https://github.com/AlonaBot/AlonaBot/blob/main/docs/development/environment.md) · [组件开发文档](https://alonabot.github.io/docs/tutorial/project)

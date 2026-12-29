@@ -1,10 +1,10 @@
 # Agent 编码规范
 
-[维护入口](../README.md)
+[文档目录](../README.zh-CN.md)
 
-先定位[模块所有者](../architecture/modules.md)，确认[依赖方向](../architecture/dependencies.md)，再修改实现与调用方。新概念使用[术语表](../concepts/glossary.md)中的名字。
+先定位[模块所有者](../architecture/modules.md)，确认[依赖方向](../architecture/dependencies.md)，再修改实现与调用方。新概念使用[术语表](../../CONTEXT.md)中的名字。
 
-1. Go 风格、命名、组织与注释以 [Core 编码规范](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/standards/README.md)为准。新依赖先说明必要性并取得维护者同意。
+1. Go 风格、命名、组织与注释以 [Core 编码规范](https://github.com/AlonaBot/AlonaBot/blob/main/docs/standards/README.md)为准。新依赖先说明必要性并取得维护者同意。
 2. 根入口文件按角色固定为 `agent.go`（`package agent`）；`internal/` 下直接按领域平铺子包，不设与组件同名的包裹层目录。
 3. 校验放在配置、HTTP、模型工具参数、文件系统及外部响应边界；内部遵循既有前置条件，保留错误链与部分成功结果。
 4. 锁、channel、连接及生命周期状态归其领域对象，跨包调用遵循架构表。

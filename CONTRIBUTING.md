@@ -91,13 +91,13 @@ For documentation and GitHub metadata, check the changed links, YAML and scripts
 ## Source map
 
 - `agent.go`: public construction entry
-- `internal/handler/`: component assembly; see the [module map](docs/agent/architecture/modules.md) for domain packages
-- `docs/agent/`: maintenance entry, glossary, module dependencies and coding standards
+- `internal/handler/`: component assembly; see the [module map](docs/architecture/modules.md) for domain packages
+- `CONTEXT.md` and `docs/`: glossary, architecture, concepts, development guide and coding standards (in Chinese)
 - `plugin.yaml`: component identity and packaging
 - `internal/provider/`: provider interfaces, protocol strategies, and shared HTTP transport
 - [tests/](tests/): run `go test ./tests` from the module root. `tests/modelservicecaller/` embeds its plugin manifest. Start the standalone MCP simulator with `go run ./tests/mcptest` and keep stdin open through initialization and tool discovery.
 
-[Core development](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/development/environment.md) · [Component developer docs](https://alonabot.github.io/en/docs/tutorial/project)
+[Core development](https://github.com/AlonaBot/AlonaBot/blob/main/docs/development/environment.md) · [Component developer docs](https://alonabot.github.io/en/docs/tutorial/project)
 
 ## Packaging and releases
 
@@ -112,4 +112,4 @@ Maintainers prepare `plugin.yaml` and `changelog/<version>/en-US.md` plus `zh-CN
 
 Release assets contain platform `.tar.gz` archives; GitHub provides source downloads. Core reads component identity and version from the packaged `plugin.yaml` and binds the repository source. Agent v0.4.0 requires Core v0.5.0 or later; stop the component and back up its data before replacement, retaining its ID, source, and data directory.
 
-[Core release maintenance](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/releasing.md)
+[Core release maintenance](https://github.com/AlonaBot/AlonaBot/blob/main/docs/development/releasing.md)
