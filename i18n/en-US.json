@@ -86,6 +86,7 @@
     "agent.tool_limit": "The tool call limit ({limit}) was reached for this turn. Send another message to continue.",
     "agent.tools_error": "Tool services are temporarily unavailable. Please try again later.",
     "agent.no_model": "No chat model is enabled right now.",
+    "agent.conversation_disabled": "Conversation service is disabled.",
     "agent.no_model.admin": "No chat model is configured yet. Add and select one in WebUI Models, or switch with `/provider`.",
     "agent.models": "Models: {names}",
     "agent.models.title": "Available Chat Models",
@@ -97,8 +98,10 @@
     "agent.profile_selected": "Switched to the “{name}” profile.",
     "agent.profile_default_persona": "Changed the persona for “{name}” to “{value}”.",
     "agent.profile_default_persona_pending": "The persona for “{name}” will switch to “{value}”.",
+    "agent.profile_default_persona_preset": "Changed the persona for preset “{name}” to “{value}” (chats: {sessions}).",
     "agent.profile_chat_model": "Changed the chat model for “{name}” to “{value}”.",
     "agent.profile_chat_model_pending": "The chat model for “{name}” will switch to “{value}”.",
+    "agent.profile_chat_model_preset": "Changed the chat model for preset “{name}” to “{value}” (chats: {sessions}).",
     "agent.profile_upgrade": "Update Core to turn the Agent on or off for this profile.",
     "agent.profile_error": "Profile error: {reason}",
     "agent.profiles.title": "Available Profiles",
@@ -351,7 +354,7 @@
     },
     "conversation_service_enabled": {
       "description": "Conversation service",
-      "hint": "Allow other plugins to call model services or submit messages to conversations."
+      "hint": "Allow users to chat with the Agent directly. Turning this off does not affect plugins calling model services."
     },
     "proxy_url": {
       "description": "Default proxy URL",
@@ -844,8 +847,8 @@
     "compression_mode": {
       "description": "Context compression",
       "labels": [
-        "Trim old turns",
-        "Rolling summary"
+        "Rolling summary",
+        "Trim old turns"
       ]
     },
     "compression_model": {

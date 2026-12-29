@@ -76,21 +76,7 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 		delete(root, "image_caption_prompt")
 		changed = true
 	}
-	if old, ok := root["llm_service_allowed_plugins"]; ok {
-		if root["conversation_service_enabled"] == nil {
-			var allowed []string
-			if err := json.Unmarshal(old, &allowed); err == nil {
-				if len(allowed) > 0 {
-					root["conversation_service_enabled"] = json.RawMessage(`true`)
-				} else {
-					root["conversation_service_enabled"] = json.RawMessage(`false`)
-				}
-			}
-		}
-		delete(root, "llm_service_allowed_plugins")
-		changed = true
-	}
-	for _, legacy := range []string{"hook_allowed_plugins", "usage_enabled", "advanced_controls"} {
+	for _, legacy := range []string{"llm_service_allowed_plugins", "hook_allowed_plugins", "usage_enabled", "advanced_controls"} {
 		if _, ok := root[legacy]; ok {
 			delete(root, legacy)
 			changed = true

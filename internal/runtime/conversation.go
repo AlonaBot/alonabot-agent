@@ -39,18 +39,27 @@ import (
 // RegisterConversation 登记按钮、ask 命令与自由对话入口，统一进入完整轮次编排。
 func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	p.OnButton(agentmessaging.AgentChoice).Permission(permissionapi.User).Continue().Handle(func(c *sdk.ContinuationContext, label string) error {
+		if !c.Config().Bool("conversation_service_enabled") {
+			return agentreply.Markdown(c, c.T("agent.conversation_disabled"))
+		}
 		return a.converse(c, nil, message.Chain{message.Text(label)}, true, "", nil)
 	})
 	p.Command("ask").Permission(permissionapi.User).Description("Ask the agent").Menu().Handle(func(c *sdk.CommandContext, args struct {
 		Text message.Chain `arg:"text"`
 	}) error {
 		c.StopPropagation()
+		if !c.Config().Bool("conversation_service_enabled") {
+			return agentreply.Markdown(c, c.T("agent.conversation_disabled"))
+		}
 		return a.sessions.ContinueInput(c, func(c *sdk.ContinuationContext, position *dispatch.Position) error {
 			return a.converse(c, position, args.Text, true, "", nil)
 		})
 	})
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: "triggers", WakeWordsConfig: "wake_words"}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+		if !c.Config().Bool("conversation_service_enabled") {
+			return nil
+		}
 		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool("respond_to_bare_mention") || c.Config().Bool("merge_messages")) {
 			return nil
 		}
@@ -71,6 +80,9 @@ func (a *Engine) RegisterConversation(p *sdk.Plugin) {
 	})
 	// 未点名的消息只旁听本人的有效窗口，其他路由仍可处理。
 	p.OnMessage().ID("follow-up").Filter(eventapi.MessageFilter{ChatTypes: []message.ChatType{message.ChatGroup}}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+		if !c.Config().Bool("conversation_service_enabled") {
+			return nil
+		}
 		if !agentmessaging.AcceptMessage(c.Event(), false) {
 			return nil
 		}

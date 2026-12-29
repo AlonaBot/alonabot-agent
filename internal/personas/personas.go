@@ -149,14 +149,16 @@ func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaRefe
 		return nil, fmt.Errorf("list profiles: %w", err)
 	}
 
-	// 2. 用各 Profile 的有效人格归组，并按 Profile ID 稳定排序。
+	// 2. 用各 Profile 绑定的配置方案解析有效人格并归组，按 Profile ID 稳定排序。
 	base := a.GetBasePersona()
 	result := make(map[string][]PersonaReference)
 	for _, profile := range profiles.Profiles {
 		name := base
-		if raw, ok := overrides[profile.Id]["default_persona"]; ok {
-			if err := json.Unmarshal(raw, &name); err != nil {
-				return nil, fmt.Errorf("decode persona override: %w", err)
+		if profile.PresetId != "" {
+			if raw, ok := overrides[profile.PresetId]["default_persona"]; ok {
+				if err := json.Unmarshal(raw, &name); err != nil {
+					return nil, fmt.Errorf("decode persona override: %w", err)
+				}
 			}
 		}
 		if name != "" {

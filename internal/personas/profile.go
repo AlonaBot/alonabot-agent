@@ -51,7 +51,7 @@ func SetAgent(c *sdk.CommandContext, enabled bool) error {
 	return reply.Markdown(c, c.T(key, "name", reply.Escape(profile.Name), "sessions", strconv.FormatUint(profile.Sessions, 10)))
 }
 
-// SetProfile 更新人格或对话模型。默认配置文件要等当前命令结束后才应用。
+// SetProfile 更新人格或对话模型。使用默认方案时等待当前命令结束后重载，使用命名方案时直接更新该方案。
 func SetProfile(c *sdk.CommandContext, path, value string) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -62,6 +62,14 @@ func SetProfile(c *sdk.CommandContext, path, value string) error {
 		return ProfileError(c, err)
 	}
 	key := "agent.profile_" + path
+	if response.Profile.PresetName != "" {
+		return reply.Markdown(c, c.T(
+			key+"_preset",
+			"name", reply.Escape(response.Profile.PresetName),
+			"value", reply.Escape(value),
+			"sessions", strconv.FormatUint(response.Profile.Sessions, 10),
+		))
+	}
 	if response.Reloading {
 		key += "_pending"
 	}

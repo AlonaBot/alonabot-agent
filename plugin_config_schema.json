@@ -878,7 +878,7 @@
   "conversation_service_enabled": {
     "type": "bool",
     "description": "Enable conversation service",
-    "hint": "Allow plugins to call model services or submit conversation input.",
+    "hint": "Allow users to chat with the Agent directly. Turning this off does not affect plugins calling model services.",
     "default": true,
     "profile": true
   },
@@ -1233,12 +1233,12 @@
     "type": "string",
     "description": "Context compression",
     "options": [
-      "truncate",
-      "summary"
+      "summary",
+      "truncate"
     ],
     "labels": [
-      "Trim old turns",
-      "Rolling summary"
+      "Rolling summary",
+      "Trim old turns"
     ],
     "default": "summary",
     "profile": true

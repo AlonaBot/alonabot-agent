@@ -60,10 +60,10 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 	return response, generationError
 }
 
-// AllowModelService 校验调用方身份以及当前 Profile 是否开启对话服务。
+// AllowModelService 校验调用方身份；模型与插件服务始终对已认证插件开放，不受用户聊天对话服务开关影响。
 func AllowModelService(c *sdk.RPCContext) error {
-	if c.Caller() == "" || !c.Config().Bool("conversation_service_enabled") {
-		return errcode.PermissionDenied.New("conversation service is disabled")
+	if c.Caller() == "" {
+		return errcode.PermissionDenied.New("model service requires an authenticated plugin caller")
 	}
 	return nil
 }
