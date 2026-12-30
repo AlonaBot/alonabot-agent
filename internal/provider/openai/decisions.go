@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -32,12 +33,15 @@ type namedAnswer struct {
 }
 
 // Decide 按连接协议提交整组问题，保留上游已报告的用量。
-func (c *singleCalls) Decide(ctx context.Context, model, input string, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
+func (c *singleCalls) Decide(ctx context.Context, model string, input provider.Message, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
 	var usage singleUsage
 	var answers map[string]decide.Answer
 	var err error
 	if c.official {
-		answers, err = c.decisions(ctx, model, input, questions, &usage)
+		if len(input.Images) > 0 {
+			return nil, nil, errors.New("image decisions require System One, Gemini or a vision chat model")
+		}
+		answers, err = c.decisions(ctx, model, input.Content, questions, &usage)
 	} else {
 		answers, err = c.systemOne(ctx, model, input, questions, &usage)
 	}
@@ -52,8 +56,23 @@ func (usage singleUsage) tokens() *provider.Usage {
 }
 
 // systemOne 保留问题名，缺少说明的选项在 criteria 里编码为 null。
-func (c *singleCalls) systemOne(ctx context.Context, model, input string, questions map[string]decide.Question, usage *singleUsage) (map[string]decide.Answer, error) {
-	request := map[string]any{"model": model, "state": input, "questions": decision.Questions(questions, true)}
+func (c *singleCalls) systemOne(ctx context.Context, model string, input provider.Message, questions map[string]decide.Question, usage *singleUsage) (map[string]decide.Answer, error) {
+	var state any = input.Content
+	if input.State != nil {
+		state = input.State
+	}
+	if len(input.Images) > 0 {
+		var parts []map[string]any
+		for _, b := range input.Blocks() {
+			if part := b.Media; part != nil {
+				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Bytes)}})
+			} else {
+				parts = append(parts, map[string]any{"type": "text", "text": b.Text})
+			}
+		}
+		state = parts
+	}
+	request := map[string]any{"model": model, "state": state, "questions": decision.Questions(questions, true)}
 	result := struct {
 		Answers decision.Answers
 		Usage   *singleUsage

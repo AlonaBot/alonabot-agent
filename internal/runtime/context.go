@@ -92,7 +92,7 @@ func (a *Engine) Context(c *sdk.RPCContext, request agentapi.ContextRequest) (ag
 func modelMessages(messages []provider.Message) []llm.Message {
 	result := make([]llm.Message, 0, len(messages))
 	for _, entry := range messages {
-		result = append(result, llm.Message{Role: llm.Role(entry.Role), Text: entry.Content})
+		result = append(result, llm.Message{Role: llm.Role(entry.Role), Content: llm.User(entry.Content).Content})
 	}
 	return result
 }

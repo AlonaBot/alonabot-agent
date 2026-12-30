@@ -33,6 +33,7 @@
 | `cooldown_enabled` | bool | true | — | 默认启用限流冷却 |
 | `fallback_chat_models` | list | [] | — | 回退对话模型 |
 | `image_caption_model` | string | — | ✓ | 图像转述模型 |
+| `audio_transcription_model` | string | — | ✓ | 为无法直接读取音频的模型转写插件输入 |
 | `image_caption_prompt` | text | 仅描述可见内容和可读文字，避免猜测 | ✓ | 图像转述提示词 |
 | `merge_messages` | bool | false | ✓ | 合并连续消息。个人助手和生产力建议开启 |
 | `merge_quiet_seconds` | float | 2 | ✓ | 安静等待秒数。个人助手 1.5，生产力 2 |

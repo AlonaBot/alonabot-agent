@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -12,7 +13,7 @@ func (s *Registry) AttachmentModalities(selected *Model) map[string]bool {
 	allowed := make(map[string]bool)
 	for _, m := range s.chatCandidates(selected, true) {
 		for _, modality := range []string{"audio", "video", "file"} {
-			if m.acceptsModality(modality) {
+			if m.AcceptsModality(modality) {
 				allowed[modality] = true
 			}
 		}
@@ -20,17 +21,18 @@ func (s *Registry) AttachmentModalities(selected *Model) map[string]bool {
 	return allowed
 }
 
-func (m *Model) acceptsModality(modality string) bool {
+// AcceptsModality 核对模型声明和聊天协议的附件编码能力。
+func (m *Model) AcceptsModality(modality string) bool {
 	protocol := m.Provider.Protocol
 	return slices.Contains(m.InputModalities, modality) && (protocol == provider.GeminiGenerateContent ||
 		modality == "audio" && (protocol == provider.OpenAI || protocol == provider.OpenAICompatible))
 }
 
 // fitAttachments 只改本次尝试的副本，保留工具循环和下一候选所需的原件与占位。
-func (m *Model) fitAttachments(messages []provider.Message) []provider.Message {
+func (m *Model) fitAttachments(messages []provider.Message) ([]provider.Message, error) {
 	first := slices.IndexFunc(messages, func(msg provider.Message) bool { return len(msg.Inline) > 0 })
 	if first < 0 {
-		return messages
+		return messages, nil
 	}
 	remaining := provider.InlineLimit
 	for _, msg := range messages {
@@ -41,11 +43,23 @@ func (m *Model) fitAttachments(messages []provider.Message) []provider.Message {
 	out := slices.Clone(messages)
 	for i := first; i < len(out); i++ {
 		target := &out[i]
+		if target.Ordered != nil {
+			for _, part := range target.Inline {
+				if !m.AcceptsModality(part.Modality()) || m.Provider.Protocol != provider.GeminiGenerateContent && part.ChatAudioFormat() == "" {
+					return nil, fmt.Errorf("%w: %s cannot encode %s", ErrUnsupportedInput, m.Name, part.MediaType)
+				}
+				remaining -= len(part.Bytes)
+				if remaining < 0 {
+					return nil, fmt.Errorf("%w: inline attachments exceed %d bytes", ErrUnsupportedInput, provider.InlineLimit)
+				}
+			}
+			continue
+		}
 		target.Inline = nil
 		for _, part := range messages[i].Inline {
 			marker := part.Marker
 			switch {
-			case !m.acceptsModality(part.Modality()) || m.Provider.Protocol != provider.GeminiGenerateContent && part.ChatAudioFormat() == "":
+			case !m.AcceptsModality(part.Modality()) || m.Provider.Protocol != provider.GeminiGenerateContent && part.ChatAudioFormat() == "":
 				marker += " (model unsupported)"
 			case len(part.Bytes) > remaining:
 				marker += " (too large)"
@@ -61,5 +75,5 @@ func (m *Model) fitAttachments(messages []provider.Message) []provider.Message {
 			}
 		}
 	}
-	return out
+	return out, nil
 }

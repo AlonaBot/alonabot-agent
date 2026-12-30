@@ -46,6 +46,8 @@ Agent 将 models.dev 目录和 ETag 一起保存在插件数据目录的 `models
 
 - **System One** 选 `openai-compatible`。TypeSafe 填 `https://api.typesafe.ai/v1`，OpenRouter 填 `https://openrouter.ai/api/v1`。例如使用 `jev-latest` 时，Agent 向 `systemone` 发送 `state` 和按名称索引的 `questions`，是非题用 `noul`，选项或评分级别用 `criteria`。
 - **OpenAI Decisions** 选 `openai` 或 `openai-responses`。Agent 向 `decisions` 发送 `input` 和带名称的 `questions` 数组，是非题用 `predicate`，单选和评分分别用 `choices` 和 `levels`。回答须按问题顺序回显名称。
-- **Gemini Decisions** 选 `gemini-generate-content`，`base_url` 填 `https://generativelanguage.googleapis.com/v1beta`，模型 ID 例如 `gemini-decision-2`。Agent 向 `decisions` 发送文字 `input` 和按名称索引的 `questions`。Gemini 要求问题名只含 `[A-Za-z0-9_-]`，最多 64 个字符。
+- **Gemini Decisions** 选 `gemini-generate-content`，`base_url` 填 `https://generativelanguage.googleapis.com/v1beta`，模型 ID 例如 `gemini-decision-2`。Agent 向 `decisions` 发送 `input` 和按名称索引的 `questions`。Gemini 要求问题名只含 `[A-Za-z0-9_-]`，最多 64 个字符。
+
+在支持图片的 `decision` 模型上启用 `decision_image_input`，默认关闭。Gemini Decisions（如 `gemini-decision-2`）通过 `input` 发送文本和带 MIME 的图片数据。System One（如 `jev-1.13-free`）通过 `state` 发送文本和 `image_url` 数据 URI。模型测试会发送 512 × 512 的红色 PNG 并检查选择结果。部分端点会拒绝小图。仅支持文本的端点请保持关闭。通过对话接口做图文判断时，选择 `chat` 并设置 `input_modalities` 为 `["image"]`。
 
 System One 和 OpenAI Decisions 允许单题拒答。Gemini 的安全策略拦截输入时返回 HTTP 400。单选返回最高概率选项，评分级别从 0 开始，分数为按概率加权的平均值。若插件选用对话模型来估计概率，这些数值由模型自行估计，未经校准。

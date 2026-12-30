@@ -8,7 +8,7 @@
 
 两个阶段只接收发言人、角色和带媒体占位及工具摘要的文本。小窗口回退可能再次压缩不同记录，同一请求仍只调用一次 `BeforeRequest`。本轮工具活动摘要跳过压缩钩子，内部摘要请求跳过 `BeforeRequest`、`OnResponse` 和修改钩子。
 
-已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `ai.generate` 和 `ai.generate.stream` 只运行 `BeforeRequest`、`OnResponse` 和对应的[正文改写钩子](#修改钩子)；调用链重入 Agent 时跳过钩子。
+已安装的插件可在对话和定时 Agent 任务的 `BeforeRun`、`BeforeRequest`、`OnResponse`、`AfterRun` 阶段参与处理。每轮只发现一次，按优先级、插件 ID、路由 ID 排序。独立 `ai.generate.v2` 和 `ai.generate.v2.stream` 只运行 `BeforeRequest`、`OnResponse` 和对应的[正文改写钩子](#修改钩子)；调用链重入 Agent 时跳过钩子。
 
 系统提示词保留人格、`skills`、运行指引和默认位置的插件注入。`alonabot-agent-official` 将 `memory`（当前会话记忆）和 `profile`（当前发言人可见的用户记忆）放在本轮输入之后、工具往返之前。会话记忆和用户记忆标明来源，仅作资料。每次推理重新读取 `datetime`（日期、时间、星期和时区），放在请求末尾，排在所有工具结果之后。重试和模型回退复用该时间。这些段落仅随请求发送。Agent 段落使用 Request 作用域，RouteID 为空。关闭 `memory_enabled` 时省略 `memory` 和 `profile`。没有会话记忆时 `memory` 文本为空，空技能和用户记忆省略。压缩将人格和 Agent 段落计入固定内容。
 
@@ -30,8 +30,8 @@ Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启�
 
 | 钩子 | 触发时机 | 可修改 |
 | --- | --- | --- |
-| `RewriteStream` | 对话、插件轮次、定时任务、`agent.Run` 和 `ai.generate.stream` 的正文投递前 | 正文 |
-| `RewriteResponse` | `ai.generate` 成功后、`OnResponse` 前 | 正文 |
+| `RewriteStream` | 对话、插件轮次、定时任务、`agent.Run` 和 `ai.generate.v2.stream` 的正文投递前 | 正文 |
+| `RewriteResponse` | `ai.generate.v2` 成功后、`OnResponse` 前 | 正文 |
 | `BeforeToolCall` | 参数校验、工具策略、用户确认和执行之前 | 参数，或拦截 |
 | `AfterToolCall` | 工具执行后、结果交给模型前，成功和失败都触发 | 模型看到的文字和历史摘要 |
 
@@ -46,3 +46,5 @@ Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启�
 ## 由工具结束本轮
 
 已把结果直接交给用户的工具（如发图）可在成功时调用 `ToolContext.Terminate()`，省去一次模型请求。查询类工具应让模型继续解读结果。同一批调用须全部成功且都要求结束才生效；已有补充要求时继续处理。主动结束不提示空回复，没有内容送达时历史会写明。
+
+`Content` 保留片段顺序。媒体元数据只读且不含令牌。改写消息时保留媒体所在位置与角色。`Replay` 按工具调用 ID 保存。

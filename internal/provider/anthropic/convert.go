@@ -26,11 +26,12 @@ func anthropicParams(model string, request provider.Request) anthropic.MessageNe
 			block.OfToolResult.IsError = param.Opt[bool]{}
 			blocks = append(blocks, block)
 		}
-		for _, image := range message.Images {
-			blocks = append(blocks, anthropic.NewImageBlockBase64(image.MediaType, base64.StdEncoding.EncodeToString(image.Data)))
-		}
-		if message.Content != "" || (len(message.ToolCalls) == 0 && len(message.ToolResults) == 0 && len(message.Images) == 0) {
-			blocks = append(blocks, anthropic.NewTextBlock(message.Content))
+		for _, b := range message.Blocks() {
+			if part := b.Media; part != nil {
+				blocks = append(blocks, anthropic.NewImageBlockBase64(part.MediaType, base64.StdEncoding.EncodeToString(part.Bytes)))
+			} else {
+				blocks = append(blocks, anthropic.NewTextBlock(b.Text))
+			}
 		}
 		for _, call := range message.ToolCalls {
 			blocks = append(blocks, anthropic.NewToolUseBlock(call.ID, call.Arguments, call.Name))

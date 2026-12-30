@@ -167,7 +167,9 @@ func (r *Run) BeginModel(ctx context.Context, closing bool, request *provider.Re
 	for _, input := range inputs {
 		r.round.RememberMessages(input.MessageAccount, input.MessageRefs)
 		r.round.AddAttachments(input.Attachments)
-		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images, Inline: input.Inline})
+		current := provider.Message{Role: provider.RoleUser, Content: input.Text, Images: input.Images, Inline: input.Inline}
+		input.Order(&current, input.Parts(input.Text))
+		request.Messages = append(request.Messages, current)
 		r.historyInputs = append(r.historyInputs, input)
 		r.PendingImages = r.PendingImages || len(input.Images) > 0
 	}
@@ -184,7 +186,7 @@ func (r *Run) Output(event provider.Event) error {
 	}
 	if event.ToolCall != nil {
 		r.setPhase(planning)
-	} else if (event.Text != "" || event.Buffered) && r.caller == "" && r.phase != planning {
+	} else if (event.Text != "" || event.Buffered || event.Media != nil) && r.caller == "" && r.phase != planning {
 		r.setPhase(streaming)
 	}
 	if len(r.steers) > 0 && r.phase == streaming {
@@ -258,6 +260,24 @@ func (r *Run) EndTool() (bool, error) {
 		return false, fmt.Errorf("void pending confirmations: %w", err)
 	}
 	return true, nil
+}
+
+// ReviewInput 在执行协程中合并已接纳的追补，不包含仍在等待的输入或历史轮次。
+func (r *Run) ReviewInput(review *provider.Message) provider.Message {
+	if review == nil {
+		return provider.Message{}
+	}
+	input := *review
+	input.Role = provider.RoleUser
+	input.Images = input.Images[:len(input.Images):len(input.Images)]
+	for _, extra := range r.historyInputs {
+		if extra.Review == nil {
+			return provider.Message{}
+		}
+		input.Content += "\n" + extra.Review.Content
+		input.Images = append(input.Images, extra.Review.Images...)
+	}
+	return input
 }
 
 // retainInputs 把收尾时保留的补充要求及图片随本轮原始输入保存。

@@ -1,10 +1,14 @@
 package models
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -257,7 +261,24 @@ func probeModel(ctx context.Context, selected *Model, strategy provider.Provider
 		_, _, err := strategy.(provider.Reranker).Rerank(ctx, selected.Model, "weather", []string{"It is sunny today.", "The book is on the table."})
 		return err
 	case config.ModelDecision:
-		_, _, err := strategy.(provider.Decider).Decide(ctx, selected.Model, "The sky is blue.", map[string]decide.Question{"blue": {Type: decide.QuestionYesNo, Instructions: "Is the sky blue?"}})
+		input := provider.Message{Role: provider.RoleUser, Content: "The sky is blue."}
+		question := decide.Question{Type: decide.QuestionYesNo, Instructions: "Is the sky blue?"}
+		if selected.AcceptsImages() {
+			// JEV 拒绝 64 像素的缩略图，使用已验证的 512 像素样本。
+			const side = 512
+			var data bytes.Buffer
+			sample := image.NewPaletted(image.Rect(0, 0, side, side), color.Palette{color.RGBA{R: 255, A: 255}})
+			if err := png.Encode(&data, sample); err != nil {
+				return fmt.Errorf("encode probe image: %w", err)
+			}
+			input.Content = "Inspect the image."
+			input.Images = []provider.Image{{MediaType: "image/png", Data: data.Bytes()}}
+			question = decide.Question{Type: decide.QuestionChoice, Instructions: "Which color is shown?", Choices: map[string]string{"red": "Red", "blue": "Blue", "green": "Green"}}
+		}
+		answers, _, err := strategy.(provider.Decider).Decide(ctx, selected.Model, input, map[string]decide.Question{"probe": question})
+		if err == nil && selected.AcceptsImages() && answers["probe"].Choice != "red" {
+			return errors.New("decision model did not identify the probe image")
+		}
 		return err
 	default:
 		return errors.New("unsupported model type")

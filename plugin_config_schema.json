@@ -980,6 +980,15 @@
         },
         "default": 0
       },
+      "decision_image_input": {
+        "description": "Decision model accepts images",
+        "hint": "Enable only for Gemini Decisions or System One models with verified image support.",
+        "type": "bool",
+        "condition": {
+          "type": "decision"
+        },
+        "default": false
+      },
       "input_modalities": {
         "type": "list",
         "description": "Input modalities",
@@ -1119,6 +1128,26 @@
         "type": "chat"
       }
     }
+  },
+  "tool_approval_model": {
+    "options_from": {"source": "@agent/ai.models", "filter": {"type": "chat,decision"}},
+    "description": "Tool approval model",
+    "hint": "Enter a decision or chat model name. Leave blank for manual confirmation. The model receives redacted operation details and turn text and images, and may allow or deny calls.",
+    "type": "string",
+    "profile": true,
+    "default": ""
+  },
+  "audio_transcription_model": {
+    "type": "string",
+    "description": "Audio transcription model",
+    "hint": "Transcribe audio for models without native audio input.",
+    "options_from": {
+      "source": "@agent/ai.models",
+      "filter": {
+        "type": "speech_to_text"
+      }
+    },
+    "profile": true
   },
   "image_caption_model": {
     "type": "string",

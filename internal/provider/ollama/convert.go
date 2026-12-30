@@ -23,6 +23,16 @@ func ollamaBody(request provider.Request) (map[string]any, error) {
 		if message.Role == provider.RoleUser && message.Content == "" && len(message.Images) == 0 {
 			continue
 		}
+		if message.Ordered != nil && len(message.Images) > 0 {
+			for _, b := range message.Ordered {
+				entry := map[string]any{"role": message.Role, "content": b.Text}
+				if b.Media != nil {
+					entry["images"] = []string{base64.StdEncoding.EncodeToString(b.Media.Bytes)}
+				}
+				messages = append(messages, entry)
+			}
+			continue
+		}
 		encoded := map[string]any{"role": message.Role, "content": message.Content}
 		if len(message.Images) > 0 {
 			var images []string

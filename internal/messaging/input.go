@@ -18,6 +18,8 @@ import (
 
 // conversationInput 汇集当前用户轮次的正文、图片和可复用附件，引用作者仅作为内容来源。
 type conversationInput struct {
+	mediaPaths  []string
+	positions   []int
 	Media       []aiapi.MediaPart // 按片段顺序提供给钩子的无令牌描述。
 	text        strings.Builder
 	beforeSelf  []string // 以可信标记为分界，保留各段已转义正文。
@@ -36,6 +38,8 @@ type SaveFile func(filename string, content io.Reader) (string, error)
 
 // attachment 将可复用来源与钩子可见的描述分开保存。
 func (input *conversationInput) attachment(at string, source message.MediaSource, mime, filename string) {
+	input.mediaPaths = append(input.mediaPaths, at)
+	input.positions = append(input.positions, len(input.Text()))
 	input.Attachments[at] = source
 	input.Media = append(input.Media, mediaMetadata(source, mime, filename))
 }
@@ -126,7 +130,7 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if referenceError != nil {
 		input.missing(path, referenceError)
 	}
-	return &TurnInput{MessageAccount: c.Event().AccountID, MessageRefs: refs, Text: input.Text(), Inline: input.Inline, Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
+	return &TurnInput{MediaPaths: input.mediaPaths, Positions: input.positions, Review: reviewMessage(chain, path, input.ImagePaths, input.Images), MessageAccount: c.Event().AccountID, MessageRefs: refs, Text: input.Text(), Inline: input.Inline, Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
 }
 
 // Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。

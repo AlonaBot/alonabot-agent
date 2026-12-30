@@ -33,6 +33,7 @@ The standard form hides `turn_result_retention_seconds`, the legacy migration fi
 | `cooldown_enabled` | bool | true | — | Enable rate limit cooldown by default |
 | `fallback_chat_models` | list | [] | — | Fallback chat models |
 | `image_caption_model` | string | — | ✓ | Image caption model |
+| `audio_transcription_model` | string | — | ✓ | Transcription model for audio the selected chat model cannot read |
 | `image_caption_prompt` | text | Describe visible content and readable text only, without speculation | ✓ | Image caption prompt |
 | `merge_messages` | bool | false | ✓ | Merge consecutive messages. Enable for personal and productivity use |
 | `merge_quiet_seconds` | float | 2 | ✓ | Quiet seconds. Personal: 1.5; productivity: 2 |

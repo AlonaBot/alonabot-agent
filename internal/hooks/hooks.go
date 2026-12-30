@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -43,28 +44,30 @@ const (
 
 // Run 固定轮次服务快照并保存注入、模型步骤、工具步骤和实际投递结果。
 type Run struct {
-	Records          *records.Run                           // 本轮所有实际请求与投递的记录。
-	Prepared         func(*models.Model, provider.Request)  // 对话请求准备完成后同步实际模型与窗口估算。
-	RestoreImages    func(*models.Model, *provider.Message) // 对话请求替换后按实际尝试模型恢复本轮图片或转述。
-	ImagesRequired   bool                                   // 本轮带有图片且没有转述模型；主模型支持图片时，回退须跳过不支持图片的模型。
-	agent            *Dispatcher                            // agent 指向本轮使用的组件及配置。
-	Meta             hook.Meta                              // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
-	routes           []rpc.Descriptor                       // routes 保存开始时准入并排序的服务快照，整轮保持不变。
-	injections       []hook.Injection                       // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
-	Inputs           []hook.TurnInput                       // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
-	Metadata         map[string]string                      // metadata 保存插件提交轮次时的注释，只交给钩子，不进入提示词。
-	Skip             bool                                   // skip 记录 BeforeRun 要求静默结束本轮；此时不调用模型也不写历史。
-	HoldText         bool                                   // HoldText 表示目标不能编辑消息，正文收齐后才一次交给改写钩子。
-	EndReason        string                                 // EndReason 仅记录最后一次请求的主动结束原因。
-	SkipSupported    bool                                   // skipSupported 表示该入口支持轮次跳过语义，独立任务保持关闭。
-	deliveries       []turnapi.Delivery                     // deliveries 按实际投递顺序保存正文、消息句柄与失败。
-	ToolDeliveries   []*message.SendResult                  // ToolDeliveries 保存插件工具自行发送的回执，含其他会话和未送达的发送，不计入本轮投递结果。
-	Result           agentapi.RunResult                     // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
-	MessagesPatched  bool                                   // MessagesPatched 记录钩子是否显式替换了消息。
-	HistoryWritten   bool                                   // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
-	runMaxTokens     *int                                   // runMaxTokens 保存 BeforeRun 覆盖的输出上限；nil 表示沿用各模型配置。
-	requestMaxTokens *int                                   // requestMaxTokens 保存当前请求的输出上限；请求开始时继承 runMaxTokens，nil 表示沿用模型配置。
-	RequestTools     *[]string                              // requestTools 保存当前请求实际可见的工具名；首次请求 Patch 完成前为 nil。
+	OrderInput       func(*provider.Message, []aiapi.Part)               // 使用原片段位置恢复本轮已读取的附件。
+	DeliverMedia     func(provider.InlineAttachment) (aiapi.Part, error) // 独立调用将生成附件交付给原调用方。
+	Records          *records.Run                                        // 本轮所有实际请求与投递的记录。
+	Prepared         func(*models.Model, provider.Request)               // 对话请求准备完成后同步实际模型与窗口估算。
+	RestoreImages    func(*models.Model, *provider.Message)              // 对话请求替换后按实际尝试模型恢复本轮图片或转述。
+	ImagesRequired   bool                                                // 本轮带有图片且没有转述模型；主模型支持图片时，回退须跳过不支持图片的模型。
+	agent            *Dispatcher                                         // agent 指向本轮使用的组件及配置。
+	Meta             hook.Meta                                           // meta 关联本轮与当前请求；独立生成的 RunID 为空、Iteration 为零。
+	routes           []rpc.Descriptor                                    // routes 保存开始时准入并排序的服务快照，整轮保持不变。
+	injections       []hook.Injection                                    // injections 保存插件注入；Request 项在对应请求结束时移除，Run 项保留至轮次结束。
+	Inputs           []hook.TurnInput                                    // inputs 保存原始输入及可信来源，供 BeforeRun 与 AfterRun 共用。
+	Metadata         map[string]string                                   // metadata 保存插件提交轮次时的注释，只交给钩子，不进入提示词。
+	Skip             bool                                                // skip 记录 BeforeRun 要求静默结束本轮；此时不调用模型也不写历史。
+	HoldText         bool                                                // HoldText 表示目标不能编辑消息，正文收齐后才一次交给改写钩子。
+	EndReason        string                                              // EndReason 仅记录最后一次请求的主动结束原因。
+	SkipSupported    bool                                                // skipSupported 表示该入口支持轮次跳过语义，独立任务保持关闭。
+	deliveries       []turnapi.Delivery                                  // deliveries 按实际投递顺序保存正文、消息句柄与失败。
+	ToolDeliveries   []*message.SendResult                               // ToolDeliveries 保存插件工具自行发送的回执，含其他会话和未送达的发送，不计入本轮投递结果。
+	Result           agentapi.RunResult                                  // result 按模型与工具执行顺序累积结果，AfterRun 汇总完整用量。
+	MessagesPatched  bool                                                // MessagesPatched 记录钩子是否显式替换了消息。
+	HistoryWritten   bool                                                // historyWritten 记录本轮历史是否已追加；代次作废时为 false。
+	runMaxTokens     *int                                                // runMaxTokens 保存 BeforeRun 覆盖的输出上限；nil 表示沿用各模型配置。
+	requestMaxTokens *int                                                // requestMaxTokens 保存当前请求的输出上限；请求开始时继承 runMaxTokens，nil 表示沿用模型配置。
+	RequestTools     *[]string                                           // requestTools 保存当前请求实际可见的工具名；首次请求 Patch 完成前为 nil。
 }
 
 // Failure 标记必需钩子失败并保留原始错误链。
@@ -254,7 +257,7 @@ func (h *Run) BeforeRun(ctx context.Context, request *agentapi.RunRequest) error
 		view := *request
 		view.Input.Messages = slices.Clone(view.Input.Messages)
 		for i := range view.Input.Messages {
-			view.Input.Messages[i].Media = nil
+			view.Input.Messages[i].Content = PublicParts(view.Input.Messages[i].Content)
 		}
 		return hook.RunInput{Meta: h.Meta, Request: view, Inputs: h.Inputs, Injections: h.effective(nil), Metadata: h.Metadata}
 	}, func(r rpc.Descriptor, p hook.RunPatch) error {
@@ -369,7 +372,12 @@ func hookMessages(messages []provider.Message) []hook.Message {
 		}
 		for _, c := range m.ToolCalls {
 			v.ToolCalls = append(v.ToolCalls, agentapi.ToolCall{Name: c.Name, CallID: c.ID, Arguments: c.Arguments})
-			v.Replay = c.Replay
+			if len(c.Replay) > 0 {
+				if v.Replay == nil {
+					v.Replay = make(map[string]json.RawMessage)
+				}
+				v.Replay[c.ID] = c.Replay
+			}
 		}
 		if len(m.ToolResults) == 0 {
 			result = append(result, v)
@@ -387,7 +395,7 @@ func providerMessages(messages []hook.Message) []provider.Message {
 	for _, m := range messages {
 		v := provider.Message{Role: string(m.Role), Content: m.Text}
 		for _, c := range m.ToolCalls {
-			v.ToolCalls = append(v.ToolCalls, provider.ToolCall{Name: c.Name, ID: c.CallID, Arguments: c.Arguments, Replay: m.Replay})
+			v.ToolCalls = append(v.ToolCalls, provider.ToolCall{Name: c.Name, ID: c.CallID, Arguments: c.Arguments, Replay: m.Replay[c.CallID]})
 		}
 		if m.ToolResult != nil {
 			v.Role = provider.RoleUser
@@ -420,12 +428,12 @@ func FailureOf(err error) *agentapi.Failure {
 // OnResponse 观察最终模型尝试并追加模型步骤，随后清理当前请求注入。
 func (h *Run) OnResponse(ctx context.Context, response llm.Response, err error) {
 	_ = hookCall[hook.ResponseOutcome, hook.Observed](context.WithoutCancel(ctx), h, "OnResponse", func() hook.ResponseOutcome {
-		return hook.ResponseOutcome{Meta: h.Meta, Response: response, Failure: FailureOf(err)}
+		return hook.ResponseOutcome{Meta: h.Meta, Response: publicResponse(response), Failure: FailureOf(err)}
 	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 	h.injections = slices.DeleteFunc(h.injections, func(v hook.Injection) bool { return v.Scope == hook.Request })
 	if h.Meta.RunID != "" {
 		h.Result.Steps = append(h.Result.Steps, agentapi.RunStep{Kind: agentapi.ModelStep, RequestID: h.Meta.RequestID, Model: &response})
-		h.Result.Text += response.Text
+		h.Result.Content = append(h.Result.Content, response.Content...)
 	}
 }
 
@@ -438,20 +446,20 @@ func (h *Run) AfterRun(ctx context.Context, err error) {
 
 	// 2. 去除原调用取消信号，继续按快照通知观察者。
 	_ = hookCall[hook.RunOutcome, hook.Observed](context.WithoutCancel(ctx), h, "AfterRun", func() hook.RunOutcome {
-		return hook.RunOutcome{Meta: h.Meta, Result: h.Result, Inputs: h.Inputs, Deliveries: hookDeliveries(h.deliveries), Skipped: h.Skip, HistoryWritten: h.HistoryWritten, Failure: FailureOf(err)}
+		return hook.RunOutcome{Meta: h.Meta, Result: publicResult(h.Result), Inputs: h.Inputs, Deliveries: hookDeliveries(h.deliveries), Skipped: h.Skip, HistoryWritten: h.HistoryWritten, Failure: FailureOf(err)}
 	}, func(rpc.Descriptor, hook.Observed) error { return nil }, true)
 }
 
 // GenerateResponse 为独立生成合并图片转述和所有模型尝试的用量。
-func (h *Run) GenerateResponse(model, text string, stop provider.StopReason) llm.Response {
+func (h *Run) GenerateResponse(model string, content []aiapi.Part, stop provider.StopReason) llm.Response {
 	u := h.Records.Total
-	return llm.Response{Model: model, Text: text, StopReason: string(stop), InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
-		ReasoningTokens: u.ReasoningTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens}
+	return llm.Response{Model: model, Content: aiapi.Coalesce(content), StopReason: string(stop), Usage: aiapi.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		ReasoningTokens: u.ReasoningTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens}}
 }
 
 // responseFrom 保留单个模型步骤的实际模型、正文、停止原因和所有尝试的用量。
-func responseFrom(model, text string, result provider.Result) llm.Response {
-	response := llm.Response{Model: model, Text: text, StopReason: string(result.StopReason)}
+func responseFrom(model string, content []aiapi.Part, result provider.Result) llm.Response {
+	response := llm.Response{Model: model, Content: aiapi.Coalesce(content), StopReason: string(result.StopReason)}
 	if result.Total != nil {
 		response.InputTokens = result.Total.InputTokens
 		response.OutputTokens = result.Total.OutputTokens
@@ -498,7 +506,18 @@ func (h *Run) IndependentStream(ctx context.Context, input llm.Request, attach f
 // restoreMessagePayloads 按已校验的位置恢复媒体，按调用 ID 恢复原始 Replay；钩子只改写工具名和参数。
 func restoreMessagePayloads(model *models.Model, patched, original []provider.Message) {
 	originals := make(map[string]provider.ToolCall)
-	for index, message := range original {
+	index := 0
+	for _, message := range original {
+		if message.Role == provider.RoleSystem {
+			continue
+		}
+		if len(message.ToolResults) > 0 {
+			index += len(message.ToolResults)
+			continue
+		}
+		if message.Ordered != nil && index < len(patched) && patched[index].Content == message.Content {
+			patched[index].Ordered = message.Ordered
+		}
 		if len(message.Inline) > 0 {
 			patched[index].Inline = message.Inline
 		}
@@ -512,6 +531,7 @@ func restoreMessagePayloads(model *models.Model, patched, original []provider.Me
 		for _, call := range message.ToolCalls {
 			originals[call.ID] = call
 		}
+		index++
 	}
 
 	for mi := range patched {
@@ -545,13 +565,17 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 		if compression != nil {
 			originalMessages = compression.FullHistory()
 		}
-		turnIndex := len(originalMessages)
-		originalMessages = append(originalMessages, currentMessages(request)...)
-		view := hook.RequestView{Persona: persona, Model: selected.Name, MaxOutputTokens: initialTokens, Messages: hookMessages(originalMessages), Tools: hookTools(request.Tools)}
+		history := hookMessages(originalMessages)
+		turnIndex := len(history)
+		currentTurn := currentMessages(request)
+		originalMessages = append(originalMessages, currentTurn...)
+		view := hook.RequestView{Persona: persona, Model: selected.Name, MaxOutputTokens: initialTokens, Messages: append(history, hookMessages(currentTurn)...), Tools: hookTools(request.Tools)}
 		for i, m := range messages {
-			view.Messages[i].Media = Metadata(m.Media)
+			view.Messages[i].Content = PublicParts(m.Content)
+			view.Messages[i].Media = Metadata(m.Media())
 		}
 		if compression != nil && len(h.Inputs) > 0 && len(h.Inputs[0].Media) > 0 {
+			view.Messages[turnIndex].Content = h.Inputs[0].Content
 			view.Messages[turnIndex].Media = h.Inputs[0].Media
 		}
 		replaced, prompt, err := h.beforeRequest(ctx, &view, injections)
@@ -565,12 +589,13 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 			compression.RequestEnd = prompt.RequestEnd
 		}
 		request.Tools = providerTools(view.Tools)
-		var text strings.Builder
+		var content []aiapi.Part
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。
-		chat, inputs := h.agent.Models.Model(view.Model), messages
+		chat := h.agent.Models.Model(view.Model)
+		var inputs []llm.Message
 		if h.ImagesRequired && chat.AcceptsImages() {
-			inputs = []llm.Message{{Media: []aiapi.MediaPart{{MIME: "image/*"}}}}
+			inputs = []llm.Message{llm.User([]aiapi.Part{aiapi.Image(aiapi.MediaPart{MIME: "image/*"})})}
 		}
 		stream := h.agent.Models.RetryStream(h.Records.Context(ctx), chat, fallback, inputs, reasoning, func(model *models.Model, current provider.Request) (provider.Request, error) {
 			// 回退模型可能缺少视觉能力，不向它提供查看入口。
@@ -588,6 +613,11 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 					h.RestoreImages(model, &current.Messages[turnIndex])
 				}
 				restoreMessagePayloads(model, current.Messages, originalMessages)
+				if compression == nil {
+					applyContent(view.Messages, current.Messages)
+				} else if h.OrderInput != nil && len(h.Inputs[0].Media) > 0 {
+					h.OrderInput(&current.Messages[turnIndex], view.Messages[turnIndex].Content)
+				}
 			}
 			if replaced && compression != nil {
 				candidate := *compression
@@ -646,13 +676,26 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, persona s
 
 		// 3. 仅对最终尝试结果运行观察者，已交付增量按原序汇总。
 		model, result, err := h.RewriteStream(ctx, stream)(request, func(event provider.Event) error {
+			if event.Media != nil {
+				if err := emit(event); err != nil {
+					return err
+				}
+				part, err := h.DeliverMedia(*event.Media)
+				if err != nil {
+					return err
+				}
+				content = append(content, part)
+				return nil
+			}
 			if err := emit(event); err != nil {
 				return err
 			}
-			text.WriteString(event.Text)
+			if event.Text != "" {
+				content = append(content, aiapi.Text(event.Text))
+			}
 			return nil
 		})
-		h.OnResponse(ctx, responseFrom(model, text.String(), result), err)
+		h.OnResponse(ctx, responseFrom(model, content, result), err)
 
 		return model, result, err
 	}
@@ -697,7 +740,8 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, run *records.Run, selected
 		view.MaxOutputTokens = selected.MaxOutputTokens
 	}
 	for i, m := range messages {
-		view.Messages[i].Media = Metadata(m.Media)
+		view.Messages[i].Content = PublicParts(m.Content)
+		view.Messages[i].Media = Metadata(m.Media())
 	}
 
 	started := time.Now()
@@ -710,6 +754,7 @@ func (a *Dispatcher) GenerateHooks(c *sdk.RPCContext, run *records.Run, selected
 
 	// 2. 保留钩子指定的上限，未指定时由各候选模型决定。
 	request.Messages = prompt.appendStandalone(providerMessages(view.Messages))
+	applyContent(view.Messages, request.Messages)
 	request.Messages = append([]provider.Message{{Role: provider.RoleSystem, Content: system}}, request.Messages...)
 	selected = a.Models.Model(view.Model)
 	request.Model = selected.Model
@@ -755,13 +800,36 @@ func (h *Run) applyRequestPatch(r rpc.Descriptor, p hook.RequestPatch, view *hoo
 		}
 		for i := range *p.Messages {
 			(*p.Messages)[i].Media = nil
+			if i >= len(view.Messages) || len(view.Messages[i].Media) == 0 {
+				(*p.Messages)[i].Content = nil
+			}
 		}
 		for i, m := range view.Messages {
 			if len(m.Media) > 0 {
 				if i >= len(*p.Messages) || (*p.Messages)[i].Role != m.Role {
 					return errcode.InvalidArgument.New("hook must preserve media message positions and roles")
 				}
-				(*p.Messages)[i].Media = m.Media
+				next := &(*p.Messages)[i]
+				if len(next.Content) == 0 {
+					next.Content = m.Content
+				}
+				if len(next.Content) != len(m.Content) {
+					return errcode.InvalidArgument.New("hook changed media layout")
+				}
+				for j, part := range m.Content {
+					if (part.Media == nil) != (next.Content[j].Media == nil) {
+						return errcode.InvalidArgument.New("hook changed media position")
+					}
+					next.Content[j].Media = part.Media
+					next.Content[j].Quoted = part.Quoted
+				}
+				if len(m.Content) > 0 && next.Text != m.Text && aiapi.PlainText(next.Content) != next.Text {
+					return errcode.InvalidArgument.New("edit ordered content to preserve media positions")
+				}
+				if next.Text == m.Text && aiapi.PlainText(next.Content) != aiapi.PlainText(m.Content) {
+					next.Text = strings.Replace(m.Text, aiapi.PlainText(m.Content), aiapi.PlainText(next.Content), 1)
+				}
+				next.Media = m.Media
 			}
 		}
 		view.Messages = *p.Messages
@@ -840,17 +908,28 @@ func (h *Run) applyRunPatch(r rpc.Descriptor, p hook.RunPatch, request *agentapi
 		}
 		if patch.Messages != nil {
 			messages := slices.Clone(*patch.Messages)
-			for i := range messages {
-				messages[i].Media = nil
+			for i, m := range messages {
+				for _, part := range m.Content {
+					if part.Media != nil && (i >= len(request.Input.Messages) || len(request.Input.Messages[i].Media()) == 0) {
+						return errcode.InvalidArgument.New("hook cannot add media")
+					}
+				}
 			}
 			for i, m := range request.Input.Messages {
-				if len(m.Media) == 0 {
+				if len(m.Media()) == 0 {
 					continue
 				}
-				if i >= len(messages) || messages[i].Role != m.Role {
-					return errcode.InvalidArgument.New("hook must preserve media message positions and roles")
+				if i >= len(messages) || messages[i].Role != m.Role || len(messages[i].Content) != len(m.Content) {
+					return errcode.InvalidArgument.New("hook must preserve media positions and roles")
 				}
-				messages[i].Media = m.Media
+				messages[i].Content = slices.Clone(messages[i].Content)
+				for j, p := range m.Content {
+					if (p.Media == nil) != (messages[i].Content[j].Media == nil) {
+						return errcode.InvalidArgument.New("hook must preserve media positions")
+					}
+					messages[i].Content[j].Media = p.Media
+					messages[i].Content[j].Quoted = p.Quoted
+				}
 			}
 			next.Input.Messages = messages
 		}
@@ -900,4 +979,53 @@ func (h *Run) AfterCompact(ctx context.Context, out compactapi.Outcome) {
 // Dispatcher 借用模型目录建立钩子调度，单轮状态留在 Run。
 type Dispatcher struct {
 	Models *models.Registry
+}
+
+// PublicParts 隐去令牌，钩子只接收正文和附件元数据。
+func PublicParts(parts []aiapi.Part) []aiapi.Part {
+	out := slices.Clone(parts)
+	for i, p := range out {
+		if p.Media != nil {
+			m := *p.Media
+			m.Token = ""
+			out[i].Media = &m
+		}
+	}
+	return out
+}
+
+func textParts(text string) []aiapi.Part {
+	if text == "" {
+		return nil
+	}
+	return []aiapi.Part{aiapi.Text(text)}
+}
+
+func publicResponse(response llm.Response) llm.Response {
+	response.Content = PublicParts(response.Content)
+	return response
+}
+
+// publicResult 复制钩子视图内的步骤，保留原调用方持有的发送授权。
+func publicResult(result agentapi.RunResult) agentapi.RunResult {
+	result.Content = PublicParts(result.Content)
+	result.Steps = slices.Clone(result.Steps)
+	for i, step := range result.Steps {
+		if step.Model != nil {
+			result.Steps[i].Model = new(publicResponse(*step.Model))
+		}
+	}
+	return result
+}
+
+// applyContent 在独立请求的媒体解析前保留钩子改写后的分段文字。
+func applyContent(view []hook.Message, messages []provider.Message) {
+	for i, m := range view {
+		if len(m.Media) == 0 {
+			continue
+		}
+		for _, part := range m.Content {
+			messages[i].Ordered = append(messages[i].Ordered, provider.Block{Text: part.Text})
+		}
+	}
 }

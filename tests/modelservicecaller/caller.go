@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
@@ -73,7 +74,30 @@ func Get(ctx context.Context, id string) (turnapi.Handle, error) { return turnap
 // 轮次句柄的方法调用不产生可扫描的构造器，这里声明本轮用到的服务，
 // 使普通 Go 构建也能为调用方生成所需 Schema；实际调用仍走 SDK 句柄。
 var (
-	_ = rpc.JSON[turnapi.Reference, turnapi.Result]("@agent/agent.turn.result")
+	_ = rpc.JSON[turnapi.Reference, turnapi.Result]("@agent/agent.turn.result.v2")
 	_ = rpc.JSON[turnapi.Reference, turnapi.Status]("@agent/agent.turn.cancel")
-	_ = rpc.StreamJSON[turnapi.Reference, turnapi.Event, turnapi.Status]("@agent/agent.turn.events")
+	_ = rpc.StreamJSON[turnapi.Reference, turnapi.Event, turnapi.Status]("@agent/agent.turn.events.v2")
 )
+
+// Decide 通过 SDK 授权图片并提交具名问题。
+func Decide(ctx context.Context, request decide.Request) (decide.Response, error) {
+	return decide.Ask(ctx, request)
+}
+
+// RegisterConfirmedTool 在实际派发时记录一次执行。
+func RegisterConfirmedTool(p *sdk.Plugin, executed func()) {
+	p.Tool("review").Description("Review this fixture.").Permission(caller.Any).DefaultPolicy(tool.DefaultConfirm).Handle(func(_ *sdk.ToolContext, _ inspectRequest) (inspectResponse, error) {
+		executed()
+		return inspectResponse{}, nil
+	})
+}
+
+// RunModel 在调用方清单中登记独立工具循环的 RPC 类型。
+func RunModel(ctx context.Context, input agent.RunRequest) (agent.RunResult, error) {
+	return agent.Run(ctx, input)
+}
+
+// Generate 在调用方清单中登记一次性生成的 RPC 类型。
+func Generate(ctx context.Context, input llm.Request) (llm.Response, error) {
+	return llm.Generate(ctx, input)
+}

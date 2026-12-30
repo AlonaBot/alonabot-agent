@@ -1,14 +1,19 @@
 package generation
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
@@ -30,7 +35,7 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 	// 1. 校验独立生成的准入、模型与消息。
 	run := records.New(c, "", "", a.Models.Sanitize)
 	run.Event("run", "running")
-	defer func() { run.Finish(response.Text, false, generationError) }()
+	defer func() { run.Finish(response.Text(), false, generationError) }()
 	selected, request, err := a.Prepare(c, input)
 	if err != nil {
 		return llm.Response{}, err
@@ -44,14 +49,25 @@ func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.R
 	defer func() { h.OnResponse(c, response, generationError) }()
 
 	// 3. 使用 Patch 后的请求生成文本，失败时同样保留实际模型与部分输出。
-	var text strings.Builder
+	var content []ai.Part
 	stream := a.generateStream(run.Context(c), c, selected, input)
 	actual, result, err := stream(request, func(event provider.Event) error {
-		text.WriteString(event.Text)
+		if event.Media != nil {
+			part, err := Share(c, *event.Media)
+			if err != nil {
+				return err
+			}
+			content = append(content, part)
+		} else if event.Text != "" {
+			content = append(content, ai.Text(event.Text))
+		}
 		return nil
 	})
 
-	response = h.GenerateResponse(actual, text.String(), result.StopReason)
+	response = h.GenerateResponse(actual, content, result.StopReason)
+	if err != nil && errcode.Of(err) != 0 {
+		return response, err
+	}
 	if err != nil {
 		return response, fmt.Errorf("%w: %w", errcode.Unavailable.New("provider generation failed"), err)
 	}
@@ -96,7 +112,7 @@ func (a *Service) Prepare(c *sdk.RPCContext, input llm.Request) (*models.Model, 
 		request.Messages = append(request.Messages, provider.Message{Role: provider.RoleSystem, Content: input.System})
 	}
 	for _, message := range input.Messages {
-		request.Messages = append(request.Messages, provider.Message{Role: string(message.Role), Content: message.Text})
+		request.Messages = append(request.Messages, provider.Message{Role: string(message.Role), Content: message.Text()})
 	}
 
 	return selected, request, nil
@@ -104,41 +120,115 @@ func (a *Service) Prepare(c *sdk.RPCContext, input llm.Request) (*models.Model, 
 
 // generateStream 为两种生成入口按实际候选准备媒体，系统消息占据首位。
 func (a *Service) generateStream(ctx context.Context, c *sdk.RPCContext, selected *models.Model, input llm.Request) models.ConversationStream {
-	return a.Models.RetryStream(ctx, selected, input.Model == "" || input.Fallback, input.Messages, nil, func(model *models.Model, current provider.Request) (provider.Request, error) {
+	return a.Models.RetryStream(ctx, selected, input.Model == "" || input.Fallback, nil, nil, func(model *models.Model, current provider.Request) (provider.Request, error) {
 		current.Messages = slices.Clone(current.Messages)
 		return current, a.AttachMedia(ctx, c, model, current.Messages[1:], input.Messages)
 	})
 }
 
-// AttachMedia 按最终模型与消息角色读取图片或生成转述，目标切片从第一条非系统消息开始。
-func (a *Service) AttachMedia(ctx context.Context, c *sdk.RPCContext, selected *models.Model, targets []provider.Message, messages []llm.Message) error {
+// AttachMedia 在每次尝试的副本上按原位置直传、转述或转写。
+func (a *Service) AttachMedia(ctx context.Context, c *sdk.RPCContext, model *models.Model, targets []provider.Message, messages []llm.Message) error {
 	for i, m := range messages {
-		var captions strings.Builder
-		for _, part := range m.Media {
-			modality := part.Modality()
-			caption := a.Models.Model(c.Config().String("image_caption_model"))
-			direct := selected.AcceptsImages() && m.Role == llm.RoleUser
-			if modality != agentconfig.ModalityImage || !direct && (caption == nil || !caption.AcceptsImages()) {
-				return errcode.FailedPrecondition.New(fmt.Sprintf("model %s does not support %s input for %s", selected.Name, modality, m.Role))
-			}
-			image, err := agentmemory.ReadTokenImage(c, message.MediaSource{MediaRef: part.Token}, part.MIME)
-			if err != nil {
-				return fmt.Errorf("read image: %w", err)
-			}
-			target := &targets[i]
-			if direct {
-				target.Images = append(target.Images, image)
-				continue
-			}
-			text, err := a.DescribeImage(ctx, caption, c.Config().String("image_caption_prompt"), image)
-			if err != nil {
-				return err
-			}
-			captions.WriteString(text)
+		if len(m.Media()) == 0 {
+			continue
 		}
-		if captions.Len() > 0 {
-			targets[i].Content = captions.String() + targets[i].Content
+		if i >= len(targets) || targets[i].Role != string(m.Role) {
+			return errcode.InvalidArgument.Errorf("hook removed or changed role of media message %d", i)
 		}
+		target := &targets[i]
+		patched := target.Ordered
+		target.Ordered = nil
+		if len(patched) != len(m.Content) && target.Content != m.Text() {
+			return errcode.InvalidArgument.Errorf("hook changed flattened text of multimodal message %d", i)
+		}
+		var text strings.Builder
+		for j, p := range m.Content {
+			block := provider.Block{Text: p.Text}
+			if len(patched) == len(m.Content) {
+				block.Text = patched[j].Text
+			}
+			if p.Media != nil {
+				var err error
+				block, err = a.preparePart(ctx, c, model, m.Role, *p.Media)
+				if err != nil {
+					return fmt.Errorf("message %d part %d: %w", i, j, err)
+				}
+				if part := block.Media; part != nil {
+					if part.Modality() == agentconfig.ModalityImage {
+						target.Images = append(target.Images, provider.Image{MediaType: part.MediaType, Data: part.Bytes})
+					} else {
+						target.Inline = append(target.Inline, *part)
+					}
+				}
+			}
+			text.WriteString(block.Text)
+			target.Ordered = append(target.Ordered, block)
+		}
+		target.Content = text.String()
 	}
 	return nil
+}
+
+// preparePart 只把协议和模型同时接受的媒体交给供应商。
+func (a *Service) preparePart(ctx context.Context, c *sdk.RPCContext, model *models.Model, role llm.Role, ref ai.MediaPart) (provider.Block, error) {
+	unsupported := fmt.Errorf("%w: model %s does not support %s input for %s", models.ErrUnsupportedInput, model.Name, ref.MIME, role)
+	src := message.MediaSource{MediaRef: ref.Token}
+	if ref.Modality() == agentconfig.ModalityImage {
+		direct := model.AcceptsImages() && role == llm.RoleUser
+		caption := a.Models.Model(c.Config().String("image_caption_model"))
+		if !direct && (caption == nil || !caption.AcceptsImages()) {
+			return provider.Block{}, unsupported
+		}
+		image, err := agentmemory.ReadTokenImage(ctx, src, ref.MIME)
+		if err != nil {
+			return provider.Block{}, err
+		}
+		if direct {
+			return provider.Block{Media: &provider.InlineAttachment{MediaType: image.MediaType, Bytes: image.Data}}, nil
+		}
+		text, err := a.DescribeImage(ctx, caption, c.Config().String("image_caption_prompt"), image)
+		return provider.Block{Text: text}, err
+	}
+	part := provider.InlineAttachment{MediaType: ref.MIME}
+	direct := role == llm.RoleUser && model.ModelType == agentconfig.ModelChat && model.AcceptsModality(part.Modality()) && (model.Provider.Protocol == provider.GeminiGenerateContent || part.ChatAudioFormat() != "")
+	transcription := a.Models.Model(c.Config().String("audio_transcription_model"))
+	if !direct && (ref.Modality() != "audio" || transcription == nil || transcription.ModelType != agentconfig.ModelSpeechToText) {
+		return provider.Block{}, unsupported
+	}
+	reader, err := media.Open(ctx, src)
+	if err != nil {
+		return provider.Block{}, err
+	}
+	part.Bytes, err = io.ReadAll(reader)
+	if err = errors.Join(err, reader.Close()); err != nil {
+		return provider.Block{}, err
+	}
+	if direct {
+		return provider.Block{Media: &part}, nil
+	}
+	response, err := a.Models.Transcribe(ctx, transcription, part.Bytes, ref)
+	if err != nil {
+		return provider.Block{}, err
+	}
+	if response.Text == "" {
+		return provider.Block{}, errors.New("empty audio transcription")
+	}
+	return provider.Block{Text: response.Text}, nil
+}
+
+// Share 将完成的附件上传一次，只向调用插件授予当前聊天的发送权。
+func Share(c *sdk.RPCContext, part provider.InlineAttachment) (ai.Part, error) {
+	ref, err := media.Upload(c, bytes.NewReader(part.Bytes), part.MediaType)
+	if err != nil {
+		return ai.Part{}, fmt.Errorf("upload generated media: %w", err)
+	}
+	var sessions []string
+	if sid := c.Session(); sid != "" {
+		sessions = []string{sid}
+	}
+	token, err := media.Grant(c, ref.Token, c.Caller(), sessions...)
+	if err != nil {
+		return ai.Part{}, fmt.Errorf("grant generated media: %w", err)
+	}
+	return ai.Part{Media: &ai.MediaPart{Token: token, MIME: part.MediaType, Size: ref.Size}}, nil
 }

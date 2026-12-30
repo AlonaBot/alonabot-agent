@@ -753,6 +753,10 @@
           "description": "Maximum output tokens",
           "hint": "Set to 0 to use the provider first, then models.dev."
         },
+        "decision_image_input": {
+          "description": "Decision model accepts images",
+          "hint": "Enable only for Gemini Decisions or System One models with verified image support."
+        },
         "input_modalities": {
           "description": "Input modalities",
           "hint": "Leave empty to sync. Select text for text only. With other inputs, text is implicit."
@@ -812,6 +816,14 @@
     },
     "fallback_chat_models": {
       "description": "Fallback chat models"
+    },
+    "tool_approval_model": {
+      "description": "Tool approval model",
+      "hint": "Enter a decision or chat model name. Leave blank for manual confirmation. The model receives redacted operation details and turn text and images, and may allow or deny calls."
+    },
+    "audio_transcription_model": {
+      "description": "Audio transcription model",
+      "hint": "Transcribe audio for models without native audio input."
     },
     "image_caption_model": {
       "description": "Image caption model",

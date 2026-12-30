@@ -45,5 +45,5 @@ type Reranker interface {
 
 // Decider 按问题名返回同一段输入的答案与可选用量。
 type Decider interface {
-	Decide(ctx context.Context, model, input string, questions map[string]decide.Question) (map[string]decide.Answer, *Usage, error)
+	Decide(ctx context.Context, model string, input Message, questions map[string]decide.Question) (map[string]decide.Answer, *Usage, error)
 }

@@ -42,18 +42,16 @@ func chatParams(official bool, request provider.Request) openai.ChatCompletionNe
 			encoded = openai.UserMessage(message.Content)
 			if len(message.Images) > 0 || len(message.Inline) > 0 {
 				var parts []openai.ChatCompletionContentPartUnionParam
-				for _, image := range message.Images {
-					parts = append(parts, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{
-						URL: "data:" + image.MediaType + ";base64," + base64.StdEncoding.EncodeToString(image.Data),
-					}))
-				}
-				for _, part := range message.Inline {
-					parts = append(parts, openai.InputAudioContentPart(openai.ChatCompletionContentPartInputAudioInputAudioParam{
-						Data: base64.StdEncoding.EncodeToString(part.Bytes), Format: part.ChatAudioFormat(),
-					}))
-				}
-				if message.Content != "" {
-					parts = append(parts, openai.TextContentPart(message.Content))
+				for _, b := range message.Blocks() {
+					part := b.Media
+					switch {
+					case part == nil:
+						parts = append(parts, openai.TextContentPart(b.Text))
+					case part.Modality() == "image":
+						parts = append(parts, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Bytes)}))
+					default:
+						parts = append(parts, openai.InputAudioContentPart(openai.ChatCompletionContentPartInputAudioInputAudioParam{Data: base64.StdEncoding.EncodeToString(part.Bytes), Format: part.ChatAudioFormat()}))
+					}
 				}
 				encoded = openai.UserMessage(parts)
 			}
@@ -129,13 +127,12 @@ func responsesParams(model string, request provider.Request) (responses.Response
 		}
 		if len(message.Images) > 0 {
 			var parts []responses.ResponseInputContentUnionParam
-			for _, image := range message.Images {
-				parts = append(parts, responses.ResponseInputContentUnionParam{OfInputImage: &responses.ResponseInputImageParam{
-					ImageURL: openai.String("data:" + image.MediaType + ";base64," + base64.StdEncoding.EncodeToString(image.Data)),
-				}})
-			}
-			if message.Content != "" {
-				parts = append(parts, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: message.Content}})
+			for _, b := range message.Blocks() {
+				if part := b.Media; part != nil {
+					parts = append(parts, responses.ResponseInputContentUnionParam{OfInputImage: &responses.ResponseInputImageParam{ImageURL: openai.String("data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Bytes))}})
+				} else {
+					parts = append(parts, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: b.Text}})
+				}
 			}
 			input = append(input, responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
 				Role:    responses.EasyInputMessageRole(message.Role),

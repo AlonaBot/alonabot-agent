@@ -32,3 +32,27 @@ func (a InlineAttachment) ChatAudioFormat() string {
 	}
 	return ""
 }
+
+// Block 保存模型请求中同一位置的正文或附件，字节与原消息共享。
+type Block struct {
+	Text  string
+	Media *InlineAttachment
+}
+
+// Blocks 优先沿用调用方的顺序，历史消息保留原来的图片、附件和正文顺序。
+func (m Message) Blocks() []Block {
+	if m.Ordered != nil {
+		return m.Ordered
+	}
+	var blocks []Block
+	for _, image := range m.Images {
+		blocks = append(blocks, Block{Media: &InlineAttachment{MediaType: image.MediaType, Bytes: image.Data}})
+	}
+	for i := range m.Inline {
+		blocks = append(blocks, Block{Media: &m.Inline[i]})
+	}
+	if m.Content != "" {
+		blocks = append(blocks, Block{Text: m.Content})
+	}
+	return blocks
+}

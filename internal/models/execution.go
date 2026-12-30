@@ -46,7 +46,7 @@ func (m *Model) streamAttempt(ctx context.Context, run *records.Run, target *Mod
 	var text strings.Builder
 	call := m.startRequest(target, index, reason)
 	result, err := m.Provider.keys[index].strategy.Stream(call.wire.Context(ctx), current, func(event provider.Event) error {
-		if call.attempt.FirstDeltaMS == nil && (event.Text != "" || event.ToolCall != nil) {
+		if call.attempt.FirstDeltaMS == nil && (event.Text != "" || event.ToolCall != nil || event.Media != nil) {
 			call.attempt.FirstDeltaMS = new(time.Since(call.start).Milliseconds())
 		}
 		text.WriteString(event.Text)

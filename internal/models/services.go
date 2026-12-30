@@ -33,18 +33,18 @@ func (s *Registry) Transcribe(ctx context.Context, m *Model, audio []byte, part 
 	call := m.startRequest(m, 0, "")
 	text, usage, err := m.Provider.strategy.(provider.Transcriber).Transcribe(call.wire.Context(ctx), m.Model, audio, part.MIME, part.Filename)
 	s.finishRequest(ctx, &call, usage, err, "", text)
-	return speech.TranscribeResponse{Text: text, Model: m.Name}, serviceError("transcription", err)
+	return speech.TranscribeResponse{Usage: reportedUsage(usage), Text: text, Model: m.Name}, serviceError("transcription", err)
 }
 
 // Synthesize 优先使用请求声音，仅记录待合成文本。
-func (s *Registry) Synthesize(ctx context.Context, m *Model, text, voice string) ([]byte, string, error) {
+func (s *Registry) Synthesize(ctx context.Context, m *Model, text, voice string) ([]byte, string, aiapi.Usage, error) {
 	if voice == "" {
 		voice = m.Voice
 	}
 	call := m.startRequest(m, 0, "")
 	audio, mime, usage, err := m.Provider.strategy.(provider.Synthesizer).Synthesize(call.wire.Context(ctx), m.Model, text, voice)
 	s.finishRequest(ctx, &call, usage, err, text, "")
-	return audio, mime, serviceError("speech synthesis", err)
+	return audio, mime, reportedUsage(usage), serviceError("speech synthesis", err)
 }
 
 // Rerank 保留供应商策略校验并按分数排好序的文档下标。
@@ -52,5 +52,13 @@ func (s *Registry) Rerank(ctx context.Context, m *Model, query string, documents
 	call := m.startRequest(m, 0, "")
 	results, usage, err := m.Provider.strategy.(provider.Reranker).Rerank(call.wire.Context(ctx), m.Model, query, documents)
 	s.finishRequest(ctx, &call, usage, err, query, snapshotJSON(results))
-	return rerank.Response{Results: results, Model: m.Name}, serviceError("reranking", err)
+	return rerank.Response{Usage: reportedUsage(usage), Results: results, Model: m.Name}, serviceError("reranking", err)
+}
+
+// reportedUsage 保留供应商缺报与明确零值的区别。
+func reportedUsage(u *provider.Usage) aiapi.Usage {
+	if u == nil {
+		return aiapi.Usage{}
+	}
+	return aiapi.Usage(*u)
 }
