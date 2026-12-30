@@ -60,7 +60,7 @@ func (a *Reporter) SyncOperations(ctx context.Context) bool {
 			continue
 		}
 		for _, tool := range *tools {
-			operations = append(operations, toolapi.OperationSpec{Name: mcpOperation(peer.Config.Name, tool.Name), DefaultPolicy: toolapi.DefaultAllow, Effect: agentmcp.Effect(tool.Annotations)})
+			operations = append(operations, toolapi.OperationSpec{Name: mcpOperation(peer.Config.Name, tool.Name), Description: tool.Description, DefaultPolicy: toolapi.DefaultAllow, Effect: agentmcp.Effect(tool.Annotations)})
 		}
 	}
 
