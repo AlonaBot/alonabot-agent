@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/decision"
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
 
 // Embed 按输入顺序返回向量。单条输入走 embedContent，多条走批量接口；部分中转没有批量接口（HTTP 404），此时改为逐条请求。
@@ -112,12 +113,12 @@ func (c *GeminiProvider) Synthesize(ctx context.Context, model, text, voice stri
 		if part.InlineData == nil {
 			continue
 		}
-		declared := cmp.Or(part.InlineData.MIMEType, provider.AudioWAV)
+		declared := cmp.Or(part.InlineData.MIME, provider.AudioWAV)
 		if !strings.HasPrefix(declared, "audio/") || mediaType != "" && mediaType != declared {
 			return nil, "", usage, errors.New("provider returned inconsistent audio media type")
 		}
 		mediaType = declared
-		audio = append(audio, part.InlineData.Audio...)
+		audio = append(audio, part.InlineData.Data...)
 	}
 	if len(audio) == 0 {
 		return nil, "", usage, errors.New("provider response is missing audio")
@@ -159,39 +160,20 @@ func waveFile(samples []byte, declaredRate string) ([]byte, error) {
 	return append(file, samples...), nil
 }
 
-type audioPart struct {
-	Text       string
-	Thought    bool
-	InlineData *struct {
-		MIMEType string
-		Audio    []byte `json:"data"`
-	}
-}
-
 // audioParts 只读取首个候选，保留请求被拦截或生成中断的原因。
-func (c *GeminiProvider) audioParts(ctx context.Context, model string, parts []map[string]any, generation map[string]any) ([]audioPart, *provider.Usage, error) {
+func (c *GeminiProvider) audioParts(ctx context.Context, model string, parts []map[string]any, generation map[string]any) ([]geminiPart, *provider.Usage, error) {
 	body := map[string]any{"contents": []map[string]any{{"role": provider.RoleUser, "parts": parts}}}
 	if generation != nil {
 		body["generationConfig"] = generation
 	}
-	var result struct {
-		Candidates []struct {
-			Content      struct{ Parts []audioPart }
-			FinishReason string
-		}
-		UsageMetadata  struct{ PromptTokenCount, CandidatesTokenCount, ThoughtsTokenCount *int }
-		PromptFeedback struct{ BlockReason string }
-	}
+	var result geminiChunk
 	if err := c.connection.SingleJSON(ctx, "models/"+url.PathEscape(model)+":generateContent", body, &result); err != nil {
 		return nil, nil, err
 	}
 	counts := result.UsageMetadata
 	var usage *provider.Usage
-	if counts.PromptTokenCount != nil || counts.CandidatesTokenCount != nil || counts.ThoughtsTokenCount != nil {
-		usage = &provider.Usage{InputTokens: counts.PromptTokenCount, OutputTokens: counts.CandidatesTokenCount, ReasoningTokens: counts.ThoughtsTokenCount}
-		if usage.OutputTokens != nil && usage.ReasoningTokens != nil {
-			*usage.OutputTokens += *usage.ReasoningTokens
-		}
+	if counts != nil && (counts.PromptTokenCount != nil || counts.CandidatesTokenCount != nil || counts.ThoughtsTokenCount != nil) {
+		usage = &provider.Usage{InputTokens: counts.PromptTokenCount, OutputTokens: transport.TokenTotal(counts.CandidatesTokenCount, counts.ThoughtsTokenCount), ReasoningTokens: counts.ThoughtsTokenCount}
 	}
 	if len(result.Candidates) == 0 {
 		return nil, usage, fmt.Errorf("provider returned no audio candidate%s", c.connection.ErrorMessage(result.PromptFeedback.BlockReason))
@@ -205,10 +187,7 @@ func (c *GeminiProvider) audioParts(ctx context.Context, model string, parts []m
 
 // Decide 提交一组图文问题，答案校验失败时仍返回上游报告的用量。
 func (c *GeminiProvider) Decide(ctx context.Context, model string, input provider.Message, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
-	var content any = input.Content
-	if input.State != nil {
-		content = input.State
-	}
+	content := input.DecisionInput()
 	if len(input.Images) > 0 {
 		var parts []map[string]any
 		for _, b := range input.Blocks() {

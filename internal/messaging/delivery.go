@@ -16,14 +16,21 @@ import (
 
 // SentDelivery 记录一次完整发送；平台未全部接受时不推断送达的子串。
 func SentDelivery(text string, result *message.SendResult, err error) turnapi.Delivery {
+	delivery, _ := sentDelivery(text, result, err)
+	return delivery
+}
+
+// sentDelivery 同时提供投递事实和工具回执。缺少平台结果时，投递失败仅保留调用错误。
+func sentDelivery(text string, result *message.SendResult, err error) (turnapi.Delivery, Receipt) {
+	receipt := SendReceipt(result, err)
 	if result == nil {
-		return newDelivery(text, "", false, nil, err)
+		return newDelivery(text, "", false, nil, err), receipt
 	}
 	accepted := ""
-	if result.Status == message.SendAccepted {
+	if receipt.Accepted() {
 		accepted = text
 	}
-	return newDelivery(text, accepted, result.Status == message.SendUnknown, []Receipt{SendReceipt(result, err)}, nil)
+	return newDelivery(text, accepted, receipt.Status == receiptUnknown, []Receipt{receipt}, nil), receipt
 }
 
 // newDelivery 汇总尝试正文、确认正文和回执；err 保存没有对应回执的失败。

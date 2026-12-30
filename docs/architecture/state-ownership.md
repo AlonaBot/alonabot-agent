@@ -1,19 +1,26 @@
 # 状态归属
 
-[架构](README.md) · [文档目录](../README.zh-CN.md)
+[架构](README.md) · [模块地图](modules.md) · [对话轮次](../concepts/conversation.md)
 
-会话历史、重置代次和图片归属由 memory.Store 在会话分片锁下维护。管理员附件按会话写入插件数据目录的 `workspace`，重置会话时删除；该目录也是 Shell 的工作目录，过期文件由 `memory.SweepWorkspace` 清理。排查重置后旧请求回写时，先比对轮次读取的代次和提交时的代次，再查投递回执。压缩估算的 EMA 由 compression.Coordinator 共享，窗口与检查点属于单轮 Context。
+## 执行与收尾
 
-`config.Configuration` 保存校验后的配置。`models.Registry` 管理运行中的模型目录，`models.Provider` 为同一供应商的模型共享连接池和密钥轮询起点。能力同步先持久化再发布快照，刷新时保留各模型的密钥冷却时间。
+- `dispatch.Queues` 分开维护两种顺序。先按会话与发起人接纳输入，再按历史键分配执行槽。后续轮次先等前驱结束，独立 Run 跳过历史排队。
+- `turn.Service` 持有轮次登记表、订阅者和保留结果。可控轮次的 `execution.State` 与登记表共用锁，在锁内处理追补、取消、操作认领和阶段转换。模型调用、确认和投递在锁外执行。
+- `execution.Round` 保存本轮请求、工具预算、重复与失败计数。追补沿用本轮状态。每次生成有独立的取消上下文，追补触发的重新生成与供应商故障重试分别计数。工具执行期间收到追补时，用原父调用撤销待处理的确认，等撤销结束再开始下一次授权。
+- `messaging.Round` 记录投递和历史片段。插件轮次在分段间收到 `Steer` 时，[投递逻辑](../../internal/conversation/plugin_delivery.go)从汇总正文移除尚未尝试发送的后缀。完整模型步骤保留，实际送达情况看 `Deliveries`。
 
-Core 持久化逐请求用量，管理端通过 `GET /api/v1/usage` 查询。`records.Run` 只维护当前运行的合计，独立模型服务在父调用返回前同步上报。上报失败只记警告，保留模型调用结果。
+工具返回后先记录已完成的步骤，再检查取消。[执行器](../../internal/execution/execute.go)按顺序执行已登记的收尾动作，先保存历史，再通知 `AfterRun`，释放已取得的执行槽，最后发布结果。恢复路径直接处理[中断记录](../concepts/conversation.md#轮次收尾)。
 
-技能编辑由 skills.Directory 串行化，读者读取已发布快照。技能页的停用设置存于插件数据目录的 `skills.json`，配置文件的设置存于 `skills` 配置字段，`Directory.Available` 合并两者。MCP 配置文件与连接快照分别加锁，单个 Peer 协调发现、重连与关闭。`tools.Reporter` 保存最近成功上报的目录。`tools/builtin` 将操作绑定到本轮 `messaging.Round`，搜索加载状态归本轮 `tools.Catalog`，附件追补只更新仍获准的发送工具。
+执行或收尾发生 `panic` 时，执行器把原因并入已有错误，继续执行剩余动作，每项只执行一次。即使收尾再次触发 `panic`，最后仍抛出最初的值。[插件轮次延续](../../internal/turn/submission.go)捕获该值，保留部分结果并向 SDK 返回 `Internal`。
 
-`turn.Service` 在登记锁内切换收集、排队、等待模型、规划、执行工具、等待确认、流式输出和收尾阶段。`dispatch.Queues` 按实例会话与发起人串行接收媒体，按历史键分配执行槽。等待取消时从队列移除，取得槽的调用方负责释放一次。`BusyPreference` 按会话和用户保存个人策略。独立 `agent.Run` 不占历史槽。
+## 历史与配置
 
-`generation.Service` 负责插件生成请求与流式取消。`toolloop.Loop` 持有本轮工具预算、最近四圈调用与结果、各已知工具的失败次数、未知工具共用的失败次数和收尾原因，追补沿用这些状态，向调用方的记录追加已完成步骤后再检查取消，确保 `AfterRun` 能看到已完成的操作。调用方负责保存历史。
+`memory.Store` 在会话分片锁下维护历史、重置代次和图片归属。管理页清空会话与 `/new` 共用 `ResetConversation`。排查旧轮次回写时，核对接纳、投递、压缩检查点发布和历史提交时的代次。管理员附件保存在会话的 `workspace`，供 Shell 使用，重置时删除，过期文件由[后台任务](lifecycle.md)清理。`compression.Coordinator` 共享 EMA 估算，窗口和检查点属于单轮 `compression.Context`。
 
-每次生成使用独立取消上下文，调度重发与供应商故障重试分别计数。工具开始前在登记锁内检查追补。工具执行期间的追补以原工具父调用发起 `execution.VoidConfirmations`，工具返回后取消并等待它退出，再进入下一次授权。重置按代次取消旧轮次，投递与历史提交仍复核代次。
+`config.Configuration` 保存校验后的配置。`models.Registry` 管理模型目录，同一 `models.Provider` 的模型共享连接池和密钥轮询起点。能力同步先持久化再发布快照，刷新时保留各模型的密钥冷却时间。`records.Run` 汇总当前运行的用量，Core 持久化逐请求用量。上报失败记警告，保留模型调用结果。
 
-插件轮次中，`hooks.Run.OnResponse` 将完整模型正文写入 `Run.Steps` 并累加到 `Run.Text`。`turnRound` 在投递前或分段间遇到 `Steer` 时，从 `Run.Text` 移除本次生成尚未尝试发送的后缀。已尝试发送的正文即使投递失败也保留，实际送达情况以 `Deliveries` 为准。
+## 工具与任务
+
+`skills.Directory` 串行编辑并发布快照，`Available` 合并技能页和配置文件中的停用设置。MCP 配置文件与连接快照分别加锁，单个 `Peer` 协调发现、重连与关闭。`tools.Reporter` 保存最近成功上报的操作目录，`tools.Catalog` 只保存本轮可见工具与加载状态。追补附件只更新仍获准的发送工具。
+
+`tasks.Runs` 按任务键登记在途执行，管理页与定时执行共用该实例。任务工具通过 [ForSession](../../internal/tasks/tasks.go) 绑定本轮身份和目标。取消时先标记来源，再调用 Core，失败时撤销本次标记。定时任务按任务 ID 使用独立历史键。

@@ -12,36 +12,49 @@ import (
 	aiapi "github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
+// InputReader 为交互消息、插件提交和工具读取图片，每条消息独立收集正文和附件。
+type InputReader struct {
+	Images interface {
+		ReadImage(context.Context, message.MediaSource) (provider.Image, error)
+		ReadTokenImage(context.Context, message.MediaSource, string) (provider.Image, error)
+	}
+}
+
 // conversationInput 汇集当前用户轮次的正文、图片和可复用附件，引用作者仅作为内容来源。
 type conversationInput struct {
-	mediaPaths  []string
-	positions   []int
-	Media       []aiapi.MediaPart // 按片段顺序提供给钩子的无令牌描述。
-	text        strings.Builder
-	beforeSelf  []string // 以可信标记为分界，保留各段已转义正文。
-	Inline      []provider.InlineAttachment
-	forwarded   bool
-	modalities  map[string]bool
-	inlineUsed  int
-	Images      []provider.Image
-	ImagePaths  []string                       // 与 images 同序；跨消息合并时仍按原路径标识。
-	Attachments map[string]message.MediaSource // 当前输入路径到来源的映射，含尚未成功读取的媒体。
-	save        SaveFile
+	TurnInput
+	reader     InputReader
+	text       strings.Builder
+	beforeSelf []string // 以可信标记为分界，保留各段已转义正文。
+	forwarded  bool
+	modalities map[string]bool
+	inlineUsed int
+	save       SaveFile
+}
+
+func (r InputReader) newConversationInput(modalities map[string]bool, save SaveFile) *conversationInput {
+	return &conversationInput{TurnInput: TurnInput{Attachments: make(map[string]message.MediaSource)}, reader: r, modalities: modalities, save: save}
+}
+
+// finish 保留展开后的完整正文，审批视图仅采纳本次提交的顶层片段。
+func (input *conversationInput) finish(chain message.Chain, path string) TurnInput {
+	input.Text = input.escapedText()
+	input.Review = reviewMessage(chain, path, input.ImagePaths, input.Images)
+	return input.TurnInput
 }
 
 // SaveFile 将附件保存到 Core 主机并返回绝对路径，filename 只用于确定扩展名。
 type SaveFile func(filename string, content io.Reader) (string, error)
 
 // attachment 将可复用来源与钩子可见的描述分开保存。
-func (input *conversationInput) attachment(at string, source message.MediaSource, mime, filename string) {
-	input.mediaPaths = append(input.mediaPaths, at)
-	input.positions = append(input.positions, len(input.Text()))
+func (input *conversationInput) attachment(at string, source message.MediaSource, part aiapi.MediaPart) {
+	input.MediaPaths = append(input.MediaPaths, at)
+	input.Positions = append(input.Positions, len(input.escapedText()))
 	input.Attachments[at] = source
-	input.Media = append(input.Media, mediaMetadata(source, mime, filename))
+	input.Media = append(input.Media, part)
 }
 
 // localPath 保存附件并返回占位中的路径字段；本轮不能使用 Shell 时为空，失败时写明原因。
@@ -98,8 +111,8 @@ func resolveConversationChain(original message.Chain, forwards []message.Forward
 }
 
 // ReadConversationInput 读取当前轮次正文及媒体，转发失败停止，部分引用失败保留可读片段。save 为 nil 时不在本地保存附件。
-func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string, save SaveFile, modalities map[string]bool) (*TurnInput, error) {
-	input := &conversationInput{Attachments: make(map[string]message.MediaSource), save: save, modalities: modalities}
+func (r InputReader) ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, explicit bool, path string, save SaveFile, modalities map[string]bool) (*TurnInput, error) {
+	input := r.newConversationInput(modalities, save)
 	var referenceError error
 	var refs []string
 	if ref := c.Event().Ref(); ref != "" {
@@ -130,11 +143,12 @@ func ReadConversationInput(c *sdk.ContinuationContext, chain message.Chain, expl
 	if referenceError != nil {
 		input.missing(path, referenceError)
 	}
-	return &TurnInput{MediaPaths: input.mediaPaths, Positions: input.positions, Review: reviewMessage(chain, path, input.ImagePaths, input.Images), MessageAccount: c.Event().AccountID, MessageRefs: refs, Text: input.Text(), Inline: input.Inline, Images: input.Images, Media: input.Media, ImagePaths: input.ImagePaths, Attachments: input.Attachments}, nil
+	input.MessageAccount, input.MessageRefs = c.Event().AccountID, refs
+	return new(input.finish(chain, path)), nil
 }
 
-// Text 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
-func (input *conversationInput) Text() string {
+// escapedText 合并相邻片段后转义外部文本，只有账号匹配的节点能插入标记。
+func (input *conversationInput) escapedText() string {
 	tail := EscapeSelfMarker(input.text.String())
 	if len(input.beforeSelf) == 0 {
 		return tail
@@ -177,11 +191,11 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 	case message.MarkdownSegment:
 		input.text.WriteString(value.Content)
 	case message.ImageSegment:
-		input.attachment(at, value.Source, "", "")
+		input.attachment(at, value.Source, mediaMetadata(value.Source, "", ""))
 		if value.Caption != "" {
 			input.text.WriteString(value.Caption)
 		}
-		image, err := agentmemory.ReadImage(c, value.Source)
+		image, err := input.reader.Images.ReadImage(c, value.Source)
 		if err != nil {
 			// 平台与 Core 的媒体令牌只用于授权，错误进入日志与回复前去掉令牌。
 			detail := err.Error()
@@ -213,15 +227,15 @@ func (input *conversationInput) readSegment(c *sdk.ContinuationContext, segment 
 			}
 		}
 	case message.FileSegment:
-		input.attachment(at, value.Source, value.MIME, value.Filename)
+		input.attachment(at, value.Source, mediaMetadata(value.Source, value.MIME, value.Filename))
 		marker := input.inlineMarker(c, at, "file")
 		fmt.Fprintf(&input.text, "\n%s name=%q mime=%q%s] %s\n", marker, value.Filename, value.MIME, input.localPath(c, value.Source, value.Filename), value.Caption)
 	case message.VideoSegment:
-		input.attachment(at, value.Source, "", "")
+		input.attachment(at, value.Source, mediaMetadata(value.Source, "", ""))
 		marker := input.inlineMarker(c, at, "video")
 		fmt.Fprintf(&input.text, "\n%s%s] %s\n", marker, input.localPath(c, value.Source, ""), value.Caption)
 	case message.VoiceSegment:
-		input.attachment(at, value.Source, "", "")
+		input.attachment(at, value.Source, mediaMetadata(value.Source, "", ""))
 		marker := input.inlineMarker(c, at, "voice")
 		fmt.Fprintf(&input.text, "\n%s%s] %s\n", marker, input.localPath(c, value.Source, ""), value.Caption)
 	case message.MentionSegment:

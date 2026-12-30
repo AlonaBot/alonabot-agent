@@ -32,4 +32,5 @@
 - [架构](architecture/README.md)
 - [领域概念](concepts/README.md)
 - [开发指南](development/README.md)
-- [编码规范](standards/README.md)
+- [编码规范](standards/README.md) · [测试规范](standards/tests.md)
+- [审查重点](../REVIEW.md)

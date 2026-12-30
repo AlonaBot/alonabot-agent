@@ -26,9 +26,9 @@ const (
 // jsonNull 是 JSON 的空值字面量。
 const jsonNull = "null"
 
-// connectionURL 在连接信任边界校验 HTTP 地址并拒绝凭据、查询和片段。
-func connectionURL(raw string) (*url.URL, error) {
-	baseURL, err := url.Parse(raw)
+// BaseAddress 校验配置与探测请求共用的 HTTP 地址，拒绝凭据、查询和片段。
+func (s Settings) BaseAddress() (*url.URL, error) {
+	baseURL, err := url.Parse(s.BaseURL)
 	if err != nil || baseURL.Host == "" || (baseURL.Scheme != schemeHTTP && baseURL.Scheme != schemeHTTPS) ||
 		baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" {
 		return nil, errors.New("provider base URL must be HTTP(S) without credentials, query, or fragment")
@@ -74,10 +74,7 @@ func (c *Connection) DecodeJSON(body io.Reader, result any) error {
 		return fmt.Errorf("decode provider response: %w", c.SafeRequestError(err))
 	}
 	if raw := envelope.Error; len(raw) > 0 && string(raw) != jsonNull {
-		if message := providerErrorMessage(raw); message != "" {
-			return fmt.Errorf("provider reported an error: %s", c.redact(message))
-		}
-		return errors.New("provider reported an error")
+		return fmt.Errorf("provider reported an error%s", c.DescribeError(raw))
 	}
 	if err := json.Unmarshal(payload, result); err != nil {
 		return fmt.Errorf("decode provider response: %w", c.SafeRequestError(err))
@@ -119,7 +116,7 @@ type Connection struct {
 
 // NewConnection 校验连接地址，后续请求复用固定的连接配置。
 func NewConnection(settings Settings, headers http.Header, httpClient *http.Client) (*Connection, error) {
-	address, err := connectionURL(settings.BaseURL)
+	address, err := settings.BaseAddress()
 	if err != nil {
 		return nil, err
 	}
@@ -236,8 +233,7 @@ func (c *Connection) OpenStream(ctx context.Context, target *url.URL, accept str
 	}
 	if FailedStatus(response.StatusCode) {
 		defer func() { _ = response.Body.Close() }()
-		description, decodeErr := c.ResponseDescription(response.Body)
-		return nil, StatusError(response.StatusCode, response, description, decodeErr)
+		return nil, c.SingleStatusError(response)
 	}
 
 	return response.Body, nil

@@ -131,7 +131,7 @@ type mcpSessionEnd struct {
 
 // newMCPPeer 建立尚未连接的服务器会话所有者。
 func newMCPPeer(server Server) *Peer {
-	return &Peer{Config: server, gate: make(chan struct{}, 1)}
+	return &Peer{Config: server, managed: true, gate: make(chan struct{}, 1)}
 }
 
 // Tools 可取消地等待连接门禁，返回由 Peer 持有的会话和只读工具目录。重连、替换或停止时可能关闭借出的会话。
@@ -310,7 +310,7 @@ func (a *Connections) CloseMCP(ctx context.Context) error {
 	for i, p := range peers {
 		wg.Go(func() {
 			if err := p.close(ctx); err != nil {
-				errs[i] = fmt.Errorf("close MCP server: %w", &mcpCloseError{cause: err, safe: p.Config.Sanitize(err.Error())})
+				errs[i] = fmt.Errorf("close MCP server: %w", &CleanupError{cause: err, safe: p.Config.Sanitize(err.Error())})
 			}
 		})
 	}
@@ -318,17 +318,17 @@ func (a *Connections) CloseMCP(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// mcpCloseError 保留错误链，同时只让脱敏后的说明进入 SDK 日志。
-type mcpCloseError struct {
+// CleanupError 保留错误链，同时只让脱敏后的说明进入 SDK 日志。
+type CleanupError struct {
 	cause error
 	safe  string
 }
 
 // Error 返回调用方可显示的错误说明。
-func (e *mcpCloseError) Error() string { return e.safe }
+func (e *CleanupError) Error() string { return e.safe }
 
 // Unwrap 返回原始失败原因以保留错误码和取消语义。
-func (e *mcpCloseError) Unwrap() error { return e.cause }
+func (e *CleanupError) Unwrap() error { return e.cause }
 
 type mcpHeaders struct {
 	headers  []secretPair

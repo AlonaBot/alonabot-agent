@@ -2,35 +2,33 @@ package handler
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"net/http"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/agent"
-	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
-	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
-	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/ai/rerank"
-	"github.com/AlonaBot/AlonaBot/sdk/ai/speech"
-	"github.com/AlonaBot/AlonaBot/sdk/component"
-	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
-	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
+	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
+	"github.com/AlonaBot/alonabot-agent/internal/api"
 	"github.com/AlonaBot/alonabot-agent/internal/compression"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/conversation"
+	"github.com/AlonaBot/alonabot-agent/internal/dispatch"
+	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
+	"github.com/AlonaBot/alonabot-agent/internal/generation"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
+	"github.com/AlonaBot/alonabot-agent/internal/lifecycle"
 	"github.com/AlonaBot/alonabot-agent/internal/mcp"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
+	"github.com/AlonaBot/alonabot-agent/internal/messaging"
+	"github.com/AlonaBot/alonabot-agent/internal/migration"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
-	"github.com/AlonaBot/alonabot-agent/internal/pages"
+	"github.com/AlonaBot/alonabot-agent/internal/modelservice"
 	"github.com/AlonaBot/alonabot-agent/internal/personas"
-	"github.com/AlonaBot/alonabot-agent/internal/runtime"
-	"github.com/AlonaBot/alonabot-agent/internal/runtime/turn"
+	runservice "github.com/AlonaBot/alonabot-agent/internal/run"
 	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tasks"
+	"github.com/AlonaBot/alonabot-agent/internal/tasks/scheduled"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
+	"github.com/AlonaBot/alonabot-agent/internal/tools/approval"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
+	"github.com/AlonaBot/alonabot-agent/internal/turn"
 	"gorm.io/gorm"
 )
 
@@ -57,105 +55,115 @@ func Register(p *sdk.Plugin) {
 	}
 	coordinator := &compression.Coordinator{Configuration: configuration, Models: registry, Memory: store}
 	dispatcher := &hooks.Dispatcher{Models: registry}
-	engine := &runtime.Engine{Configuration: configuration, Models: registry, Memory: store, Skills: directory, Personas: personaStore, Hooks: dispatcher, Compression: coordinator, Operations: operations}
-	router := &pages.Router{ResetRuns: engine.Turns.ResetRuns, TaskRuns: &engine.TaskRuns, Memory: store, Skills: directory, Personas: personaStore, MCP: connections}
+	queues := &dispatch.Queues{}
+	taskRuns := &tasks.Runs{}
+	machine := flow.Machine{}
+	inputs := messaging.InputReader{Images: store}
+	turns := turn.New(configuration, registry, store, queues, coordinator.Estimate, inputs, builtin.ShellAvailable)
+	generator := &generation.Service{Configuration: configuration, Models: registry, Hooks: dispatcher, ReadTokenImage: store.ReadTokenImage}
+	policy := &approval.Policy{Models: registry, Caption: generator, Sanitize: operations.Sanitize}
 
-	// 2. 保留已发布迁移编号与数据库表名。
-	gormdb.Migrations(p, []gormdb.Migration{
-		{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &personas.Persona{})
-		}},
-		{ID: 2, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.MemoryRecord{})
-		}},
-		{ID: 3, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&mcp.ManagedMCPServer{})
-		}},
-		{ID: 4, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&models.ModelCapability{})
-		}},
-		{ID: 5, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
-		}},
-		// 6 在已有 chat_settings 表上补加最近使用的模型列，旧行取空字符串。
-		{ID: 6, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
-		}},
-		// 7 为已完成迁移 6 的会话补加按模型保存的思考等级。
-		{ID: 7, Up: func(ctx context.Context, tx *gorm.DB) error {
-			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{})
-		}},
-		{ID: 8, Up: func(ctx context.Context, tx *gorm.DB) error {
-			if err := tx.WithContext(ctx).AutoMigrate(&memory.BusyPreference{}, &memory.MemoryRecord{}, &turn.Interruption{}); err != nil {
+	// 2. 在实例内绑定历史、工具和压缩依赖，调用方只接收各自需要的操作。
+	window := func(ctx context.Context, db *gorm.DB, key string, generation uint64, values sdkconfig.Config, history []memory.Entry, images map[uint64]memory.Image) (*compression.Context, error) {
+		return compression.NewCompressionContext(coordinator, ctx, db, key, generation, values, history, images)
+	}
+	listTools := func(c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
+		return builtin.ListTools(operations, c, target, actor, available, taskRuns.ForSession(c, actor))
+	}
+	responses := &conversation.Responses{
+		CheckSession:    turn.CheckSession,
+		NewMessageRound: inputs.NewMessageRound,
+		Models:          registry,
+		Memory:          store,
+		Personas:        personaStore,
+		Skills:          directory,
+		Hooks:           dispatcher,
+		Compression:     coordinator,
+		Window:          window,
+		ListTools:       listTools,
+		Approval:        policy,
+		Media:           generator,
+	}
+	chat := &conversation.Service{
+		Responses: responses,
+		Executor:  machine,
+		Inputs:    queues,
+		Turns:     turns,
+	}
+	submissions := turn.Submissions{Service: turns, Executor: machine, Rounds: responses}
+	jobs := &scheduled.Service{
+		ResolveTelegramTaskSID: messaging.ResolveTelegramTaskSID,
+		CheckSession:           turn.CheckSession,
+		NewMessageRound:        inputs.NewMessageRound,
+		Executor:               machine,
+		TaskRuns:               taskRuns,
+		Acquire:                queues.Acquire,
+		Memory:                 store,
+		Models:                 registry,
+		Personas:               personaStore,
+		Skills:                 directory,
+		Hooks:                  dispatcher,
+		Compression:            coordinator,
+		Window:                 window,
+		ListTools:              listTools,
+	}
+	runs := &runservice.Service{
+		Share:          generation.Share,
+		Executor:       machine,
+		ReadTokenImage: store.ReadTokenImage,
+		Sanitize:       registry.Sanitize,
+		Generate:       generator,
+		Hooks:          dispatcher,
+		Operations:     operations,
+		Approval:       policy,
+	}
+
+	// 3. 注册迁移和生命周期，加载时原位更新共享配置与模型目录。
+	migration.Register(p)
+	services := lifecycle.Services{
+		SweepWorkspace: memory.SweepWorkspace,
+		Models:         registry,
+		Personas:       personaStore,
+		Skills:         directory,
+		Connections:    connections,
+		Operations:     operations,
+		Turns:          submissions,
+		Load: func(ctx context.Context, parsed config.Configuration) error {
+			loaded, err := models.New(ctx, parsed)
+			if err != nil {
 				return err
 			}
-			if err := tx.WithContext(ctx).Exec("DROP TABLE IF EXISTS model_usage").Error; err != nil {
-				return err
-			}
-			return tx.WithContext(ctx).Exec("DROP TABLE IF EXISTS conversation_record").Error
-		}},
-	})
-	p.OnStart(func(ctx context.Context) error {
-		parsed, err := config.ReadConfiguration(p.Config())
-		if err != nil {
-			return err
-		}
-		loaded, err := models.New(ctx, parsed)
-		if err != nil {
-			return err
-		}
-		*configuration, *registry = parsed, loaded
-		coordinator.Reset()
-		personaStore.SetBasePersona(p.Config().String("default_persona"))
-		if name := personaStore.GetBasePersona(); name != "" {
-			if _, err := personaStore.PersonaPrompt(ctx, name); err != nil {
-				return fmt.Errorf("default_persona: %w", err)
-			}
-		}
-		directory.Start(p.Config().Dict(skills.EnabledConfigKey))
-		connections.Reset(configuration.MCPServers)
-		operations.Reset()
-		return nil
-	})
-	stopSweep := func() {}
-	p.OnActivated(func(ctx context.Context) {
-		var sweep context.Context
-		sweep, stopSweep = context.WithCancel(context.Background())
-		go memory.SweepWorkspace(sweep, component.DataDir(ctx))
-		registry.Activate(ctx)
-		engine.Turns.Recover(ctx)
-		operations.PublishOperations(ctx)
-	})
-	p.OnStop(func(ctx context.Context) error {
-		stopSweep()
-		registry.Stop()
-		return errors.Join(engine.Turns.Stop(ctx), connections.CloseMCP(ctx))
-	})
+			*configuration, *registry = parsed, loaded
+			coordinator.Reset()
+			return nil
+		},
+	}
+	services.Register(p)
 
-	// 3. 登记交互与后台入口，全部复用相同领域对象。
-	engine.RegisterCommands(p)
-	engine.RegisterConversation(p)
-	engine.RegisterTurns(p)
-	p.HTTP(http.MethodPost, "/models/discover").Permission(request.WebUI).Handle(http.HandlerFunc(registry.DiscoverModels))
-	p.HTTP(http.MethodGet, "/models/capabilities").Permission(request.WebUI).Handle(http.HandlerFunc(registry.Capabilities))
-	p.HTTP(http.MethodPost, "/models/capabilities/sync").Permission(request.WebUI).Handle(http.HandlerFunc(registry.SyncCapabilities))
-	p.HTTP(http.MethodGet, "/models/catalog/search").Permission(request.WebUI).Handle(http.HandlerFunc(registry.SearchCatalog))
-	p.HTTP(http.MethodPost, "/models/test").Permission(request.WebUI).Handle(http.HandlerFunc(registry.TestModel))
-	p.HTTP(http.MethodPost, "/providers/keys/test").Permission(request.WebUI).Handle(http.HandlerFunc(registry.TestProviderKeys))
-	p.OnTask(tasks.AgentTask).Handle(engine.Scheduled)
-	// 记忆系统完善中，暂时移除记忆工具声明，保留底层实现以便后续恢复。
-	// builtin.RegisterMemory(p)
-	p.RPC(agent.RunService).Permission(caller.Any).Reentrant().Handle(engine.Run)
-	p.RPCStream(agent.RunStreamService).Permission(caller.Any).Reentrant().Handle(engine.RunStream)
-	p.RPC(agent.ContextService).Permission(caller.Any).Reentrant().Handle(engine.Context)
-	p.RPC(llm.GenerateService).Permission(caller.Any).Reentrant().Handle(engine.Generate)
-	p.RPCStream(llm.GenerateStreamService).Permission(caller.Any).Reentrant().Handle(engine.GenerateStream)
-	p.RPC(embedapi.Service).Permission(caller.Any).Reentrant().Handle(engine.Embed)
-	p.RPC(speech.TranscribeService).Permission(caller.Any).Reentrant().Handle(engine.Transcribe)
-	p.RPC(speech.SynthesizeService).Permission(caller.Any).Reentrant().Handle(engine.Synthesize)
-	p.RPC(rerank.Service).Permission(caller.Any).Reentrant().Handle(engine.Rerank)
-	p.RPC(decide.Service).Permission(caller.Any).Reentrant().Handle(engine.Decide)
+	// 4. 命令、事件、服务和管理页共用同一轮次登记表。
+	routes := inputRoutes{ContinueInput: queues.ContinueInput, Converse: chat.Converse}
+	registerCommands(p,
+		settingsCommands{
+			Models: registry, Memory: store, Personas: personaStore, ResetRuns: turns.ResetRuns,
+			SetAgent: personas.SetAgent, SetProfile: personas.SetProfile, ProfileError: personas.ProfileError,
+		},
+		controls{inputRoutes: routes, Control: turns.Control, StopRun: turns.StopRun, BusyPolicy: turns.BusyPolicy},
+		queries{OwnTask: turns.OwnTask, Models: registry, Memory: store, Window: window, Estimate: coordinator.Estimate},
+		compaction{
+			Models: registry, Memory: store, Hooks: dispatcher, Personas: personaStore, Skills: directory,
+			Window: window, ListTools: listTools, Estimate: coordinator.Estimate, NewMessageRound: inputs.NewMessageRound,
+		},
+	)
+	registerEvents(p, routes, registry.Model, turns.InWindow, jobs.Scheduled)
+	api.RegisterTurns(p, turns, submissions)
+	api.RegisterRuns(p, runs, responses)
+	api.RegisterModels(p, generator, &modelservice.Service{Configuration: configuration, Models: registry, Media: generator, Share: generation.Share})
+	api.RegisterModelHTTP(p, registry)
 	p.ConfigOptions(models.ModelsServiceName, registry.Models)
 	p.ConfigOptions("personas", personaStore.PersonaOptions)
-	router.RegisterPages(p)
+	api.RegisterPersonaHTTP(p, personaStore)
+	api.RegisterMCPHTTP(p, connections)
+	api.RegisterSkillHTTP(p, directory)
+	api.RegisterTaskHTTP(p, taskRuns)
+	api.RegisterMemoryHTTP(p, store, turns.ResetRuns)
 }

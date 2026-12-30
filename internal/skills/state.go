@@ -3,6 +3,7 @@ package skills
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -58,6 +59,11 @@ func setDisabled(managedDir, name string, off bool) error {
 	} else {
 		delete(disabled, name)
 	}
+	return writeDisabled(managedDir, disabled)
+}
+
+// writeDisabled 原子发布完整停用状态。
+func writeDisabled(managedDir string, disabled map[string]bool) error {
 	content, err := json.MarshalIndent(disabledState{Disabled: slices.Sorted(maps.Keys(disabled))}, "", "  ")
 	if err != nil {
 		return err
@@ -70,14 +76,41 @@ func setDisabled(managedDir, name string, off bool) error {
 	return os.Rename(temporary, disabledFile(managedDir))
 }
 
-// renameDisabled 把停用状态从旧名称移到新名称。
-func renameDisabled(managedDir, from, to string) error {
-	disabled, err := readDisabled(managedDir)
-	if err != nil || !disabled[from] {
-		return err
+// publishRename 返回最后一次确认的停用集合，清理或补偿失败时保留两个名称。
+func publishRename(dir, from, to string, publish func() error) (map[string]bool, error) {
+	disabled, err := readDisabled(dir)
+	if err != nil {
+		return nil, err
 	}
-	if err := setDisabled(managedDir, to, true); err != nil {
-		return err
+	if !disabled[from] {
+		return disabled, publish()
 	}
-	return setDisabled(managedDir, from, false)
+
+	// 1. 两个文件无法一起替换，正文发布前先保护两个名称。
+	added := !disabled[to]
+	if added {
+		disabled[to] = true
+		if err := writeDisabled(dir, disabled); err != nil {
+			return nil, err
+		}
+	}
+
+	// 2. 成功时清理旧名，失败时仅撤回本次新增的停用记录。
+	publishErr := publish()
+	remove := from
+	if publishErr != nil {
+		if !added {
+			return disabled, publishErr
+		}
+		remove = to
+	}
+	next := maps.Clone(disabled)
+	delete(next, remove)
+	if err := writeDisabled(dir, next); err != nil {
+		if publishErr != nil {
+			return disabled, errors.Join(ErrPartialChange, publishErr, fmt.Errorf("restore disabled skills: %w", err))
+		}
+		return disabled, errors.Join(ErrPartialChange, fmt.Errorf("remove previous disabled skill name: %w", err))
+	}
+	return next, publishErr
 }

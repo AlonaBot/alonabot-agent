@@ -22,8 +22,8 @@ func (t Tool) review(ctx context.Context, raw string, effect toolapi.Effect) (st
 	if !t.confirm || t.Review == nil {
 		return "", nil
 	}
-	if t.peer != nil {
-		raw = t.peer.Config.Sanitize(raw)
+	if t.mcp != nil {
+		raw = t.mcp.sanitize(raw)
 	}
 	summary := t.summarize(raw, argumentSummaryLimit)
 	if strings.HasSuffix(summary, "…") {
@@ -40,22 +40,17 @@ func (t Tool) review(ctx context.Context, raw string, effect toolapi.Effect) (st
 type Approval func(summary string, effect toolapi.Effect, force bool) error
 
 // approval 仅在校验完成、即将请求 Core 授权时记录等待，授权结果与后续执行结果独立。
-func (t Tool) approval(ctx context.Context) Approval {
+func (t Tool) approval(ctx context.Context, run Events) Approval {
 	return func(summary string, effect toolapi.Effect, force bool) error {
 		force = force || t.forceConfirm
-		authorize := toolapi.Authorize
-		if force {
-			authorize = toolapi.RequireConfirmation
-		}
 		if !force && !t.confirm {
-			return authorize(ctx, t.original, summary, effect)
+			return toolapi.Authorize(ctx, t.original, summary, effect)
 		}
-		run := records.From(ctx)
 		start, id := time.Now(), rand.Text()
 		run.Send(start, execution.Report{Stage: "confirmation", Name: id, Status: "waiting_confirmation"})
 		var err error
 		if force {
-			err = authorize(ctx, t.original, summary, effect)
+			err = toolapi.RequireConfirmation(ctx, t.original, summary, effect)
 		} else {
 			var model string
 			model, err = t.review(ctx, summary, effect)
@@ -76,16 +71,21 @@ func approvalStatus(err error) string {
 	return records.Status(err)
 }
 
+// Events 接收一次调用及其确认阶段的执行记录。
+type Events interface {
+	Send(time.Time, execution.Report)
+}
+
 // report 从执行出口的原始错误判断是否跳过或失去结果，完整参数和结果独立于历史摘要。
-func (t Tool) report(run *records.Run, start time.Time, args json.RawMessage, result, preview string, err error) {
+func (t Tool) report(run Events, start time.Time, args json.RawMessage, result, preview string, err error) {
 	body := &execution.Body{Arguments: string(args), Result: result}
 	e := execution.Report{Stage: "tool", Preview: preview, Name: t.original, Status: "executed", Body: body}
 	if err != nil {
 		code := errcode.Of(err)
 		e.ErrorCode = code.String()
 		body.Error = err.Error()
-		if t.peer != nil {
-			body.Error = t.peer.Config.Sanitize(body.Error)
+		if t.mcp != nil {
+			body.Error = t.mcp.sanitize(body.Error)
 		}
 		e.Status = "failed"
 		switch {

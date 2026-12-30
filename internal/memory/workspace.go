@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
-	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 const (
@@ -42,7 +40,7 @@ func attachmentPrefix(session string) string {
 }
 
 // SaveAttachment 将附件写入会话的独立目录并返回绝对路径，只保留原文件名的扩展名。写入失败时删除该目录。
-func SaveAttachment(ctx context.Context, session, filename string, content io.Reader) (string, error) {
+func (*Store) SaveAttachment(ctx context.Context, session, filename string, content io.Reader) (string, error) {
 	root, err := Workspace(ctx)
 	if err != nil {
 		return "", err
@@ -142,16 +140,4 @@ func lastChange(root string) (time.Time, error) {
 		return err
 	})
 	return latest, err
-}
-
-// ReadImageFile 读取 Core 主机上的图片，相对路径以 Shell 的工作目录为准。
-func ReadImageFile(ctx context.Context, path string) (provider.Image, error) {
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(workspaceDir(componentapi.DataDir(ctx)), path)
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return provider.Image{}, fmt.Errorf("read image file: %w", err)
-	}
-	return decodeImage(content, "")
 }

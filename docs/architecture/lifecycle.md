@@ -2,6 +2,8 @@
 
 [架构](README.md) · [文档目录](../README.zh-CN.md)
 
-从 [Register](../../internal/handler/register.go) 跟踪装配。`OnStart` 先用 `config.ReadConfiguration` 校验配置，再由 `models.New` 构建模型目录。两步都成功后才更新共享配置和 `models.Registry`，随后重置压缩估算并调用 `PersonaPrompt`。人格缺失时记录警告，使用默认系统提示词继续启动；其他读取错误仍中止启动。删除人格只删除本地记录，更名才更新 Core 引用。
+[handler.Register](../../internal/handler/register.go) 绑定配置迁移，按[迁移清单](../../internal/migration/register.go)登记数据库迁移，再由 [lifecycle.Services.Register](../../internal/lifecycle/register.go) 注册三个回调。
 
-随后启动技能目录，重置 MCP 连接与操作上报状态。OnActivated 调用 PublishOperations，先上报内置工具，再随 MCP 发现更新。`OnStop` 先调用 `turn.Service.Stop` 停止轮次，再调用 `CloseMCP` 关闭连接，合并返回两步的错误。排查启动正常但工具缺失时分别核对激活、连接发现和上报结果。
+1. `OnStart` 校验配置并构建模型目录。两步都成功后才更新实例共享的配置和目录，重置压缩估算。随后检查默认人格，启动技能目录，重置 MCP 连接和工具上报状态。
+2. `OnActivated` 启动装配时传入的 `memory.SweepWorkspace` 和模型能力同步，调用 `turn.Submissions.Recover` [恢复中断轮次](../concepts/conversation.md#轮次收尾)，再发布工具目录。排查工具缺失时分别核对首次上报、MCP 发现和后续更新。
+3. `OnStop` 取消工作区清理，停止模型能力同步与轮次，关闭 MCP 连接。轮次停止与连接关闭的错误合并返回。

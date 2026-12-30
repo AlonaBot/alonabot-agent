@@ -248,11 +248,15 @@ func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []Oper
 	})
 }
 
-// MemoryText 按目标作用域读取并连接记忆条目，关闭记忆时返回空文本。
-func MemoryText(ctx context.Context, db *gorm.DB, c interface {
+// ReadContext 提供读取聊天笔记和用户档案所需的可信身份与配置。
+type ReadContext interface {
+	context.Context
 	chatIdentity
 	Config() config.Config
-}, target string) (string, error) {
+}
+
+// MemoryText 按目标作用域读取并连接记忆条目，关闭记忆时返回空文本。
+func (*Store) MemoryText(c ReadContext, db *gorm.DB, target string) (string, error) {
 	if !c.Config().Bool("memory_enabled") {
 		return "", nil
 	}
@@ -260,7 +264,7 @@ func MemoryText(ctx context.Context, db *gorm.DB, c interface {
 	if err != nil {
 		return "", err
 	}
-	record, err := readMemory(db.WithContext(ctx), scope)
+	record, err := readMemory(db.WithContext(c), scope)
 	if err != nil {
 		return "", err
 	}
@@ -283,25 +287,18 @@ func MemoryText(ctx context.Context, db *gorm.DB, c interface {
 	return strings.Join(record.Entries, "\n"), nil
 }
 
-// conversationMemoryIdentity 描述读取笔记与档案所需的会话身份。
-type conversationMemoryIdentity interface {
-	context.Context
-	chatIdentity
-	Config() config.Config
-}
-
 // ConversationMemory 在轮次开始时读取历史、聊天笔记和可选的发言人档案。
-func (a *Store) ConversationMemory(c conversationMemoryIdentity, db *gorm.DB, key string, readProfile bool) (history []Entry, notes, profile string, err error) {
-	history, err = ReadConversation(c, key)
+func (a *Store) ConversationMemory(c ReadContext, db *gorm.DB, key string, readProfile bool) (history []Entry, notes, profile string, err error) {
+	history, err = a.ReadConversation(c, key)
 	if err != nil || !c.Config().Bool("memory_enabled") {
 		return history, "", "", err
 	}
-	notes, err = MemoryText(c, db, c, ChatTarget)
+	notes, err = a.MemoryText(c, db, ChatTarget)
 	if err != nil {
 		return nil, "", "", err
 	}
 	if readProfile {
-		profile, err = MemoryText(c, db, c, UserTarget)
+		profile, err = a.MemoryText(c, db, UserTarget)
 	}
 	return history, notes, profile, err
 }

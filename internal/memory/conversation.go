@@ -56,7 +56,7 @@ func (e Entry) ModelText() string {
 }
 
 // ReadConversation 分页读取 Core 会话，按编辑回执重建可见正文，保留序号供压缩器选择范围。
-func ReadConversation(ctx context.Context, key string) ([]Entry, error) {
+func (*Store) ReadConversation(ctx context.Context, key string) ([]Entry, error) {
 	var recent []Entry
 	var from uint64
 	for {

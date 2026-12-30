@@ -47,6 +47,15 @@ func (a *Store) Settings(ctx context.Context, session string, db *gorm.DB) (Sett
 	return settings, nil
 }
 
+// generationSettings 在调用方持有会话锁期间核对代次，阻止旧轮次追加历史或检查点。
+func (a *Store) generationSettings(ctx context.Context, session string, db *gorm.DB, generation uint64) (Settings, error) {
+	settings, err := a.Settings(ctx, session, db)
+	if err == nil && settings.ResetGeneration != generation {
+		return Settings{}, ErrConversationReset
+	}
+	return settings, err
+}
+
 // RecordUsedModel 保存会话最近一次成功使用的模型名，只改该列并保留同一行的其他设置；空模型名不写入。
 func (a *Store) RecordUsedModel(ctx context.Context, db *gorm.DB, session, model string) error {
 	if model == "" {
@@ -119,7 +128,8 @@ func (a *Store) ResetConversation(c context.Context, session string, cancelOld f
 	lock := a.SessionLock(session)
 	lock.Lock()
 	defer lock.Unlock()
-	// 与轮次最终的代次核对和追加共用锁，清空后旧轮次只能跳过追加。
+
+	// 1. 先持久化新代次，再通知旧轮次退出。
 	var generation uint64
 	if err := a.updateSettingsFor(c, session, func(s *Settings) {
 		s.ResetGeneration++
@@ -128,6 +138,8 @@ func (a *Store) ResetConversation(c context.Context, session string, cancelOld f
 		return err
 	}
 	cancelOld(c, session, generation)
+
+	// 2. 清空历史后清理关联的图片和附件，合并本地清理错误。
 	if err := conversationapi.Clear(c, session); err != nil {
 		return fmt.Errorf("clear conversation: %w", err)
 	}

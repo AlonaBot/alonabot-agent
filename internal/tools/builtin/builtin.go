@@ -2,72 +2,163 @@
 //
 // # 包的组成
 //
-// [Operations] 列出本地策略键；[RegisterMemory] 登记私有入口；[ListTools] 构造基础目录；
-// [AddMessageTools] 绑定当前消息轮次；[EnableSearch] 按需登记延迟工具入口。
+// [Operations] 从各阶段声明提取上报规格。[ListTools] 绑定交互身份、技能和任务，
+// [AddMessageTools] 绑定消息能力，[EnableSearch] 按需登记延迟工具入口。
+// [NeedsMessageInstructions] 和 [PrepareHistory] 分别应用消息指引和历史规则。
 package builtin
 
 import (
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
-// Agent 自身执行的操作名，上报、策略查询和确认使用同一个值。
-const (
-	shellOperation = "agent/shell"
-	// renderImageOperation 控制向受限渲染服务提交文档。
-	renderImageOperation = "agent/render_image"
-	// viewImageOperation 控制模型主动查看本轮图片。
-	viewImageOperation = "agent/view_image"
-	// sendMessageOperation 保留富消息发送的 Core 策略键。
-	sendMessageOperation   = "agent/send_message"
-	deleteMessageOperation = "agent/delete_message"
-	editMessageOperation   = "agent/edit_message"
-	// MessageFormatOperation 保留消息格式查询的 Core 策略键。
-	MessageFormatOperation = "agent/get_message_format"
-	// loadSkillOperation 保留读取技能和执行技能脚本的 Core 策略键。
-	loadSkillOperation = "agent/load_skill"
-	// scheduleTaskOperation 保留创建任务的 Core 策略键。
-	scheduleTaskOperation = "agent/schedule_task"
-	// listTasksOperation 保留查询任务的 Core 策略键。
-	listTasksOperation = "agent/list_tasks"
-	// cancelTaskOperation 保留取消任务的 Core 策略键。
-	cancelTaskOperation = "agent/cancel_task"
+// declaration 只保存固定规格与构造入口。本轮的身份和资源由装配方传入。
+type declaration[T any] struct {
+	spec toolapi.OperationSpec
+	bind func(toolapi.OperationSpec, T) tools.Tool
+}
+
+// 各组按模型取得工具的顺序排列。Shell 与外部工具一起命名，其余组在命名后追加。
+var (
+	taskTools    = [...]declaration[taskBinding]{scheduleTaskTool, listTasksTool, cancelTaskTool}
+	messageTools = [...]messageTool{viewImageTool, renderImageTool, deleteMessageTool, editMessageTool, sendMessageTool, getMessageFormatTool}
 )
 
-// Operations 列出不依赖外部连接的操作。
-var Operations = []toolapi.OperationSpec{
-	{Name: renderImageOperation, Description: "Render a document as an image", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: viewImageOperation, Description: "Inspect images from the current turn", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: shellOperation, Description: "Run a shell command on the Agent host", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
-	{Name: sendMessageOperation, Description: "Send a message through the active adapter", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: deleteMessageOperation, Description: "Delete a message", DefaultPolicy: toolapi.DefaultConfirm, Effect: toolapi.Destructive},
-	{Name: editMessageOperation, Description: "Edit a message", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: MessageFormatOperation, Description: "Read the message formats supported by the adapter", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: loadSkillOperation, Description: "Read installed skills and run their scripts", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
-	{Name: scheduleTaskOperation, Description: "Create a scheduled task", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: listTasksOperation, Description: "List scheduled tasks", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: cancelTaskOperation, Description: "Cancel a scheduled task", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+// Operations 供装配层注入 Reporter，搜索入口和私有记忆入口各自独立登记。
+var Operations = operationSpecs()
+
+func operationSpecs() []toolapi.OperationSpec {
+	specs := []toolapi.OperationSpec{shell.spec, skillTool.spec}
+	for _, tool := range taskTools {
+		specs = append(specs, tool.spec)
+	}
+	for _, tool := range messageTools {
+		specs = append(specs, tool.spec)
+	}
+	return specs
+}
+
+// Reporter 汇总当前身份可访问的工具，为早期本地工具分配可读名称。
+type Reporter interface {
+	ListTools(tools.DiscoveryContext, string, bool, ...tools.Tool) (tools.Catalog, error)
 }
 
 // ListTools 按交互身份加入 Shell，再为已发现的目录登记技能和任务工具。
-func ListTools(reporter *tools.Reporter, c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
-	if err := config.ValidateToolLimits(c.Config()); err != nil {
+func ListTools(reporter Reporter, c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill, service taskService) (tools.Catalog, error) {
+	// 1. 仅交互管理员参与 Shell 的名称分配。
+	values := c.Config()
+	if err := config.ValidateToolLimits(values); err != nil {
 		return tools.Catalog{}, err
 	}
-	seconds := c.Config().Int("command_timeout_seconds")
+	seconds := values.Int("command_timeout_seconds")
 	interactive := actor.Creator.User != ""
+	allowShell := interactive && actor.Admin
 	var local []tools.Tool
-	if interactive && actor.Admin {
-		local = append(local, shellTool(seconds))
+	if allowShell {
+		local = append(local, shell.bind(shell.spec, shellBinding{workspace: memory.Workspace, seconds: seconds}))
 	}
 	catalog, err := reporter.ListTools(c, target, interactive, local...)
 	if err != nil {
 		return catalog, err
 	}
-	addSkillTool(&catalog, available, interactive && actor.Admin, seconds)
-	addTaskTools(c, actor, &catalog)
+
+	// 2. 绑定已发布的技能快照和本轮任务目标。
+	if len(available) != 0 {
+		catalog.AddLocal(skillTool.bind(skillTool.spec, skillBinding{
+			find:  func(name string) (skillFiles, error) { return skills.Find(available, name) },
+			shell: allowShell, seconds: seconds,
+		}))
+	}
+	binding := taskBinding{
+		admin: actor.Admin, session: actor.Target.SID,
+		timezone: func() string { return c.Config().String("timezone") },
+		service:  service,
+	}
+	for _, tool := range taskTools {
+		catalog.AddLocal(tool.bind(tool.spec, binding))
+	}
 	return catalog, nil
+}
+
+// taskService 的创建者、会话和取消登记表均来自同一轮次。
+type taskService interface {
+	Schedule(tasks.Trigger, string, string) (string, error)
+	List() (string, error)
+	Cancel(string) error
+}
+
+type taskBinding struct {
+	admin    bool
+	session  string
+	timezone func() string
+	service  taskService
+}
+
+// MessageRound 提供当前目标的消息和图片能力，引用仅在同一账号内传递。
+type MessageRound interface {
+	imageViewer
+	imageRenderer
+	messageSender
+	formatReader
+	messageEditor
+	messageDeleter
+	CanChangeMessages(string) bool
+	RememberMessages(string, []string)
+	EnableFormatRestoration(toolapi.Policy)
+}
+
+type messageTool struct {
+	spec         toolapi.OperationSpec
+	bind         func(toolapi.OperationSpec, MessageRound, *tools.Catalog) tools.Tool
+	needsRefs    bool
+	bodyToolName string // 含候选正文的模型名，工具被隐藏时 Unknown 将它用作原始名称。
+}
+
+const targetInstructions = " Use only full message_refs from the current event, readable quote, confirmed delivery or the declared top-level alonabot_message_refs array of a successful chat action. Verify the sender and content first. Query history if unclear, then ask the user if still ambiguous. Never guess IDs or retry unknown results."
+
+// AddMessageTools 先绑定目标引用和格式恢复策略，再按声明顺序加入本轮工具。
+func AddMessageTools(r MessageRound, catalog *tools.Catalog) {
+	// 1. 仅接受当前账号的动作回执，按本轮策略恢复格式。
+	canChange := r.CanChangeMessages(catalog.AccountID)
+	if canChange {
+		catalog.BindMessageRefs(r.RememberMessages)
+	}
+	r.EnableFormatRestoration(catalog.Policy(MessageFormatOperation))
+
+	// 2. 渲染能力在构建发送定义前启用，以便列出生成图片的来源。
+	for _, tool := range messageTools {
+		if tool.needsRefs && !canChange {
+			continue
+		}
+		catalog.AddLocal(tool.bind(tool.spec, r, catalog))
+	}
+}
+
+// NeedsMessageInstructions 按钩子筛选后仍可调用的原始操作键判断是否提示消息引用规则。
+func NeedsMessageInstructions(catalog interface{ Contains(string) bool }) bool {
+	for _, tool := range messageTools {
+		if tool.needsRefs && catalog.Contains(tool.spec.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// PrepareHistory 在写入历史前按操作键或未知调用的原始模型名清除候选正文，保留其他来源的同名记录。
+func PrepareHistory(calls []memory.ToolCallRecord) {
+	for i := range calls {
+		for _, tool := range messageTools {
+			if tool.bodyToolName == "" {
+				continue
+			}
+			if calls[i].OriginalName == tool.spec.Name || calls[i].OriginalName == tool.bodyToolName {
+				calls[i].ArgsSummary = ""
+				break
+			}
+		}
+	}
 }

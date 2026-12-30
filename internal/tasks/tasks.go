@@ -13,10 +13,7 @@ import (
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 )
 
-const (
-	minimumTaskInterval = 60 * time.Second
-	agentTaskName       = "agent"
-)
+const agentTaskName = "agent"
 
 var (
 	// AgentTask 固定后台 Agent 任务的声明与业务载荷。
@@ -48,13 +45,41 @@ type taskListing struct {
 	decodeError error
 }
 
+type listedSchedule struct {
+	At       *time.Time `json:"at,omitempty"`
+	Interval int64      `json:"interval_seconds,omitempty"`
+	Cron     string     `json:"cron,omitempty"`
+	Timezone string     `json:"timezone,omitempty"`
+	NextAt   *time.Time `json:"next_at"`
+}
+
+// schedule 对工具和管理页使用相同的秒数与时间表示，省略周期任务的单次执行时间。
+func (task taskListing) schedule() listedSchedule {
+	schedule := listedSchedule{Interval: int64(task.Interval / time.Second), Cron: task.Cron, Timezone: task.Timezone, NextAt: task.NextAt}
+	if !task.At.IsZero() {
+		schedule.At = &task.At
+	}
+	return schedule
+}
+
 // Actor 固定本轮任务工具使用的可信用户、管理员身份及目标能力。
 type Actor struct {
-	Runs         *Runs
 	Creator      Creator
 	Target       agentmessaging.Target
 	Admin        bool
 	Capabilities []message.Capability
+}
+
+// Session 将本轮任务操作限定在可信目标内，取消时与管理页共用在途登记表。
+type Session struct {
+	ctx   context.Context
+	actor Actor
+	runs  *Runs
+}
+
+// ForSession 绑定本次工具发现的调用身份，仅供当前轮次使用。
+func (r *Runs) ForSession(ctx context.Context, actor Actor) Session {
+	return Session{ctx: ctx, actor: actor, runs: r}
 }
 
 // readAgentTasks 保留完整任务列表及逐条业务解码错误，使损坏任务仍可管理。
@@ -76,7 +101,8 @@ func readAgentTasks(ctx context.Context) ([]taskListing, error) {
 }
 
 // Schedule 将可信创建者和目标能力写入任务载荷，返回 Core 分配的任务键。
-func Schedule(c context.Context, actor Actor, trigger Trigger, name, prompt string) (string, error) {
+func (s Session) Schedule(trigger Trigger, name, prompt string) (string, error) {
+	actor := s.actor
 	args := ScheduledPrompt{Name: name, Creator: actor.Creator, Target: actor.Target, Prompt: prompt, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	for _, capability := range actor.Capabilities {
 		if capability.Name == "message.send" && capability.Supported && capability.TextLimit != nil {
@@ -84,34 +110,27 @@ func Schedule(c context.Context, actor Actor, trigger Trigger, name, prompt stri
 			args.Target.TextUnit = capability.TextLimit.Unit
 		}
 	}
-	return createTask(c, trigger, args)
+	return createTask(s.ctx, trigger, args)
 }
 
 // List 列出目标会话的可解码任务及下一次执行时间。
-func List(c context.Context, target agentmessaging.Target) (string, error) {
-	instances, err := readAgentTasks(c)
+func (s Session) List() (string, error) {
+	instances, err := readAgentTasks(s.ctx)
 	if err != nil {
 		return "", err
 	}
 	type listedTask struct {
-		ID       string     `json:"id"`
-		Name     string     `json:"name,omitempty"`
-		Prompt   string     `json:"prompt"`
-		At       *time.Time `json:"at,omitempty"`
-		Interval int64      `json:"interval_seconds,omitempty"`
-		Cron     string     `json:"cron,omitempty"`
-		Timezone string     `json:"timezone,omitempty"`
-		NextAt   *time.Time `json:"next_at"`
+		ID     string `json:"id"`
+		Name   string `json:"name,omitempty"`
+		Prompt string `json:"prompt"`
+		listedSchedule
 	}
 	tasks := []listedTask{}
 	for _, instance := range instances {
-		if instance.decodeError != nil || !instance.Target.MatchesSession(target.SID) {
+		if instance.decodeError != nil || !instance.Target.MatchesSession(s.actor.Target.SID) {
 			continue
 		}
-		task := listedTask{ID: instance.Key, Name: instance.Name, Prompt: instance.Prompt, Interval: int64(instance.Interval / time.Second), Cron: instance.Cron, Timezone: instance.Timezone, NextAt: instance.NextAt}
-		if !instance.At.IsZero() {
-			task.At = &instance.At
-		}
+		task := listedTask{ID: instance.Key, Name: instance.Name, Prompt: instance.Prompt, listedSchedule: instance.schedule()}
 		tasks = append(tasks, task)
 	}
 	encoded, err := json.Marshal(tasks)
@@ -119,14 +138,14 @@ func List(c context.Context, target agentmessaging.Target) (string, error) {
 }
 
 // Cancel 仅取消可解码且属于目标会话的任务，其他任务按未找到处理。
-func (r *Runs) Cancel(c context.Context, target agentmessaging.Target, id string) error {
-	instances, err := readAgentTasks(c)
+func (s Session) Cancel(id string) error {
+	instances, err := readAgentTasks(s.ctx)
 	if err != nil {
 		return err
 	}
 	for _, instance := range instances {
-		if instance.Key == id && instance.decodeError == nil && instance.Target.MatchesSession(target.SID) {
-			err := r.cancel(c, id)
+		if instance.Key == id && instance.decodeError == nil && instance.Target.MatchesSession(s.actor.Target.SID) {
+			err := s.runs.CancelByKey(s.ctx, id)
 			if errcode.Of(err) == errcode.NotFound {
 				return errcode.NotFound.New("task not found")
 			}
@@ -155,8 +174,8 @@ func (r *Runs) UserCancelled(key string) bool {
 	return requests.(*atomic.Int32).Load() > 0
 }
 
-// cancel 在 Core 发出协作取消前标记来源，失败只撤销本次请求。
-func (r *Runs) cancel(ctx context.Context, key string) error {
+// CancelByKey 供管理页或已验证目标的工具调用，在 Core 发出协作取消前标记来源，失败只撤销本次请求。
+func (r *Runs) CancelByKey(ctx context.Context, key string) error {
 	requests, running := r.active.Load(key)
 	if running {
 		requests.(*atomic.Int32).Add(1)

@@ -64,14 +64,50 @@ func cleanArchiveRelPath(raw string) (string, bool) {
 	return normalized, true
 }
 
+// archiveFiles 统一记录两种格式已接收的文件与解压字节数。
+type archiveFiles struct {
+	entries []archiveEntry
+	total   int64
+}
+
+// add 先检查路径与数量再打开内容，元数据文件不消耗限额。
+func (a *archiveFiles) add(name string, executable bool, open func() (io.ReadCloser, error)) error {
+	rel, ok := cleanArchiveRelPath(name)
+	if !ok {
+		return errcode.InvalidArgument.New("archive contains unsafe path: " + name)
+	}
+	if rel == "" {
+		return nil
+	}
+	if len(a.entries) >= skillArchiveMaxFiles {
+		return errcode.InvalidArgument.New("archive exceeds maximum file count")
+	}
+	reader, err := open()
+	if err != nil {
+		return err
+	}
+	content, readErr := io.ReadAll(io.LimitReader(reader, skillArchiveMaxFileBytes+1))
+	if err := errors.Join(readErr, reader.Close()); err != nil {
+		return err
+	}
+	if len(content) > skillArchiveMaxFileBytes {
+		return errcode.InvalidArgument.New("archive file exceeds size limit: " + rel)
+	}
+	a.total += int64(len(content))
+	if a.total > skillArchiveMaxTotalBytes {
+		return errcode.InvalidArgument.New("archive uncompressed size exceeds limit")
+	}
+	a.entries = append(a.entries, archiveEntry{relativePath: rel, content: content, executable: executable})
+	return nil
+}
+
 // readZipEntries 读取 ZIP 文件条目，校验路径、文件类别及解压限额。
 func readZipEntries(raw []byte) ([]archiveEntry, error) {
 	reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		return nil, errcode.InvalidArgument.New("invalid zip archive: " + err.Error())
 	}
-	var entries []archiveEntry
-	var totalBytes int64
+	var files archiveFiles
 	for _, file := range reader.File {
 		mode := file.Mode()
 		if mode&os.ModeSymlink != 0 {
@@ -80,34 +116,11 @@ func readZipEntries(raw []byte) ([]archiveEntry, error) {
 		if file.FileInfo().IsDir() {
 			continue
 		}
-		rel, ok := cleanArchiveRelPath(file.Name)
-		if !ok {
-			return nil, errcode.InvalidArgument.New("archive contains unsafe path: " + file.Name)
-		}
-		if rel == "" {
-			continue
-		}
-		if len(entries) >= skillArchiveMaxFiles {
-			return nil, errcode.InvalidArgument.New("archive exceeds maximum file count")
-		}
-		rc, err := file.Open()
-		if err != nil {
+		if err := files.add(file.Name, mode&0o111 != 0, file.Open); err != nil {
 			return nil, err
 		}
-		content, readErr := io.ReadAll(io.LimitReader(rc, skillArchiveMaxFileBytes+1))
-		if err := errors.Join(readErr, rc.Close()); err != nil {
-			return nil, err
-		}
-		if len(content) > skillArchiveMaxFileBytes {
-			return nil, errcode.InvalidArgument.New("archive file exceeds size limit: " + rel)
-		}
-		totalBytes += int64(len(content))
-		if totalBytes > skillArchiveMaxTotalBytes {
-			return nil, errcode.InvalidArgument.New("archive uncompressed size exceeds limit")
-		}
-		entries = append(entries, archiveEntry{relativePath: rel, content: content, executable: mode&0o111 != 0})
 	}
-	return entries, nil
+	return files.entries, nil
 }
 
 // readTarGzEntries 读取 gzip tar 文件条目，保留解压错误并校验路径与解压限额。
@@ -118,7 +131,7 @@ func readTarGzEntries(raw []byte) (entries []archiveEntry, readError error) {
 	}
 	defer func() { readError = errors.Join(readError, gz.Close()) }()
 	tr := tar.NewReader(gz)
-	var totalBytes int64
+	var files archiveFiles
 	for {
 		header, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -134,30 +147,11 @@ func readTarGzEntries(raw []byte) (entries []archiveEntry, readError error) {
 		default:
 			return nil, errcode.InvalidArgument.New("archive must contain only regular files and directories")
 		}
-		rel, ok := cleanArchiveRelPath(header.Name)
-		if !ok {
-			return nil, errcode.InvalidArgument.New("archive contains unsafe path: " + header.Name)
-		}
-		if rel == "" {
-			continue
-		}
-		if len(entries) >= skillArchiveMaxFiles {
-			return nil, errcode.InvalidArgument.New("archive exceeds maximum file count")
-		}
-		content, err := io.ReadAll(io.LimitReader(tr, skillArchiveMaxFileBytes+1))
-		if err != nil {
+		if err := files.add(header.Name, header.Mode&0o111 != 0, func() (io.ReadCloser, error) { return io.NopCloser(tr), nil }); err != nil {
 			return nil, err
 		}
-		if len(content) > skillArchiveMaxFileBytes {
-			return nil, errcode.InvalidArgument.New("archive file exceeds size limit: " + rel)
-		}
-		totalBytes += int64(len(content))
-		if totalBytes > skillArchiveMaxTotalBytes {
-			return nil, errcode.InvalidArgument.New("archive uncompressed size exceeds limit")
-		}
-		entries = append(entries, archiveEntry{relativePath: rel, content: content, executable: header.Mode&0o111 != 0})
 	}
-	return entries, nil
+	return files.entries, nil
 }
 
 // replaceSkillDirectory 覆盖安装时先移走旧目录，再将暂存目录移到原路径。
@@ -184,12 +178,12 @@ func replaceSkillDirectory(stageDir, targetDir, managedDir, skillName string, ov
 	}
 	if err := rename(stageDir, targetDir); err != nil {
 		if restoreErr := rename(backupDir, targetDir); restoreErr != nil {
-			return errors.Join(fmt.Errorf("publish skill directory: %w", err), fmt.Errorf("restore skill backup: %w", restoreErr))
+			return errors.Join(ErrPartialChange, fmt.Errorf("publish skill directory: %w", err), fmt.Errorf("restore skill backup: %w", restoreErr))
 		}
 		return fmt.Errorf("publish skill directory: %w", err)
 	}
 	if err := os.RemoveAll(backupDir); err != nil {
-		return fmt.Errorf("remove skill backup: %w", err)
+		return errors.Join(ErrPartialChange, fmt.Errorf("remove skill backup: %w", err))
 	}
 	return nil
 }

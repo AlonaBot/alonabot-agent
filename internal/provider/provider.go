@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 )
@@ -147,4 +148,18 @@ type Result struct {
 	StopReason StopReason // Provider 未给出时为空
 	Total      *Usage     // 重试层逐项汇总同一请求中进入 HTTP 客户端的尝试，任一次缺报的计数项为 nil。
 	Usage      *Usage     // Provider 未返回用量时为 nil
+}
+
+// UpdateUsage 仅覆盖本次事件明确报告的累计计数，保留零值。上游缺少整个用量对象时由调用方跳过。
+func (r *Result) UpdateUsage(delta Usage) {
+	if r.Usage == nil {
+		r.Usage = &delta
+		return
+	}
+	u := r.Usage
+	u.InputTokens = cmp.Or(delta.InputTokens, u.InputTokens)
+	u.OutputTokens = cmp.Or(delta.OutputTokens, u.OutputTokens)
+	u.ReasoningTokens = cmp.Or(delta.ReasoningTokens, u.ReasoningTokens)
+	u.CacheReadTokens = cmp.Or(delta.CacheReadTokens, u.CacheReadTokens)
+	u.CacheWriteTokens = cmp.Or(delta.CacheWriteTokens, u.CacheWriteTokens)
 }

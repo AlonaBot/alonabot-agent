@@ -1,17 +1,16 @@
 package models
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"maps"
-	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/AlonaBot/alonabot-agent/internal/config"
-	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -33,7 +32,8 @@ type catalogModel struct {
 	Type       string `json:"type"`
 }
 
-type catalogEntry struct {
+// CatalogEntry 包含目录中的完整模型路径、显示名、标准名和能力。
+type CatalogEntry struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Canonical string `json:"canonical_model_id"`
@@ -104,34 +104,36 @@ func scanCatalog(r io.Reader, visit func(catalogVendor) bool) error {
 }
 
 // entry 将供应商内的模型键转换为可手工指定的完整路径。
-func (v catalogVendor) entry(id string) catalogEntry {
+func (v catalogVendor) entry(id string) CatalogEntry {
 	m := v.Models[id]
-	return catalogEntry{v.ID + "/" + id, m.Name, m.Canonical, provider.Capabilities{ContextWindow: m.Limit.Context, MaxTokens: m.Limit.Output, InputModalities: modalities(m.Modalities.Input), ToolCall: m.Tool, StructuredOutput: m.Structured}}
+	return CatalogEntry{v.ID + "/" + id, m.Name, m.Canonical, provider.Capabilities{ContextWindow: m.Limit.Context, MaxTokens: m.Limit.Output, InputModalities: modalities(m.Modalities.Input), ToolCall: m.Tool, StructuredOutput: m.Structured}}
 }
 
 // SearchCatalog 按完整路径、显示名或标准名查找可供管理员选择的条目。
-func (a *Registry) SearchCatalog(w http.ResponseWriter, r *http.Request) {
-	q := normalize(r.URL.Query().Get("q"))
-	entries := []catalogEntry{}
+func (a *Registry) SearchCatalog(ctx context.Context, query string) ([]CatalogEntry, error) {
+	// 1. 优先读取缓存，首次下载由实例共享，各调用方独立等待。
 	select {
-	case <-r.Context().Done():
-		return
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-a.capabilities.ready:
 	}
 	file := a.capabilities.readCatalog()
 	if file == nil {
 		d := a.updateCatalog(nil)
 		select {
-		case <-r.Context().Done():
-			return
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		case <-d.done:
 			file = d.file
 		}
 		if file == nil {
-			agenthttpapi.WriteModelError(w, http.StatusBadGateway, d.err.Error())
-			return
+			return nil, d.err
 		}
 	}
+
+	// 2. 按供应商内的模型键排序，达到展示上限后停止扫描。
+	q := normalize(query)
+	entries := []CatalogEntry{}
 	err := file.scan(func(v catalogVendor) bool {
 		for _, id := range slices.Sorted(maps.Keys(v.Models)) {
 			e := v.entry(id)
@@ -144,11 +146,7 @@ func (a *Registry) SearchCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 		return true
 	})
-	if err != nil {
-		agenthttpapi.WriteModelError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	agenthttpapi.WriteModelJSON(w, http.StatusOK, map[string]any{"models": entries})
+	return entries, err
 }
 
 type catalogMatch struct {
@@ -162,15 +160,15 @@ type matcher struct {
 	base                       *url.URL
 	vendor, manual, id, suffix string
 	pathLength                 int
-	exact, short               map[string]catalogEntry
-	pinned                     catalogEntry
+	exact, short               map[string]CatalogEntry
+	pinned                     CatalogEntry
 }
 
 // newMatcher 为一个已配置模型保留原名和最后一段的独立候选集。
 func newMatcher(m Model) *matcher {
 	base, _ := url.Parse(m.Provider.keys[0].connection.BaseURL)
 	id := normalize(m.Model)
-	return &matcher{base: base, manual: normalize(m.CatalogEntry), id: id, suffix: id[strings.LastIndex(id, "/")+1:], pathLength: -1, exact: map[string]catalogEntry{}, short: map[string]catalogEntry{}}
+	return &matcher{base: base, manual: normalize(m.CatalogEntry), id: id, suffix: id[strings.LastIndex(id, "/")+1:], pathLength: -1, exact: map[string]CatalogEntry{}, short: map[string]CatalogEntry{}}
 }
 
 // collect 先按路径段选择最长的 API 前缀，同时只保留命中原名或末段的条目。
@@ -213,7 +211,7 @@ func (x *matcher) collect(v catalogVendor) {
 // resolve 按手工、供应商、全局原名、末段依次匹配；歧义停在当前层。
 func (x *matcher) resolve() catalogMatch {
 	result := catalogMatch{Candidates: []string{}}
-	choose := func(e catalogEntry, method string) catalogMatch {
+	choose := func(e CatalogEntry, method string) catalogMatch {
 		result.Entry = e.ID
 		result.Method = method
 		result.Values = e.Capabilities
@@ -235,7 +233,7 @@ func (x *matcher) resolve() catalogMatch {
 	if len(candidates) == 0 {
 		candidates, method = x.short, "global_suffix"
 	}
-	groups := map[string]catalogEntry{}
+	groups := map[string]CatalogEntry{}
 	for _, key := range slices.Sorted(maps.Keys(candidates)) {
 		e := candidates[key]
 		group := normalize(e.Canonical)

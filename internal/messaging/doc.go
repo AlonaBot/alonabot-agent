@@ -2,5 +2,5 @@
 //
 // # 包的组成
 //
-// [Round] 固定一轮目标与附件；[Target] 保留当前 SID 及旧任务地址；[Receipt] 保留实际物理回执。
+// [InputReader] 展开消息链并读取媒体。[Round] 固定一轮目标与附件；[Target] 保留当前 SID 及旧任务地址；[Receipt] 保留实际物理回执。
 package messaging

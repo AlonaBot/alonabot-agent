@@ -1,6 +1,9 @@
 package provider
 
-import "strings"
+import (
+	"encoding/base64"
+	"strings"
+)
 
 const (
 	// InlineLimit 按 Gemini 图片和视频文档的整请求 20 MB 上限扣除 Base64 的 4/3 膨胀，并为正文留余量。
@@ -55,4 +58,9 @@ func (m Message) Blocks() []Block {
 		blocks = append(blocks, Block{Text: m.Content})
 	}
 	return blocks
+}
+
+// DataURL 将图片按原始 MIME 与标准 Base64 编码为内联地址。
+func (a InlineAttachment) DataURL() string {
+	return "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(a.Bytes)
 }

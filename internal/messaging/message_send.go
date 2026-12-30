@@ -30,13 +30,6 @@ const (
 	selfMentionError = "cannot mention the bot itself; omit the mention or use another user's platform ID"
 )
 
-// 发送回执中可写入聊天历史的两种整体状态。
-const (
-	receiptAccepted = "accepted"
-	receiptUnknown  = "unknown"
-	receiptPartial  = "partial"
-)
-
 // AgentChoice 固定 Agent 选项按钮的动作标识。
 var AgentChoice = button.New[string]("agent.choice")
 
@@ -79,28 +72,6 @@ type messageNode struct {
 type messageButton struct {
 	Label string  `json:"label"`
 	URL   *string `json:"url"` // 省略时生成选项按钮；存在时生成链接按钮。
-}
-
-// Receipt 保留一条逻辑消息的完整物理投递状态、失败和已确认句柄。
-type Receipt struct {
-	Confirmed []string          `json:"-"` // SDK 汇总去重的已确认句柄，包括无法还原物理片段的部分成功。
-	Status    string            `json:"status"`
-	Parts     []messageDelivery `json:"parts"` // SDK 未返回结果时为空。
-	Error     string            `json:"error,omitempty"`
-}
-
-// Accepted 判断投递回执是否记录为全部接受。
-func (r Receipt) Accepted() bool { return r.Status == receiptAccepted }
-
-// messageDelivery 记录一次物理投递，片段下标沿用 SDK 回执。
-type messageDelivery struct {
-	Index             uint32   `json:"part_index"` // 物理投递的从零开始的序号。
-	Segments          []uint32 `json:"segments"`   // 从零开始；富消息发送时对应原始 parts，可一次覆盖多项。
-	Status            string   `json:"status"`
-	MessageReferences []string `json:"message_refs"`              // 仅包含平台确认返回 ID 后构造的完整句柄。
-	IDsUnavailable    bool     `json:"ids_unavailable,omitempty"` // 平台声明 ID 不可用，或 accepted 却没有返回 ID。
-	Error             string   `json:"error,omitempty"`
-	ResendSafe        bool     `json:"resend_safe,omitempty"` // 仅明确拒绝或尚未尝试的投递可补发。
 }
 
 // SendMessage 校验并提交一条富消息，保留各物理投递状态、回执及已发送历史。
@@ -156,22 +127,9 @@ func (r *Round) SendMessage(approve agenttools.Approval, rawParts []json.RawMess
 		result, err = r.conversation.Send(chain, sendapi.Options{KeepSegmentIndexes: true, ForwardConfig: true})
 	}
 	r.SendError = errors.Join(r.SendError, err)
-	receipt := SendReceipt(result, err)
-	summary := parts.summary()
-	delivery := SentDelivery(summary, result, err)
-	if receipt.Status == receiptPartial {
-		selected, _ := parts.accepted(receipt)
-		if len(selected) > 0 {
-			delivery.Accepted = selected.summary()
-		}
-	}
-	r.OnDelivery(delivery)
-	r.recordRich(parts, receipt)
-	// 投递错误已完整写入结构化回执，工具结果保持可直接解析的 JSON。
-	outcome := agenttools.TextResult(MessageJSON(receipt))
-	outcome.Details = json.RawMessage(outcome.Content[0].Text)
-	outcome.StructuredContent = outcome.Details
-	outcome.IsError = !receipt.Accepted()
+	delivery, receipt := sentDelivery(parts.summary(), result, err)
+	r.recordRich(parts, receipt, delivery)
+	outcome := receiptResult(receipt, !receipt.Accepted())
 	outcome.Terminate = terminate && receipt.Accepted()
 	return outcome, nil
 }
@@ -457,32 +415,4 @@ func (r *Round) messageReference(ref string) (string, error) {
 		return "", errcode.InvalidArgument.New("message_ref must belong to the current target and instance")
 	}
 	return id, nil
-}
-
-// SendReceipt 将实际发送结果与错误转换为完整物理回执。
-func SendReceipt(result *message.SendResult, err error) Receipt {
-	receipt := Receipt{Status: receiptUnknown, Parts: []messageDelivery{}}
-	if err != nil {
-		receipt.Error = err.Error()
-	}
-	if result == nil {
-		return receipt
-	}
-	receipt.Confirmed = result.Refs()
-	receipt.Status = map[message.SendStatus]string{message.SendAccepted: receiptAccepted, message.SendPartial: receiptPartial, message.SendRejected: "rejected", message.SendUnknown: "unknown"}[result.Status]
-	for _, part := range result.PartResults {
-		delivery := messageDelivery{Index: part.PartIndex, Segments: part.SegmentIndexes, Status: map[message.PartStatus]string{message.PartAccepted: receiptAccepted, message.PartRejected: "rejected", message.PartUnknown: "unknown", message.PartNotAttempted: "not_attempted"}[part.Status], MessageReferences: []string{}}
-		if part.Status == message.PartAccepted {
-			for _, id := range part.PlatformMessageIDs {
-				delivery.MessageReferences = append(delivery.MessageReferences, message.Ref(result.Session, id))
-			}
-		}
-		delivery.IDsUnavailable = part.MessageIDsUnavailable || part.Status == message.PartAccepted && len(delivery.MessageReferences) == 0
-		delivery.ResendSafe = part.Status == message.PartRejected || part.Status == message.PartNotAttempted
-		if part.Error != nil {
-			delivery.Error = part.Error.Error()
-		}
-		receipt.Parts = append(receipt.Parts, delivery)
-	}
-	return receipt
 }

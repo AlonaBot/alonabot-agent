@@ -26,9 +26,13 @@ func Markdown(s Sender, content string) error {
 	return nil
 }
 
+func singleLine(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
+}
+
 // InlineCode 将动态名称、模型或参数安全包裹为 CommonMark 行内代码，防止反引号或换行破坏语法。
 func InlineCode(text string) string {
-	clean := strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
+	clean := singleLine(text)
 	longest, current := 0, 0
 	for _, r := range clean {
 		if r == '`' {
@@ -58,7 +62,7 @@ func JoinInlineCodes(items []string, sep string) string {
 
 // Escape 转义动态普通文本中的 CommonMark 行内控制字符，并压平换行避免破坏块结构。
 func Escape(text string) string {
-	clean := strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
+	clean := singleLine(text)
 	var out strings.Builder
 	out.Grow(len(clean))
 	for _, r := range clean {

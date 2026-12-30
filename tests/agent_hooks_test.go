@@ -10,13 +10,27 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/AlonaBot/AlonaBot/plugintest"
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
-	agent "github.com/AlonaBot/alonabot-agent"
-	"github.com/AlonaBot/alonabot-agent/tests/modelservicecaller"
 )
+
+type hookLog struct {
+	mu       sync.Mutex
+	personas []string
+	outcomes []hook.RunOutcome
+}
+
+// before 只在第一轮向模型注入测试内容。
+func (l *hookLog) before(persona string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.personas = append(l.personas, persona)
+	return len(l.personas) == 1
+}
+func (l *hookLog) after(out hook.RunOutcome) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.outcomes = append(l.outcomes, out)
+}
 
 // TestAgentHooks 经真实 Core 验证语义记忆注入、重入和投递结果。
 func TestAgentHooks(t *testing.T) {
@@ -43,73 +57,29 @@ func TestAgentHooks(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	})
-	defer upstream.Close()
-	p := agent.New()
-	caller := modelservicecaller.New()
+	t.Cleanup(upstream.Close)
+
 	configuration, err := json.Marshal(map[string]any{
 		"providers":  []any{map[string]any{"custom": map[string]any{"name": "scripted", "protocol": "openai-compatible", "base_url": upstream.URL, "api_keys": []any{map[string]any{"key": "test"}}}}},
 		"models":     []any{map[string]any{"name": "chat", "provider": "scripted", "model": "chat-id", "type": "chat", "max_output_tokens": 1024}, map[string]any{"name": "vectors", "provider": "scripted", "model": "embed-id", "type": "embedding"}},
-		"chat_model": "chat", "embedding_model": "vectors", "memory_enabled": true, "tool_search": false,
+		"chat_model": "chat", "embedding_model": "vectors", "default_persona": "fixture", "memory_enabled": true, "tool_search": false,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// 2. 通过夹具登记钩子，观察语义查询和轮次结果。
-	var outcomes []hook.RunOutcome
-	var personas []string
-	beforeRequest := func(c *sdk.AgentHookContext, in hook.RequestInput) (hook.RequestPatch, error) {
-		mu.Lock()
-		personas = append(personas, in.Request.Persona)
-		mu.Unlock()
-		if _, ok := in.Injection("alonabot-agent-official", "memory"); !ok {
-			return hook.RequestPatch{}, fmt.Errorf("agent memory injection is missing")
-		}
-		vectors, err := modelservicecaller.Embed(c, embedapi.Request{Inputs: []string{"semantic query"}})
-		if err != nil {
-			return hook.RequestPatch{}, err
-		}
-		if len(vectors.Vectors) != 1 {
-			return hook.RequestPatch{}, fmt.Errorf("unexpected vectors: %+v", vectors)
-		}
-		mu.Lock()
-		first := len(personas) == 1
-		mu.Unlock()
-		if first {
-			if !in.Meta.InjectionPositions {
-				return hook.RequestPatch{}, fmt.Errorf("missing injection position support")
-			}
-			return hook.RequestPatch{Injections: []hook.InjectionChange{
-				{Op: hook.Upsert, Scope: hook.Run, Key: "memory", Text: "semantic-memory-only-this-run"},
-				{Op: hook.Upsert, Scope: hook.Run, Key: "reference", Position: hook.Turn, Text: "turn-reference"},
-				{Op: hook.Upsert, Scope: hook.Request, Key: "live", Position: hook.RequestEnd, Text: "request-live"},
-			}}, nil
-		}
-		return hook.RequestPatch{}, nil
-	}
-	afterRun := func(c *sdk.AgentHookContext, in hook.RunOutcome) error {
-		mu.Lock()
-		defer mu.Unlock()
-		outcomes = append(outcomes, in)
-		return nil
-	}
-	modelservicecaller.RegisterHooks(caller, beforeRequest, afterRun)
-	h := plugintest.New(t).
-		Plugin(p).
-		Plugin(caller).
-		Config(p, string(configuration)).
-		Admin("owner").
-		AllowedInstances(p).
-		Start()
-	user := plugintest.User{ID: "owner"}
+	const marker = "persona-fixture-42"
+	var log hookLog
+	h := startHookCaller(t, string(configuration), &log)
+	h.manage(http.MethodPost, pageAPI+"personas", map[string]string{"name": "fixture", "prompt": marker})
+	chat := h.private("owner")
 	for _, text := range []string{"first", "second"} {
-		reply := h.Text(plugintest.Private(user.ID), user, "/ask "+text)
-		for _, outcome := range reply.Outcomes {
-			if outcome.Err != nil {
-				t.Fatal(outcome.Err)
-			}
-		}
+		chat.say("/ask "+text).RequireReply(t, "hello")
 	}
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	personas, outcomes := log.personas, log.outcomes
 
 	// 3. 核对插件段落位置与有效期；长期历史和投递回执保留原始事实。
 	mu.Lock()
@@ -130,7 +100,7 @@ func TestAgentHooks(t *testing.T) {
 		t.Fatalf("first messages: %s", requests[0])
 	}
 	for _, request := range requests {
-		if strings.Contains(string(request), "Reply to the current speaker") {
+		if strings.Contains(string(request), "(speaker_id=") {
 			t.Error("unexpected group speaker reminder in private chat")
 		}
 	}
@@ -152,7 +122,7 @@ func TestAgentHooks(t *testing.T) {
 	if strings.Contains(string(requests[1]), "turn-reference") || strings.Contains(string(requests[1]), "request-live") || strings.Contains(string(requests[1]), "semantic-memory-only-this-run") {
 		t.Fatalf("injection leaked into second run: %s", requests[1])
 	}
-	if personas[0] != "You are AlonaBot, a helpful assistant. Reply in the user's language and keep answers concise." || !strings.HasPrefix(first.Messages[0].Content, personas[0]+"\n\n") || personas[0] != personas[1] {
+	if personas[0] != marker || !strings.HasPrefix(first.Messages[0].Content, personas[0]+"\n\n") || personas[0] != personas[1] {
 		t.Fatalf("unexpected original personas: %q", personas)
 	}
 	for i, out := range outcomes {

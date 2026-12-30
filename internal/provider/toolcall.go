@@ -3,6 +3,8 @@ package provider
 import (
 	"crypto/rand"
 	"errors"
+
+	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
 
 // NewToolCallID 为缺少调用编号的协议生成本轮唯一标识。
@@ -23,4 +25,9 @@ func ToolCallName(messages []Message, id string) (string, error) {
 		}
 	}
 	return "", errors.New("tool result has no matching assistant call")
+}
+
+// Complete 在协议补全编号、拼接全部参数后校验工具调用。
+func (call ToolCall) Complete() bool {
+	return call.ID != "" && call.Name != "" && transport.IsJSONObject(call.Arguments)
 }

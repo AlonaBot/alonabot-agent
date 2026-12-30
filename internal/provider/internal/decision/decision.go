@@ -4,10 +4,10 @@ package decision
 import (
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 const (
@@ -96,6 +96,7 @@ func (rawAnswers Answers) Parse(questions map[string]decide.Question) (map[strin
 
 // Validate 校验类型、必填值与完整的概率键集合，区分缺失和真实的零概率。
 func (raw Answer) Validate(q decide.Question, yesNoType string, probability *float64, probabilities map[string]*float64) (decide.Answer, error) {
+	// 1. 按协议核对答案类型、数量和必填字段。
 	if raw.Type == refusal {
 		return decide.Answer{Refused: true}, nil
 	}
@@ -106,13 +107,13 @@ func (raw Answer) Validate(q decide.Question, yesNoType string, probability *flo
 	if raw.Type != expected {
 		return decide.Answer{}, errors.New("decision type mismatch")
 	}
-	if raw.Confidence != nil && !validProbability(raw.Confidence) {
+	if raw.Confidence != nil && !provider.ValidProbability(raw.Confidence) {
 		return decide.Answer{}, errors.New("invalid decision confidence")
 	}
 	answer := decide.Answer{Type: q.Type}
 	switch q.Type {
 	case decide.QuestionYesNo:
-		if !validProbability(probability) || len(probabilities) != 0 {
+		if !provider.ValidProbability(probability) || len(probabilities) != 0 {
 			return decide.Answer{}, errors.New("invalid yes/no probability")
 		}
 		answer.Probability = *probability
@@ -122,7 +123,7 @@ func (raw Answer) Validate(q decide.Question, yesNoType string, probability *flo
 			return decide.Answer{}, errors.New("invalid choice or probability count")
 		}
 		answer.Choice = *raw.Choice
-		if _, ok := q.Choices[answer.Choice]; !ok || !validProbability(probabilities[answer.Choice]) {
+		if _, ok := q.Choices[answer.Choice]; !ok || !provider.ValidProbability(probabilities[answer.Choice]) {
 			return decide.Answer{}, errors.New("unknown decision choice")
 		}
 	case decide.QuestionScore:
@@ -133,34 +134,20 @@ func (raw Answer) Validate(q decide.Question, yesNoType string, probability *flo
 	default:
 		return decide.Answer{}, errors.New("unknown decision answer type")
 	}
-	var total float64
-	answer.Probabilities = make(map[string]float64, len(probabilities))
-	for key := range q.Choices {
-		if !validProbability(probabilities[key]) || *probabilities[key] > *probabilities[answer.Choice] {
-			return decide.Answer{}, errors.New("invalid choice distribution")
-		}
-		answer.Probabilities[key] = *probabilities[key]
-		total += *probabilities[key]
-	}
-	for i := range q.Levels {
-		key := strconv.Itoa(i)
-		if !validProbability(probabilities[key]) {
+
+	// 2. 专用协议须确认上游选择的概率最高，允许并列。
+	keys := provider.DecisionKeys(q)
+	answer.Probabilities = make(map[string]float64, len(keys))
+	for _, key := range keys {
+		value := probabilities[key]
+		if q.Type == decide.QuestionChoice {
+			if !provider.ValidProbability(value) || *value > *probabilities[answer.Choice] {
+				return decide.Answer{}, errors.New("invalid choice distribution")
+			}
+		} else if !provider.ValidProbability(value) {
 			return decide.Answer{}, errors.New("invalid score distribution")
 		}
-		answer.Probabilities[key] = *probabilities[key]
-		total += *probabilities[key]
+		answer.Probabilities[key] = *value
 	}
-	if math.Abs(total-1) > 1e-6 {
-		return decide.Answer{}, fmt.Errorf("invalid probability sum %g", total)
-	}
-
-	for key, value := range answer.Probabilities {
-		answer.Probabilities[key] = value / total
-	}
-	for i := range q.Levels {
-		answer.Score += float64(i) * answer.Probabilities[strconv.Itoa(i)]
-	}
-	return answer, nil
+	return provider.NormalizeDecision(answer, keys)
 }
-
-func validProbability(value *float64) bool { return value != nil && *value >= 0 && *value <= 1 }

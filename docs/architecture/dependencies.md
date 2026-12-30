@@ -1,42 +1,49 @@
 # 依赖方向
 
-[架构](README.md) · [文档目录](../README.zh-CN.md)
+[架构](README.md) · [模块地图](modules.md) · [状态归属](state-ownership.md)
 
-下表规定本仓 Go 包之间直接依赖的允许方向，已按 `go list` 的 `Imports` 校准，`tests` 行另计 `XTestImports`。包内临时测试的导入只用于本地验证。标准库、Core SDK/contracts 及已声明第三方依赖按领域职责使用。`tests/` 集成测试从公开 Agent 入口驱动 Core 与协议协作方。
+`handler` 构造实例并注入依赖。跨模块业务由消费方声明所需方法或函数，契约值和纯函数可直接使用。`api` 负责协议适配，业务包不反向导入 `handler` 或 `api`。`migration` 可直接引用持久化实体。
+
+下表只列本仓直接导入，默认相对 `internal/`。根包、命令、`i18n` 和 `tests` 使用仓库根路径。`pages/assets` 是嵌入资源。
 
 | 来源 | 允许依赖的本仓包 |
 | --- | --- |
 | 根 `agent` | `handler` |
 | `cmd/alonabot-agent` | 根 `agent` |
-| `handler` | `compression`、`config`、`hooks`、`mcp`、`memory`、`models`、`pages`、`personas`、`runtime`、`skills`、`tasks`、`tools`、`tools/builtin` |
-| `runtime` | `compression`、`config`、`hooks`、`memory`、`messaging`、`models`、`personas`、`provider`、`records`、`runtime/dispatch`、`runtime/generation`、`runtime/toolloop`、`runtime/turn`、`skills`、`tasks`、`tools`、`tools/builtin` |
-| `runtime/dispatch` | 叶子包 |
-| `runtime/generation` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records` |
-| `runtime/toolloop` | `hooks`、`memory`、`messaging`、`models`、`provider`、`runtime/turn`、`tools`、`tools/builtin` |
-| `runtime/turn` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`runtime/dispatch`、`runtime/generation`、`tools`、`tools/builtin` |
-| `pages` | `httpapi`、`mcp`、`memory`、`personas`、`skills`、`tasks` |
+| `handler` | `api`、`compression`、`config`、`conversation`、`dispatch`、`execution`、`generation`、`hooks`、`lifecycle`、`mcp`、`memory`、`messaging`、`migration`、`models`、`modelservice`、`personas`、`provider`、`records`、`reply`、`run`、`skills`、`tasks`、`tasks/scheduled`、`tools`、`tools/approval`、`tools/builtin`、`turn` |
+| `api` | `httpapi`、`mcp`、`memory`、`models`、`personas`、`skills`、`tasks` |
+| `lifecycle` | `config`、`mcp`、`skills` |
+| `migration` | `mcp`、`memory`、`models`、`personas`、`turn` |
+| `execution` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`tools`、`tools/builtin` |
+| `conversation` | `compression`、`config`、`dispatch`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`reply`、`skills`、`tasks`、`tools`、`tools/builtin`、`turn` |
+| `turn` | `config`、`dispatch`、`execution`、`generation`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`reply` |
+| `run` | `config`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`tools` |
+| `tasks/scheduled` | `compression`、`config`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`skills`、`tasks`、`tools`、`tools/builtin`、`turn` |
+| `tasks` | `messaging` |
+| `generation` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records` |
+| `modelservice` | `config`、`generation`、`models`、`provider` |
 | `hooks` | `compression`、`config`、`memory`、`models`、`provider`、`records`、`tools`、`tools/builtin` |
 | `compression` | `config`、`memory`、`models`、`provider` |
-| `skills` | `environment`、`httpapi` |
-| `tasks` | `httpapi`、`messaging` |
+| `memory` | `config`、`models`、`provider`、`reply` |
 | `messaging` | `httpapi`、`memory`、`provider`、`tools` |
 | `tools` | `mcp`、`memory`、`provider`、`records` |
 | `tools/builtin` | `config`、`httpapi`、`memory`、`messaging`、`provider`、`skills`、`tasks`、`tools` |
-| `memory` | `config`、`httpapi`、`models`、`provider` |
+| `tools/approval` | `config`、`models`、`provider`、`tools` |
+| `skills`、`mcp` | `environment` |
+| `personas` | `reply` |
 | `config` | `mcp`、`provider` |
-| `models` | `config`、`httpapi`、根 `i18n`、`provider`、`provider/anthropic`、`provider/gemini`、`provider/ollama`、`provider/openai`、`records` |
-| `provider/openai`、`provider/gemini` | `provider`、`provider/internal/transport`、`provider/internal/decision` |
-| `provider/internal/decision` | 无 |
+| `models` | `config`、`i18n`、`provider`、`provider/anthropic`、`provider/gemini`、`provider/ollama`、`provider/openai`、`records`、`reply` |
+| `provider/openai`、`provider/gemini` | `provider`、`provider/internal/decision`、`provider/internal/transport` |
 | `provider/anthropic`、`provider/ollama` | `provider`、`provider/internal/transport` |
+| `provider/internal/decision` | `provider` |
 | `provider` | `provider/internal/transport` |
-| `mcp` | `environment`、`httpapi` |
-| `personas` | `httpapi` |
 | `provider/internal/transport` | `records` |
-| `tests` | 根 `agent`、`tests/modelservicecaller`、`memory`（解码历史记录）、`tools/builtin`（注入操作目录同步故障） |
-| 根 `i18n`、`environment`、`httpapi`、`records`、`tests/modelservicecaller`、`tests/mcptest` | 叶子包 |
+| `tests` | 根 `agent`、`tests/modelservicecaller` |
+| `i18n`、`dispatch`、`environment`、`httpapi`、`records`、`reply`、`tests/modelservicecaller`、`tests/mcptest` | 无 |
 
-`provider/internal/transport` 通过 `records.Sent` 标记 HTTP 请求及状态码。`models` 将模型、耗时和用量交给 `records` 上报 Core。对话决策沿用 `RetryStream` 的记录，Gemini 批量向量改为逐条请求时合并上报一次。
+调整依赖时，在仓库根运行以下命令，按模块路径筛选本仓包。生产包核对 `Imports`，`tests` 另查 `XTestImports`。包内测试的导入不计入生产依赖。再检查调用点，确认业务操作由持有状态的一方执行。
 
-`runtime` 将执行回调交给 `turn`，插件延续取得执行槽后回到入口编排。`tools/builtin` 调用技能和任务领域能力，向 `tools.Catalog` 登记工具。`handler` 将 `builtin.Operations` 注入 `tools.Reporter`。MCP 通过装配层注入的回调通知 Reporter，维持单向 import。正文投递通过回调通知 hooks，发送状态继续由消息领域持有。
-
-新增依赖边时定位语义所有者，同步此表并通过 `go list -deps ./...` 与编译检查。Core 策略键及持久化格式按共享契约维护。
+```fish
+go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...
+go list -f '{{join .XTestImports " "}}' ./tests
+```

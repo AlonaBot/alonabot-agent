@@ -4,19 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"io"
 	"log/slog"
 	"slices"
 	"strings"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/contracts/markdown"
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
 type bodyStream struct {
@@ -25,6 +23,27 @@ type bodyStream struct {
 	done       chan struct{}
 	results    []message.StreamMessage
 	err        error
+}
+
+// read 在取到片段后再次核对代次取消信号，避免将已取消的缓冲正文交给 SDK。
+func (body *bodyStream) read(ctx context.Context) (string, error) {
+	if err := body.generation.Err(); err != nil {
+		return "", err
+	}
+	select {
+	case <-body.generation.Done():
+		return "", body.generation.Err()
+	case text, ok := <-body.chunks:
+		if err := body.generation.Err(); err != nil {
+			return "", err
+		}
+		if !ok {
+			return "", io.EOF
+		}
+		return text, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }
 
 // StreamConversation 在工具执行前等待当前正文的投递回执。
@@ -79,25 +98,7 @@ func (r *Round) StreamConversation(run func(func(Delta) error) error, delivery f
 			current = body
 			// 每段只有 Stream 读取协程；关闭 chunks 结束正文，done 发布完整回执。
 			go func() {
-				body.results, body.err = r.conversation.Stream(func(ctx context.Context) (string, error) {
-					if err := body.generation.Err(); err != nil {
-						return "", err
-					}
-					select {
-					case <-body.generation.Done():
-						return "", body.generation.Err()
-					case text, ok := <-body.chunks:
-						if err := body.generation.Err(); err != nil {
-							return "", err
-						}
-						if !ok {
-							return "", io.EOF
-						}
-						return text, nil
-					case <-ctx.Done():
-						return "", ctx.Err()
-					}
-				})
+				body.results, body.err = r.conversation.Stream(body.read)
 				close(body.done)
 			}()
 		}
@@ -164,23 +165,6 @@ func (r *Round) fitsMarkdown(text string) bool {
 	return true
 }
 
-func exceedsTextLimit(text string, limit *message.TextLimit) bool {
-	if limit == nil {
-		return false
-	}
-	length := len(text)
-	switch limit.Unit {
-	case message.TextUnicodeCodePoints:
-		length = utf8.RuneCountInString(text)
-	case message.TextUTF16CodeUnits:
-		length = 0
-		for _, r := range text {
-			length += utf16.RuneLen(r)
-		}
-	}
-	return uint64(length) > limit.Max
-}
-
 func hasMarkdownEntities(text, ref string) bool {
 	rich, err := markdown.RichText(text)
 	if err != nil {
@@ -239,16 +223,6 @@ func (r *Round) recordBody(results []message.StreamMessage, err error, report fu
 		report(delivery)
 	}
 	r.RecordBody(deliveries...)
-}
-
-// TextLimit 返回目标会话声明的文本限额。
-func (r *Round) TextLimit() *message.TextLimit {
-	for _, format := range r.description.Formats {
-		if format.Name == string(message.StandardText) {
-			return format.TextLimit
-		}
-	}
-	return nil
 }
 
 // Delta 把正文增量或工具前的投递边界交给发送器，Flush 完成后才继续执行工具。

@@ -9,6 +9,9 @@ import (
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
+// MinimumIntervalSeconds 是工具与管理页共用的最小任务间隔秒数。
+const MinimumIntervalSeconds = 60
+
 // Trigger 保存已通过入口校验的单一调度规则。
 type Trigger struct {
 	at             time.Time
@@ -34,8 +37,8 @@ func ParseTrigger(at string, seconds int64, cron, timezone string) (Trigger, err
 	}
 	if seconds != 0 {
 		trigger.interval, err = time.ParseDuration(strconv.FormatInt(seconds, 10) + "s")
-		if err == nil && trigger.interval < minimumTaskInterval {
-			err = errcode.InvalidArgument.New("interval_seconds must be at least 60")
+		if err == nil && seconds < MinimumIntervalSeconds {
+			err = errcode.InvalidArgument.Errorf("interval_seconds must be at least %d", MinimumIntervalSeconds)
 		}
 	}
 	if err != nil {

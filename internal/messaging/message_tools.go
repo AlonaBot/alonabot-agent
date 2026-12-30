@@ -38,6 +38,7 @@ type Round struct {
 	OnDelivery     func(turnapi.Delivery) // OnDelivery 按发送顺序报告尝试的内容和完整回执，独立于历史是否写入。
 
 	context                BackgroundCall
+	reader                 InputReader
 	conversation           *sdk.ContinuationContext // 仅定时任务为 nil，服务延续没有入站事件。
 	target                 Target
 	accountID              string                         // 当前交互事件所属实例的机器人平台账号；定时轮次没有入站事件。
@@ -52,8 +53,8 @@ type Round struct {
 }
 
 // NewMessageRound 查询当前目标的格式声明，固定本轮发送权限与可用输入附件。
-func NewMessageRound(c BackgroundCall, target Target, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*Round, error) {
-	r := &Round{context: c, conversation: conversation, target: target, scheduled: conversation == nil || conversation.Event() == nil, attachments: attachments}
+func (reader InputReader) NewMessageRound(c BackgroundCall, target Target, conversation *sdk.ContinuationContext, attachments map[string]message.MediaSource) (*Round, error) {
+	r := &Round{context: c, reader: reader, conversation: conversation, target: target, scheduled: conversation == nil || conversation.Event() == nil, attachments: attachments}
 	var err error
 	if conversation == nil {
 		r.description, err = sendapi.MessageFormats(c, target.SID)

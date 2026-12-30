@@ -48,7 +48,7 @@ func chatParams(official bool, request provider.Request) openai.ChatCompletionNe
 					case part == nil:
 						parts = append(parts, openai.TextContentPart(b.Text))
 					case part.Modality() == "image":
-						parts = append(parts, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Bytes)}))
+						parts = append(parts, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: part.DataURL()}))
 					default:
 						parts = append(parts, openai.InputAudioContentPart(openai.ChatCompletionContentPartInputAudioInputAudioParam{Data: base64.StdEncoding.EncodeToString(part.Bytes), Format: part.ChatAudioFormat()}))
 					}
@@ -129,7 +129,7 @@ func responsesParams(model string, request provider.Request) (responses.Response
 			var parts []responses.ResponseInputContentUnionParam
 			for _, b := range message.Blocks() {
 				if part := b.Media; part != nil {
-					parts = append(parts, responses.ResponseInputContentUnionParam{OfInputImage: &responses.ResponseInputImageParam{ImageURL: openai.String("data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Bytes))}})
+					parts = append(parts, responses.ResponseInputContentUnionParam{OfInputImage: &responses.ResponseInputImageParam{ImageURL: openai.String(part.DataURL())}})
 				} else {
 					parts = append(parts, responses.ResponseInputContentUnionParam{OfInputText: &responses.ResponseInputTextParam{Text: b.Text}})
 				}

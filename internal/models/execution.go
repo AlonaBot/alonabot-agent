@@ -40,20 +40,32 @@ func snapshotJSON(value any) string {
 	return string(raw)
 }
 
-// streamAttempt 转发正文和工具调用，记录首个事件的延迟、部分响应和本次用量，并更新请求累计用量。
-func (m *Model) streamAttempt(ctx context.Context, run *records.Run, target *Model, index int, reason string, current provider.Request, emit func(provider.Event) error, total *records.Totals) (provider.Result, error) {
+type chatProvider interface {
+	Stream(context.Context, provider.Request, func(provider.Event) error) (provider.Result, error)
+}
+
+type attemptReporter interface {
+	Send(time.Time, execution.Report)
+}
+
+// streamAttempt 在交付首个输出前记录延迟，回调失败也禁止重发。仅累计已进入 HTTP 客户端的请求。
+func (call *requestRecord) streamAttempt(ctx context.Context, strategy chatProvider, current provider.Request, emit func(provider.Event) error, run attemptReporter, total *records.Totals) (provider.Result, bool, error) {
 	// 1. 只统计进入 HTTP 客户端的尝试，未收到响应时状态码为零。
 	var text strings.Builder
-	call := m.startRequest(target, index, reason)
-	result, err := m.Provider.keys[index].strategy.Stream(call.wire.Context(ctx), current, func(event provider.Event) error {
-		if call.attempt.FirstDeltaMS == nil && (event.Text != "" || event.ToolCall != nil || event.Media != nil) {
+	var delivered bool
+	result, err := strategy.Stream(call.wire.Context(ctx), current, func(event provider.Event) error {
+		if !delivered && (event.Text != "" || event.ToolCall != nil || event.Media != nil) {
 			call.attempt.FirstDeltaMS = new(time.Since(call.start).Milliseconds())
+			delivered = true
 		}
 		text.WriteString(event.Text)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return emit(event)
 	})
 	if !call.wire.Sent {
-		return result, err
+		return result, delivered, err
 	}
 
 	// 2. 先固定请求结束时间，再构造脱敏快照并同步上报。
@@ -62,7 +74,7 @@ func (m *Model) streamAttempt(ctx context.Context, run *records.Run, target *Mod
 	total.Add(report.Attempt)
 	result.Total = &provider.Usage{InputTokens: total.InputTokens, OutputTokens: total.OutputTokens, ReasoningTokens: total.ReasoningTokens, CacheReadTokens: total.CacheReadTokens, CacheWriteTokens: total.CacheWriteTokens}
 	run.Send(call.start, report)
-	return result, err
+	return result, delivered, err
 }
 
 // requestRecord 跟随一次模型调用，逐条补发向量时保留最后一次 HTTP 状态。

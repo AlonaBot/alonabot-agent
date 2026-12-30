@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"maps"
-	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
-	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"gorm.io/gorm/clause"
 )
@@ -188,7 +186,8 @@ func (a *Registry) loadCapabilities(ctx context.Context) error {
 	return nil
 }
 
-type syncResponse struct {
+// CapabilityReport 汇总有效能力、目录加载和同步状态，以及各来源的独立错误。
+type CapabilityReport struct {
 	Models         []capabilityView `json:"models"`
 	CatalogPending bool             `json:"catalog_pending"`
 	Syncing        bool             `json:"syncing"`
@@ -211,30 +210,31 @@ func (a *Registry) views(rows map[string]ModelCapability, only *Provider) []capa
 }
 
 // Capabilities 返回最后一次成功发布的有效模型能力。
-func (a *Registry) Capabilities(w http.ResponseWriter, _ *http.Request) {
+func (a *Registry) Capabilities() CapabilityReport {
 	s := a.capabilities
 	<-s.ready
 	syncing := s.syncing.Load() > 0
 	s.mu.Lock()
 	pending := s.download != nil && s.download.first
 	s.mu.Unlock()
-	agenthttpapi.WriteModelJSON(w, http.StatusOK, syncResponse{Models: a.views(s.current.Load().rows, nil), Syncing: syncing, CatalogPending: pending})
+	return CapabilityReport{Models: a.views(s.current.Load().rows, nil), Syncing: syncing, CatalogPending: pending}
 }
 
-// SyncCapabilities 对全部配置模型执行一次按需同步。
-func (a *Registry) SyncCapabilities(w http.ResponseWriter, r *http.Request) {
+// SyncCapabilities 同步全部配置模型。等待被取消时返回上下文错误，来源和发布错误随报告返回。
+func (a *Registry) SyncCapabilities(parent context.Context) (CapabilityReport, error) {
 	s := a.capabilities
 	<-s.ready
-	// HTTP 请求和实例任一结束都停止匹配，目录下载仍归实例所有。
+
+	// 1. 调用方或实例结束时停止匹配，目录下载仍归实例所有。
 	s.mu.Lock()
-	if s.ctx.Err() != nil {
+	if err := s.ctx.Err(); err != nil {
 		s.mu.Unlock()
-		return
+		return CapabilityReport{}, err
 	}
 	s.tasks.Add(1)
 	s.mu.Unlock()
 	defer s.tasks.Done()
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
@@ -243,9 +243,11 @@ func (a *Registry) SyncCapabilities(w http.ResponseWriter, r *http.Request) {
 	d := a.updateCatalog(s.readCatalog())
 	select {
 	case <-ctx.Done():
-		return
+		return CapabilityReport{}, ctx.Err()
 	case <-d.done:
 	}
+
+	// 2. 下载任务已发布变更时跳过重复匹配，合并各来源的错误。
 	file := d.file
 	if d.changed {
 		file = nil
@@ -255,7 +257,7 @@ func (a *Registry) SyncCapabilities(w http.ResponseWriter, r *http.Request) {
 	if d.err != nil {
 		result.Errors = append(result.Errors, d.err.Error())
 	}
-	agenthttpapi.WriteModelJSON(w, http.StatusOK, result)
+	return result, nil
 }
 
 type providerProbe struct {
@@ -271,7 +273,7 @@ type capabilitySync struct {
 }
 
 // probe 在写锁外读取供应商列表和详情。详情失败的字段在合并时沿用最新快照。
-func (work capabilitySync) probe(ctx context.Context, p *Provider, models []Model, result *syncResponse) providerProbe {
+func (work capabilitySync) probe(ctx context.Context, p *Provider, models []Model, result *CapabilityReport) providerProbe {
 	var items []provider.ListedModel
 	if work.listed != nil {
 		items = *work.listed
@@ -315,9 +317,9 @@ func (work capabilitySync) probe(ctx context.Context, p *Provider, models []Mode
 }
 
 // refresh 先收集两个来源的结果，再串行合并到最新快照。
-func (a *Registry) refresh(ctx context.Context, work capabilitySync, file *catalogFile) syncResponse {
+func (a *Registry) refresh(ctx context.Context, work capabilitySync, file *catalogFile) CapabilityReport {
 	s := a.capabilities
-	result := syncResponse{Models: []capabilityView{}}
+	result := CapabilityReport{Models: []capabilityView{}}
 
 	// 1. 按供应商收集目标，目录更新只扫描一次全部模型。
 	groups := map[*Provider][]Model{}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	configapi "github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/options"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -72,12 +70,8 @@ func (a *Store) PersonaPrompt(ctx context.Context, name string) (string, error) 
 // PersonaOptions 按搜索词或已选名称分页返回人格选项。
 func (a *Store) PersonaOptions(ctx context.Context, q options.Query) (options.Page, error) {
 	result := options.Page{Options: []options.Option{}}
-	db, err := gormdb.Open(ctx)
+	rows, err := listPersonas(ctx)
 	if err != nil {
-		return result, err
-	}
-	var rows []Persona
-	if err := db.WithContext(ctx).Order("name").Find(&rows).Error; err != nil {
 		return result, err
 	}
 	for _, row := range rows {
@@ -112,7 +106,7 @@ func (a *Store) SetBasePersona(name string) {
 }
 
 // replacePersonaReferences 按当前管理授权更新所有人格引用，并同步已发布的基础人格快照。
-func (a *Store) replacePersonaReferences(r *http.Request, oldName, newName string) error {
+func (a *Store) replacePersonaReferences(ctx context.Context, grant, oldName, newName string) error {
 	// 1. 编码旧值与新值。
 	oldJSON, err := json.Marshal(oldName)
 	if err != nil {
@@ -124,9 +118,9 @@ func (a *Store) replacePersonaReferences(r *http.Request, oldName, newName strin
 	}
 
 	// 2. 传入绑定当前请求的管理凭证，基础配置发布后同步本地快照。
-	response, err := profileReplaceField.Call(r.Context(), &pb.ProfileReplaceFieldRequest{
+	response, err := profileReplaceField.Call(ctx, &pb.ProfileReplaceFieldRequest{
 		Path:         "default_persona",
-		AdminGrant:   web.AdminGrant(r),
+		AdminGrant:   grant,
 		OldValueJson: string(oldJSON),
 		NewValueJson: string(newJSON),
 	})
