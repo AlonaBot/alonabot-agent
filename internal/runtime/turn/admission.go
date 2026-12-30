@@ -179,9 +179,19 @@ func (a *Admission) Collect(ctx context.Context, c *sdk.ContinuationContext, exp
 			return false, err
 		}
 		for _, part := range additions {
+			for _, pos := range part.Positions {
+				input.Positions = append(input.Positions, len(input.Text)+1+pos)
+			}
 			input.Text += "\n" + part.Text
 			if part.MessageAccount == input.MessageAccount {
 				input.MessageRefs = append(input.MessageRefs, part.MessageRefs...)
+			}
+			input.MediaPaths = append(input.MediaPaths, part.MediaPaths...)
+			if input.Review == nil || part.Review == nil {
+				input.Review = nil
+			} else {
+				input.Review.Content += "\n" + part.Review.Content
+				input.Review.Images = append(input.Review.Images, part.Review.Images...)
 			}
 			input.Images = append(input.Images, part.Images...)
 			input.Inline = append(input.Inline, part.Inline...)
@@ -218,6 +228,9 @@ func (a *Admission) Enter(ctx context.Context) (func(), error) {
 
 // ID 返回本轮在队列、钩子和记录中共用的标识。
 func (r *Run) ID() string { return r.id }
+
+// Caller 返回提交插件的认证身份，交互轮次为空。
+func (r *Run) Caller() string { return r.caller }
 
 // InteractiveCall 让交互投递沿用登记时的会话代次和本轮取消信号。
 func (r *Run) InteractiveCall(ctx context.Context, c *sdk.ContinuationContext) Call {

@@ -355,6 +355,11 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 			return Configuration{}, fmt.Errorf("$.tool_approval_model: expected a decision or chat model")
 		}
 	}
+	if name := values.String("audio_transcription_model"); name != "" {
+		if selected := result.model(name); selected == nil || selected.ModelType != ModelSpeechToText {
+			return Configuration{}, fmt.Errorf("$.audio_transcription_model: expected a speech to text model")
+		}
+	}
 	if name := values.String("image_caption_model"); name != "" {
 		selected := result.model(name)
 		if selected == nil || selected.ModelType != ModelChat || selected.Manual.InputModalities != nil && !slices.Contains(selected.Manual.InputModalities, ModalityImage) {

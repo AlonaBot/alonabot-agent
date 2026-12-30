@@ -62,7 +62,9 @@ type InlineAttachment struct {
 
 // Message 保存统一角色、正文、媒体和当前轮次工具活动。
 type Message struct {
-	Role        string // system、user 或 assistant
+	Ordered     []Block         `json:"-"`
+	State       json.RawMessage `json:"-"`
+	Role        string          // system、user 或 assistant
 	Content     string
 	ToolCalls   []ToolCall         // 只出现在 assistant 消息中
 	ToolResults []ToolResult       // 只出现在 user 消息中
@@ -103,6 +105,7 @@ type ToolResult struct {
 
 // Event 按流顺序交付正文增量或已经组装完整的工具调用。
 type Event struct {
+	Media    *InlineAttachment
 	Text     string
 	ToolCall *ToolCall
 	Buffered bool // 仅由正文改写层发出，表示正文已到达但尚未投递。

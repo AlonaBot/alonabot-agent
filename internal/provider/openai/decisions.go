@@ -58,13 +58,17 @@ func (usage singleUsage) tokens() *provider.Usage {
 // systemOne 保留问题名，缺少说明的选项在 criteria 里编码为 null。
 func (c *singleCalls) systemOne(ctx context.Context, model string, input provider.Message, questions map[string]decide.Question, usage *singleUsage) (map[string]decide.Answer, error) {
 	var state any = input.Content
+	if input.State != nil {
+		state = input.State
+	}
 	if len(input.Images) > 0 {
 		var parts []map[string]any
-		if input.Content != "" {
-			parts = append(parts, map[string]any{"type": "text", "text": input.Content})
-		}
-		for _, image := range input.Images {
-			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:" + image.MediaType + ";base64," + base64.StdEncoding.EncodeToString(image.Data)}})
+		for _, b := range input.Blocks() {
+			if part := b.Media; part != nil {
+				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Bytes)}})
+			} else {
+				parts = append(parts, map[string]any{"type": "text", "text": b.Text})
+			}
 		}
 		state = parts
 	}

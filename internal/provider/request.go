@@ -3,6 +3,7 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/AlonaBot/alonabot-agent/internal/provider/internal/transport"
 )
@@ -89,6 +90,9 @@ func (request Request) JoinUserText() []Message {
 		if m.Role == RoleUser && len(m.Images) == 0 && len(m.Inline) == 0 && len(m.ToolResults) == 0 && len(messages) > 0 {
 			previous := &messages[len(messages)-1]
 			if previous.Role == RoleUser && len(previous.ToolResults) == 0 {
+				if previous.Ordered != nil {
+					previous.Ordered = append(slices.Clip(previous.Ordered), Block{Text: "\n\n" + m.Content})
+				}
 				previous.Content += "\n\n" + m.Content
 				continue
 			}

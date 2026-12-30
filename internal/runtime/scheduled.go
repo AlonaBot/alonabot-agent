@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
@@ -129,7 +130,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	h.SkipSupported, h.HoldText = true, true
 	defer func() {
 		h.AfterRun(c, turnError)
-		events.Finish(h.Result.Text, h.Skip || h.EndReason == agenthooks.Filtered, turnError)
+		events.Finish(h.Result.Text(), h.Skip || h.EndReason == agenthooks.Filtered, turnError)
 	}()
 
 	// 2. 出队后复核代次，再读取同一代次的最新历史与设置。
@@ -232,7 +233,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	}
 
 	// 4. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
-	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{{Role: llm.RoleUser, Text: task.Prompt}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{llm.User(task.Prompt)}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
 	if err := h.BeforeRun(c, &request); err != nil {
 		return err
 	}
@@ -248,7 +249,7 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 	var prefix []provider.Message
 	var suffix []provider.Message
 	for _, m := range request.Input.Messages {
-		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text})
+		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text()})
 	}
 
 	catalog, err := a.listTools(c, agenttasks.Actor{Target: task.Target}, skills)
@@ -323,6 +324,12 @@ func (a *Engine) runScheduled(c *sdk.TaskContext, key string, task agenttasks.Sc
 		return nil
 	}
 
+	h.DeliverMedia = func(data provider.InlineAttachment) (ai.Part, error) {
+		if err := flush(); err != nil {
+			return ai.Part{}, err
+		}
+		return round.DeliverMedia(data, "", nil)
+	}
 	retry := h.HookStream(c, selected, runInput, func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, nil, "")
 		return runtimeInjections(injections, round, &catalog, c.Config().Bool("tool_search")), err

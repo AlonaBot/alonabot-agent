@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
@@ -44,6 +45,9 @@ func (a *Engine) toolReview(values config.Config, session, user string, read fun
 		input, err := read(ctx)
 		if err != nil {
 			return fallback(err)
+		}
+		if len(input.Images) == 0 && strings.TrimSpace(input.Content) == "" {
+			return "", nil
 		}
 		if len(input.Images) > 0 && !model.AcceptsImages() {
 			caption := a.Models.Model(values.String("image_caption_model"))

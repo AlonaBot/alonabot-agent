@@ -191,6 +191,12 @@ func (s *geminiStream) part(part geminiPart) error {
 		return nil
 	}
 
+	if data := part.InlineData; data != nil {
+		if data.MIME == "" || len(data.Data) == 0 || part.Text != "" || part.FunctionCall != nil {
+			return errors.New("invalid Gemini inline media")
+		}
+		return s.emit(provider.Event{Media: &provider.InlineAttachment{MediaType: data.MIME, Bytes: data.Data}})
+	}
 	if part.Text != "" {
 		if err := s.emit(provider.Event{Text: part.Text}); err != nil {
 			return err

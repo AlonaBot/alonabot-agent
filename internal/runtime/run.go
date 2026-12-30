@@ -2,10 +2,12 @@ package runtime
 
 import (
 	"context"
+	"slices"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -16,6 +18,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
+	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/toolloop"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
@@ -31,7 +34,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	events := records.New(c, "", "", a.Models.Sanitize)
 	events.Event("run", "running")
 	var filtered bool
-	defer func() { events.Finish(result.Text, filtered && result.Text == "", runError) }()
+	defer func() { events.Finish(result.Text(), filtered && len(result.Content) == 0, runError) }()
 	if err := config.ValidateToolLimits(c.Config()); err != nil {
 		return result, err
 	}
@@ -45,7 +48,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	var inputs []hook.TurnInput
 	for _, m := range input.Input.Messages {
 		if m.Role == llm.RoleUser {
-			inputs = append(inputs, hook.TurnInput{Text: m.Text, Media: hooks.Metadata(m.Media)})
+			inputs = append(inputs, hook.TurnInput{Content: hooks.PublicParts(m.Content), Text: m.Text(), Media: hooks.Metadata(m.Media())})
 		}
 	}
 	h, err := a.Hooks.NewHookRun(c, hook.Meta{}, inputs, false, events)
@@ -81,7 +84,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 	// 3. 每次模型请求沿用独立输入和本轮工具结果，序号由本轮唯一出口分配。
 	var request provider.Request
 	for _, m := range input.Input.Messages {
-		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text})
+		request.Messages = append(request.Messages, provider.Message{Role: string(m.Role), Content: m.Text()})
 	}
 	stream := h.IndependentStream(c, input.Input, func(model *models.Model, targets []provider.Message) error {
 		return generator.AttachMedia(events.Context(c), c, model, targets, input.Input.Messages)
@@ -92,27 +95,48 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		sequence++
 		return emit(event)
 	}
+	h.DeliverMedia = func(media provider.InlineAttachment) (ai.Part, error) {
+		part, err := generation.Share(c, media)
+		if err != nil {
+			return ai.Part{}, err
+		}
+		return part, publish(agent.RunEvent{Kind: agent.ContentDelta, Part: &part})
+	}
 	var records []memory.ToolCallRecord
 	emitDelta := func(delta messaging.Delta) error {
 		if delta.Flush {
 			return nil
 		}
-		return publish(agent.RunEvent{Kind: agent.TextDelta, Text: delta.Text})
+		return publish(agent.RunEvent{Kind: agent.ContentDelta, Part: new(ai.Text(delta.Text))})
 	}
 	loop := toolloop.Loop{
 		Review: a.toolReview(c.Config(), c.Session(), c.User(), func(ctx context.Context) (provider.Message, error) {
 			var current provider.Message
-			for _, m := range originalMessages {
-				if m.Role == llm.RoleUser {
-					current.Content += "\n" + m.Text
-					for _, part := range m.Media {
-						image, err := memory.ReadTokenImage(ctx, message.MediaSource{MediaRef: part.Token}, part.MIME)
-						if err != nil {
-							return provider.Message{}, err
-						}
-						current.Images = append(current.Images, image)
-					}
+			for _, m := range slices.Backward(originalMessages) {
+				if m.Role != llm.RoleUser {
+					continue
 				}
+				for _, p := range m.Content {
+					if p.Quoted {
+						continue
+					}
+					if p.Media == nil {
+						current.Content += p.Text
+						continue
+					}
+					if p.Media.Modality() != "image" {
+						return provider.Message{}, errcode.FailedPrecondition.New("approval requires human review for this attachment")
+					}
+					image, err := memory.ReadTokenImage(ctx, message.MediaSource{MediaRef: p.Media.Token}, p.Media.MIME)
+					if err != nil {
+						return provider.Message{}, err
+					}
+					current.Images = append(current.Images, image)
+				}
+				break
+			}
+			if len(current.Images) == 0 && current.Content == "" {
+				return current, errcode.FailedPrecondition.New("missing current user request")
 			}
 			return current, nil
 		}),

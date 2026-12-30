@@ -8,7 +8,7 @@ Automatic compaction (`auto`) and `/compact` (`manual`, Session only, no RunID) 
 
 Both stages receive speaker, role and text with media placeholders and concise tool summaries. A smaller fallback window can trigger another batch with distinct records, while `BeforeRequest` runs once per request. In-turn tool summaries skip compaction hooks. Internal summary requests skip `BeforeRequest`, `OnResponse` and the modifying hooks.
 
-Installed plugins can take part in `BeforeRun`, `BeforeRequest`, `OnResponse`, and `AfterRun` for conversations and scheduled Agent tasks. Services are discovered once per run and ordered by priority, plugin ID, and route ID. Independent `ai.generate` and `ai.generate.stream` calls run only `BeforeRequest`, `OnResponse` and the matching [text rewriting hook](#modifying-hooks). Reentrant calls into Agent skip hooks.
+Installed plugins can take part in `BeforeRun`, `BeforeRequest`, `OnResponse`, and `AfterRun` for conversations and scheduled Agent tasks. Services are discovered once per run and ordered by priority, plugin ID, and route ID. Independent `ai.generate.v2` and `ai.generate.v2.stream` calls run only `BeforeRequest`, `OnResponse` and the matching [text rewriting hook](#modifying-hooks). Reentrant calls into Agent skip hooks.
 
 The system prompt keeps the persona, `skills`, runtime instructions and default plugin injections. `alonabot-agent-official` places `memory` (chat memory) and `profile` (user memory visible for the current speaker) after the current input and before tool exchanges. Chat memory and user memory are labeled by source as reference material. Each inference appends a fresh `datetime` (date, time, weekday and time zone) at the end of the request, after all tool results. Retries and fallback models reuse that timestamp. These sections stay out of chat history. Agent sections use Request scope and an empty RouteID. Disabling `memory_enabled` omits `memory` and `profile`. A chat without chat memory has an empty `memory` section. Empty skills and user memory are omitted. Compression counts the persona and Agent sections as fixed content.
 
@@ -30,8 +30,8 @@ A required modifying hook failure ends the operation; conversation replies inclu
 
 | Hook | When it runs | What it can change |
 | --- | --- | --- |
-| `RewriteStream` | Before text delivery in conversations, plugin turns, scheduled tasks, `agent.Run` and `ai.generate.stream` | Text |
-| `RewriteResponse` | After `ai.generate` succeeds, before `OnResponse` | Text |
+| `RewriteStream` | Before text delivery in conversations, plugin turns, scheduled tasks, `agent.Run` and `ai.generate.v2.stream` | Text |
+| `RewriteResponse` | After `ai.generate.v2` succeeds, before `OnResponse` | Text |
 | `BeforeToolCall` | Before argument validation, tool policy, user confirmation and execution | Arguments, or block the call |
 | `AfterToolCall` | After a tool succeeds or fails, before the model receives the result | Text shown to the model and the history summary |
 
@@ -46,3 +46,5 @@ For each request that produces text, `RewriteStream` receives one `Start`, `Delt
 ## Ending the turn from a tool
 
 A tool that has already delivered its result to the user, such as one that posts a picture, can call `ToolContext.Terminate()` on success to save a model request. Query tools should let the model interpret the result. Every call in the batch must succeed and request termination, and pending follow-up input is still processed. Ending this way shows no empty-reply notice. History records when nothing was delivered.
+
+`Content` preserves part order. Media metadata is read-only and excludes tokens. Keep media positions and roles when editing messages. `Replay` is keyed by tool call ID.

@@ -821,6 +821,10 @@
       "description": "Tool approval model",
       "hint": "Enter a decision or chat model name. Leave blank for manual confirmation. The model receives redacted operation details and turn text and images, and may allow or deny calls."
     },
+    "audio_transcription_model": {
+      "description": "Audio transcription model",
+      "hint": "Transcribe audio for models without native audio input."
+    },
     "image_caption_model": {
       "description": "Image caption model",
       "hint": "Choose a chat model that accepts images, or leave empty to keep image placeholders."

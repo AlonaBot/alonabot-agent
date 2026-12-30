@@ -35,6 +35,9 @@ func (m *Model) fitImages(messages []provider.Message) []provider.Message {
 				out[i].Content += fmt.Sprintf("\nimage %d: %s\n", j+1, src.Legend)
 			}
 		}
+		if msg.Ordered != nil && out[i].Content != msg.Content {
+			out[i].Ordered = append(slices.Clip(msg.Ordered), provider.Block{Text: out[i].Content[len(msg.Content):]})
+		}
 		if m.ImageMaxEdge == 0 {
 			continue
 		}
@@ -46,6 +49,17 @@ func (m *Model) fitImages(messages []provider.Message) []provider.Message {
 				continue
 			}
 			out[i].Images[j] = resized
+		}
+		if msg.Ordered != nil {
+			out[i].Ordered = slices.Clone(out[i].Ordered)
+			index := 0
+			for k, b := range msg.Ordered {
+				if b.Media != nil && b.Media.Modality() == config.ModalityImage {
+					image := out[i].Images[index]
+					out[i].Ordered[k].Media = &provider.InlineAttachment{MediaType: image.MediaType, Bytes: image.Data}
+					index++
+				}
+			}
 		}
 	}
 	if out == nil {

@@ -387,7 +387,7 @@ func (s *Service) Steer(c *sdk.RPCContext, input turnapi.Addition) (turnapi.Stee
 	if err != nil {
 		return "", err
 	}
-	turnInput, err := agentmessaging.ReadTurnChain(c, chain, "message."+path, true)
+	turnInput, err := agentmessaging.ReadTurnChain(c, chain, "message."+path)
 	if err != nil {
 		return "", err
 	}
@@ -591,7 +591,7 @@ func (s *Service) finish(ctx context.Context, run *Run, outcome Outcome) {
 		outcome.Err = errcode.Internal.New("turn delivery incomplete")
 	}
 	if events := records.From(ctx); events != nil {
-		events.Finish(result.Run.Text, outcome.Skipped, outcome.Err)
+		events.Finish(result.Run.Text(), outcome.Skipped, outcome.Err)
 	}
 }
 
@@ -763,7 +763,7 @@ func readTurnInput(ctx context.Context, raw json.RawMessage) (agentmessaging.Tur
 	if err != nil {
 		return agentmessaging.TurnInput{}, err
 	}
-	return agentmessaging.ReadTurnChain(ctx, chain, "message", false)
+	return agentmessaging.ReadTurnChain(ctx, chain, "message")
 }
 
 // newTurnID 生成轮次的稳定标识。

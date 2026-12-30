@@ -1137,6 +1137,18 @@
     "profile": true,
     "default": ""
   },
+  "audio_transcription_model": {
+    "type": "string",
+    "description": "Audio transcription model",
+    "hint": "Transcribe audio for models without native audio input.",
+    "options_from": {
+      "source": "@agent/ai.models",
+      "filter": {
+        "type": "speech_to_text"
+      }
+    },
+    "profile": true
+  },
   "image_caption_model": {
     "type": "string",
     "description": "Image caption model",

@@ -28,18 +28,12 @@ func geminiBody(request provider.Request) (map[string]any, error) {
 				"id": result.ToolCallID, "name": name, "response": map[string]any{"output": result.Content},
 			}})
 		}
-		for _, image := range message.Images {
-			parts = append(parts, map[string]any{"inlineData": map[string]any{
-				"mimeType": image.MediaType, "data": base64.StdEncoding.EncodeToString(image.Data),
-			}})
-		}
-		for _, part := range message.Inline {
-			parts = append(parts, map[string]any{"inlineData": map[string]any{
-				"mimeType": part.MediaType, "data": base64.StdEncoding.EncodeToString(part.Bytes),
-			}})
-		}
-		if message.Content != "" {
-			parts = append(parts, map[string]any{"text": message.Content})
+		for _, b := range message.Blocks() {
+			if part := b.Media; part != nil {
+				parts = append(parts, map[string]any{"inlineData": map[string]any{"mimeType": part.MediaType, "data": base64.StdEncoding.EncodeToString(part.Bytes)}})
+			} else {
+				parts = append(parts, map[string]any{"text": b.Text})
+			}
 		}
 		for _, call := range message.ToolCalls {
 			part := map[string]any{"functionCall": map[string]any{"id": call.ID, "name": call.Name, "args": call.Arguments}}
@@ -104,6 +98,10 @@ type geminiChunk struct {
 
 // geminiPart 保存候选项里的文本、工具调用和协议签名。
 type geminiPart struct {
+	InlineData *struct {
+		MIME string `json:"mimeType"`
+		Data []byte `json:"data"`
+	} `json:"inlineData"`
 	Text             string `json:"text"`
 	Thought          bool   `json:"thought"`
 	ThoughtSignature string `json:"thoughtSignature"`

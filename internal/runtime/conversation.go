@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
@@ -241,7 +242,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	})
 	defer func() {
 		h.AfterRun(c, errors.Join(reported, turnError))
-		candidate, silent = h.Result.Text, h.Skip || h.EndReason == agenthooks.Filtered
+		candidate, silent = h.Result.Text(), h.Skip || h.EndReason == agenthooks.Filtered
 	}()
 	started = true
 	var usedModel string
@@ -301,8 +302,9 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
 	h.Inputs = []hook.TurnInput{{Media: agenthooks.Metadata(input.Media), Text: plainText, Speaker: speaker, Message: agenthooks.TriggerMessage(c.Event())}}
 
-	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{{Role: llm.RoleUser, Text: plainText}}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
-	runRequest.Input.Messages[0].Media = input.Media
+	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{llm.User(plainText)}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	runRequest.Input.Messages[0].Content = input.Parts(plainText)
+	h.Inputs[0].Content = runRequest.Input.Messages[0].Content
 	if err := h.BeforeRun(call, &runRequest); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -349,7 +351,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	runInput := runRequest.Input
 	var turnMessages []provider.Message
 	for _, m := range runRequest.Input.Messages {
-		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text})
+		turnMessages = append(turnMessages, provider.Message{Role: string(m.Role), Content: m.Text()})
 	}
 
 	userIndex := -1
@@ -358,10 +360,11 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 			continue
 		}
 		userIndex = i
+		h.Inputs[0].Content = runInput.Messages[i].Content
 		turnMessages[i].Inline = input.Inline
 		turnMessages[i].Content = header + turnMessages[i].Content
 		plainText = header + plainText
-		if h.MessagesPatched && len(incoming) > 0 {
+		if h.MessagesPatched && (len(incoming) > 0 || len(input.Inline) > 0) {
 			plainText = turnMessages[i].Content
 		}
 		break
@@ -375,6 +378,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	var attemptCaption *string
 	compression.Compressing = run.Compressing
 	h.Prepared = run.Prepared
+	h.OrderInput = input.Order
 	h.RestoreImages = func(model *models.Model, current *provider.Message) {
 		run.SetVision(model.AcceptsImages())
 		attemptCaption = restore(model, current)
@@ -389,7 +393,8 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 			current.Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), input.ImagePaths, make([]bool, len(incoming)))
 		}
 		suffix = append(suffix, turnMessages...)
-		if userIndex >= 0 && (!h.MessagesPatched || len(incoming) > 0) {
+		if userIndex >= 0 && (!h.MessagesPatched || len(incoming) > 0 || len(input.Inline) > 0) {
+			input.Order(&current, runRequest.Input.Messages[userIndex].Content)
 			suffix[userIndex] = current
 		}
 		prefix = []provider.Message{{Role: provider.RoleSystem, Content: system}}
@@ -452,12 +457,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	// 6. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
 	run.BindRound(round)
 	currentMessages := func(request provider.Request) []provider.Message {
-		// 钩子看到的是图片占位文本；消息未被钩子替换时，各模型尝试再经 prepare 附原图或转述。
-		viewTurn := agentcompression.CloneMessages(turnMessages)
-		if !h.MessagesPatched {
-			viewTurn[0].Content = agentmemory.ImageLegend(agentmemory.PrependImages(plainText, len(incoming)), input.ImagePaths, make([]bool, len(incoming)))
-		}
-		return append(viewTurn, request.Messages...)
+		return append(agentcompression.CloneMessages(turnMessages), request.Messages...)
 	}
 
 	run.PendingImages = len(incoming) > 0
@@ -486,8 +486,17 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 
 	limit := c.Config().Int("tool_call_limit")
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
+		h.DeliverMedia = func(data provider.InlineAttachment) (ai.Part, error) {
+			if err := emit(agentmessaging.Delta{Flush: true}); err != nil {
+				return ai.Part{}, err
+			}
+			if !run.BeginDelivery() {
+				return ai.Part{}, context.Canceled
+			}
+			return round.DeliverMedia(data, "", nil)
+		}
 		loop := toolloop.Loop{
-			Review:    a.toolReview(c.Config(), c.Session(), c.User(), func(context.Context) (provider.Message, error) { return run.ReviewInput(input.Text, incoming), nil }),
+			Review:    a.toolReview(c.Config(), c.Session(), c.User(), func(context.Context) (provider.Message, error) { return run.ReviewInput(input.Review), nil }),
 			CallLimit: limit,
 			Stream:    stream, Catalog: &catalog, Hooks: h,
 			Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: run,

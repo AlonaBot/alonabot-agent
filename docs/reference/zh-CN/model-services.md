@@ -2,7 +2,7 @@
 
 [English](../en/model-services.md) · [目录](README.md)
 
-插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run`）与 `agent.RunStream`（`@agent/agent.run.stream`），以及无工具循环的 `llm.Generate`（`@agent/ai.generate`）、`llm.GenerateStream`（`@agent/ai.generate.stream`）和 `embed.Text`（`@agent/ai.embed`）。这些服务支持可重入调用；Agent 任务使用开放给 Agent 的工具，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。Agent 校验 Core 认证的调用插件身份。
+插件可通过 SDK 调用 Agent 任务 `agent.Run`（`@agent/agent.run.v2`）与 `agent.RunStream`（`@agent/agent.run.v2.stream`），以及无工具循环的 `llm.Generate`（`@agent/ai.generate.v2`）、`llm.GenerateStream`（`@agent/ai.generate.v2.stream`）和 `embed.Text`（`@agent/ai.embed`）。这些服务支持可重入调用；Agent 任务使用开放给 Agent 的工具，`Tools` 为空时使用全部目录，空名称列表表示禁用工具。Agent 校验 Core 认证的调用插件身份。
 
 钩子拦截和未知工具仍会产生 `ToolStarted`、`ToolFinished` 和失败步骤。因次数上限、重复检测或连续失败而跳过的调用只记录 `skipped`。总结请求失败时，运行错误保留停止原因和总结错误。
 
@@ -10,7 +10,7 @@
 
 `llm.Response` 与 `agent.RunResult` 分别汇总本次生成和整轮运行的用量。`InputTokens` 已含 `CacheReadTokens` 和 `CacheWriteTokens`，`OutputTokens` 已含 `ReasoningTokens`。每项单独汇总：任一请求缺报该项时返回 `nil`，明确报告的 `0` 会保留。例如，首次请求限流且未返回用量，即使回退成功，合计也留空；可在 Core 执行记录中查看成功请求的用量。
 
-`agent.GetContext`（`@agent/agent.context`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。缺少调用插件身份时返回 `PermissionDenied`。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
+`agent.GetContext`（`@agent/agent.context.v2`）只读取一个会话，不启动轮次也不写入历史。`Session` 留空时沿用调用方当前会话；调用方没有会话且未指定 `Session` 时返回 `FailedPrecondition`。缺少调用插件身份时返回 `PermissionDenied`。返回内容包含人格标识与提示、配置模型、最近一次成功使用的模型，以及当前会话的有效思考等级（跨会话或未知时为空）。人格与模型字段取自调用方所在 Profile，而非 `Session` 指定会话所属的 Profile。
 
 `RecentMessages` 与 `Summary` 是下一轮发给模型的内容的文本视图：图片替换为占位文字，媒体凭据不向插件暴露；聊天模型未配置 `context_window` 时该轮不发送摘要，`Summary` 也为空。指定其他会话的 `Session` 时仅支持群聊，私聊或其他非群聊 SID 返回 `Unsupported`。历史与摘要只从调用方自身会话读取；开启 `member_sessions` 时成员身份取自可信调用上下文。
 
@@ -35,7 +35,7 @@
 - `Cancel` 在每次投递前检查取消状态。已发出的平台请求无法中途撤回；取消在当前请求返回后生效，已确认的部分投递结果和已生效的操作仍保留。主动取消优先于中断。`Events` 和 `Cancel` 均返回 `(turn.Status, error)`。
 - `Result` 等待并读取终态结果，包含候选输出、实际模型、用量、步骤和分段投递回执。保留期内，读取结果后仍可调用 `FollowUp` 取得新 ID。
 
-`turn.Result.Run.Text` 按请求顺序拼接正文。`Steer` 作废的未投递部分只保留在对应的 `Run.Steps` 中。若追补发生在分段发送期间，已尝试发送的前缀仍计入 `Run.Text`。
+`turn.Result.Run.Text()` 按请求顺序拼接正文。`Steer` 作废的未投递部分只保留在对应的 `Run.Steps` 中。若追补发生在分段发送期间，已尝试发送的前缀仍计入 `Run.Text()`。
 
 `Deliveries` 按顺序保留每次投递：`Text` 是尝试发送的正文，`Accepted` 是平台最后确认的前缀，`Messages` 是已确认的消息句柄，`Failure` 是失败原因；最后一次请求结果未知时 `Unknown` 为真。聊天历史只记平台确认接受的内容，即使平台未返回消息 ID。正文未完整送达或结果未知时，历史在已确认正文后附一句状态说明。部分成功时按物理回执筛选；同一片段拆分后只有部分操作成功，无法确定送达的子串时，历史略去该片段。执行遇到 panic 时，轮次以 `failed` 结束，保留已有结果并在 `Failure` 中记录 `Internal` 和原始原因。
 
@@ -52,17 +52,17 @@ BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史�
 | `speech.Transcribe` · `@agent/ai.transcribe` | `speech_to_text` | `Audio` 须有令牌和 `audio/*` MIME，可带 `Filename`。SDK 向 Agent 授予读取权限，返回转写正文 `Text`。 |
 | `speech.Synthesize` · `@agent/ai.synthesize` | `text_to_speech` | 提供非空 `Text`。依次使用请求的 `Voice`、模型的 `voice`、协议默认声音。`Audio` 包含 `Token`、`MIME`、`Size`（字节）。 |
 | `rerank.Documents` · `@agent/ai.rerank` | `rerank` | `Query` 和 `Documents` 必填，每篇文档都要有正文。`Results` 按 `Score` 降序排列，`Index` 是原文档从 0 开始的下标。 |
-| `decide.Ask` · `@agent/ai.decide` | `decision` 或 `chat` | 提供文字 `Input`、图片 `Media` 或两者，以及至少一道具名 `Questions`，每题填写 `Instructions`。`Answers` 与问题同键，拒答时 `Refused` 为真。上游报告输入用量时返回 `InputTokens`。 |
+| `decide.Ask` · `@agent/ai.decide.v2` | `decision` 或 `chat` | 提供 `State`，以及至少一道具名 `Questions`，每题填写 `Instructions`。`Answers` 与问题同键，拒答时 `Refused` 为真。上游报告输入用量时返回 `InputTokens`。 |
 
 合成音频只授权给直接调用插件。传入带会话的处理器上下文后，插件可用 `message.Voice(message.MediaSource{MediaRef: response.Audio.Token})` 在该会话发送，仍需正常发送权限。其他会话无权使用该令牌发送。无会话时仅可用 `media.Open` 读取。授权沿用上传令牌的到期时间，在接收插件会话结束时失效，无法再次转授。上传插件会话结束不会提前撤销授权。
 
-`decide.Request.Media` 按顺序接受 `[]ai.MediaPart`，每张图提供 `Token` 和 `MIME`。`decide.Ask` 自动授权。文本模型需要 `image_caption_model`，缺少转述能力时返回 `FailedPrecondition`。
+`decide.Request.State` 接收字符串、编码为 JSON 对象的结构体、JSON 对象、`[]ai.Part` 或 `message.Chain`。仅显式媒体片段和消息链附件获得读取授权。
 
 `yes_no` 返回肯定概率。`choice` 的 `Choices` 至少有两个具名选项，说明可留空。`score` 的 `Levels` 从低到高列出至少两个非空级别，分值从 0 开始。插件可用 `options_from.filter.type` 的 `"chat,decision"` 同时列出两类模型。[专用决策模型](providers.md)直接返回答案。对话模型使用所选模型的密钥轮换与重试，不切换到备用模型。**对话模型自行估计的概率未经校准。** Agent 将选项或级别概率归一化，单选取概率最高者，并列时取名称排序最前者，评分取加权平均。缺题、多题、键不匹配、概率超出 0～1 或分布总和为零均返回 `Unavailable`。
 
 ## 媒体、生成、向量与记忆
 
-在 `llm.Message.Media` 中按顺序传入 token 和 MIME。使用入站令牌或先用 `media.Upload` 上传，SDK 负责授权。图片排在同条消息的文本前。需要转述时，每张图片额外调用一次 `image_caption_model`；缺少转述模型或传入文件、视频、音频时返回 `FailedPrecondition`，错误包含模型和模态。
+`llm.Generate` 和 `GenerateStream` 接受文字、`[]ai.Part`、`message.Chain` 或 `llm.Request`。`llm.User` 和 `llm.Assistant` 支持前三种。Agent 按候选模型核对输入格式，按需调用 `image_caption_model` 或 `audio_transcription_model`，缺少处理能力时返回 `FailedPrecondition`。`resp.Text()` 提取文字，`c.Send(resp.Chain())` 发送整链。流式回调读取 `delta.Part` 或 `agent.ContentDelta` 的 `event.Part`。完整媒体引用仅授权给调用插件，并限制在原目标发送。
 
 生成请求的 `Model` 留空使用 `chat_model`。流式回调收到同一 `RequestID` 和从 0 递增的 `Sequence`；成功结果的 `Text` 为已交付增量的拼接。回调返回错误时取消请求，并返回已交付文本与错误。
 

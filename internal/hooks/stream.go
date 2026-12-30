@@ -130,13 +130,17 @@ func (w *rewriter) event(event provider.Event) error {
 		}
 		event.Text = ""
 	}
-	if !w.h.HoldText && w.pending.Len() > 0 {
+	if (!w.h.HoldText || event.Media != nil) && w.pending.Len() > 0 {
 		remaining := time.Until(w.last.Add(rewriteInterval))
-		if remaining <= 0 || event.ToolCall != nil {
+		if remaining <= 0 || event.ToolCall != nil || event.Media != nil {
 			w.failed = w.process(false)
 		} else if w.timer == nil {
 			w.timer = time.AfterFunc(remaining, w.flush)
 		}
+	}
+	if w.failed == nil && event.Media != nil {
+		w.sent = true
+		w.failed = w.emit(event)
 	}
 	if w.failed == nil && event.ToolCall != nil {
 		w.tools = true

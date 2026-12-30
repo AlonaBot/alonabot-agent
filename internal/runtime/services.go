@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -64,25 +64,17 @@ func (a *Engine) Synthesize(c *sdk.RPCContext, request speech.SynthesizeRequest)
 	if err != nil {
 		return speech.SynthesizeResponse{}, err
 	}
-	audio, mediaType, err := a.Models.Synthesize(c, selected, request.Text, request.Voice)
+	audio, mediaType, usage, err := a.Models.Synthesize(c, selected, request.Text, request.Voice)
 	if err != nil {
 		return speech.SynthesizeResponse{}, err
 	}
 
 	// 2. 上传令牌归 Agent，响应只返回调用方自己的授权令牌。
-	ref, err := media.Upload(c, bytes.NewReader(audio), mediaType)
+	part, err := generation.Share(c, provider.InlineAttachment{MediaType: mediaType, Bytes: audio})
 	if err != nil {
-		return speech.SynthesizeResponse{}, fmt.Errorf("upload synthesized audio: %w", err)
+		return speech.SynthesizeResponse{Usage: usage, Model: selected.Name}, err
 	}
-	var sessions []string
-	if sid := c.Session(); sid != "" {
-		sessions = []string{sid}
-	}
-	token, err := media.Grant(c, ref.Token, c.Caller(), sessions...)
-	if err != nil {
-		return speech.SynthesizeResponse{}, fmt.Errorf("grant synthesized audio: %w", err)
-	}
-	return speech.SynthesizeResponse{Model: selected.Name, Audio: aiapi.MediaPart{Token: token, MIME: mediaType, Size: uint64(len(audio))}}, nil
+	return speech.SynthesizeResponse{Usage: usage, Model: selected.Name, Audio: *part.Media}, nil
 }
 
 // Rerank 要求每篇文档都有正文，保留原始序号供调用方关联。
@@ -106,11 +98,11 @@ func (a *Engine) Rerank(c *sdk.RPCContext, request rerank.Request) (rerank.Respo
 }
 
 // Decide 在调用供应商前校验整组问题，仅允许决策模型和对话模型。
-func (a *Engine) Decide(c *sdk.RPCContext, request decide.Request) (decide.Response, error) {
+func (a *Engine) Decide(c *sdk.RPCContext, request decide.ServiceRequest) (decide.Response, error) {
 	if err := generation.AllowModelService(c); err != nil {
 		return decide.Response{}, err
 	}
-	if (strings.TrimSpace(request.Input) == "" && len(request.Media) == 0) || len(request.Questions) == 0 {
+	if (len(request.State) == 0) == (len(request.Content) == 0) || len(request.Questions) == 0 {
 		return decide.Response{}, errcode.InvalidArgument.New("input and questions are required")
 	}
 	for name, q := range request.Questions {
@@ -122,8 +114,17 @@ func (a *Engine) Decide(c *sdk.RPCContext, request decide.Request) (decide.Respo
 	if err != nil {
 		return decide.Response{}, err
 	}
-	messages := []provider.Message{{Role: provider.RoleUser, Content: request.Input}}
-	if err := a.generation().AttachMedia(c, c, selected, messages, []llm.Message{{Role: llm.RoleUser, Media: request.Media}}); err != nil {
+	if len(request.State) > 0 {
+		if request.State[0] != '{' || !json.Valid(request.State) {
+			return decide.Response{}, errcode.InvalidArgument.New("decision state must be an object")
+		}
+		return a.Models.Decide(c, selected, provider.Message{Role: provider.RoleUser, State: request.State, Content: string(request.State)}, request.Questions)
+	}
+	if err := aiapi.Validate(request.Content); err != nil {
+		return decide.Response{}, err
+	}
+	messages := []provider.Message{{Role: provider.RoleUser, Content: aiapi.PlainText(request.Content)}}
+	if err := a.generation().AttachMedia(c, c, selected, messages, []llm.Message{llm.User(request.Content)}); err != nil {
 		return decide.Response{}, err
 	}
 	return a.Models.Decide(c, selected, messages[0], request.Questions)

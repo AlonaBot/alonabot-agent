@@ -4,6 +4,7 @@ package decision
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
@@ -128,7 +129,7 @@ func (raw Answer) Validate(q decide.Question, yesNoType string, probability *flo
 		if raw.Score == nil || *raw.Score < 0 || *raw.Score > float64(len(q.Levels)-1) || len(probabilities) != len(q.Levels) {
 			return decide.Answer{}, errors.New("invalid score or probability count")
 		}
-		answer.Score = *raw.Score
+
 	default:
 		return decide.Answer{}, errors.New("unknown decision answer type")
 	}
@@ -149,8 +150,15 @@ func (raw Answer) Validate(q decide.Question, yesNoType string, probability *flo
 		answer.Probabilities[key] = *probabilities[key]
 		total += *probabilities[key]
 	}
-	if total == 0 {
-		return decide.Answer{}, errors.New("probabilities sum to zero")
+	if math.Abs(total-1) > 1e-6 {
+		return decide.Answer{}, fmt.Errorf("invalid probability sum %g", total)
+	}
+
+	for key, value := range answer.Probabilities {
+		answer.Probabilities[key] = value / total
+	}
+	for i := range q.Levels {
+		answer.Score += float64(i) * answer.Probabilities[strconv.Itoa(i)]
 	}
 	return answer, nil
 }

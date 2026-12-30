@@ -57,10 +57,15 @@ func (h *Run) AfterToolCall(ctx context.Context, result *agent.ToolResult) (bool
 // RewriteResponse 在一次性生成成功后顺序应用正文补丁。
 func (h *Run) RewriteResponse(ctx context.Context, response *llm.Response) error {
 	return hookCall(ctx, h, "RewriteResponse", func() hook.ResponseInput {
-		return hook.ResponseInput{Meta: h.Meta, Response: *response}
+		return hook.ResponseInput{Meta: h.Meta, Response: publicResponse(*response)}
 	}, func(_ rpc.Descriptor, p hook.ResponsePatch) error {
 		if p.Text != nil {
-			response.Text = *p.Text
+			for _, part := range response.Content {
+				if part.Media != nil {
+					return errcode.InvalidArgument.New("text-only response patch would discard media")
+				}
+			}
+			response.Content = textParts(*p.Text)
 		}
 		return nil
 	}, false)

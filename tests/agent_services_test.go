@@ -40,13 +40,25 @@ func TestModelServices(t *testing.T) {
 			t.Error("keyless request sent an authorization header")
 		}
 		if r.URL.Path == "/systemone" {
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if bytes.Contains(raw, []byte(`"ticket"`)) {
+				if !bytes.Contains(raw, []byte(`"ticket":9007199254740993`)) || !bytes.Contains(raw, []byte(`"token":"business"`)) {
+					t.Error("object state was modified")
+				}
+				_, _ = io.WriteString(w, `{"answers":{"red":{"type":"noul","noul":0}}}`)
+				return
+			}
 			var request struct {
 				State []struct {
 					Text  string
 					Image struct{ URL string } `json:"image_url"`
 				}
 			}
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.State) != 2 || request.State[0].Text != "colors" || !strings.HasPrefix(request.State[1].Image.URL, "data:image/") {
+			if err := json.Unmarshal(raw, &request); err != nil || len(request.State) != 2 || request.State[0].Text != "colors" || !strings.HasPrefix(request.State[1].Image.URL, "data:image/") {
 				t.Errorf("decision media: %v %v", request, err)
 			}
 			_, _ = io.WriteString(w, `{"answers":{"red":{"type":"noul","noul":1},"blue":{"type":"refusal"}},"usage":{"input_tokens":12}}`)
@@ -140,12 +152,19 @@ func TestModelServices(t *testing.T) {
 			return nil, err
 		}
 		parts := []ai.MediaPart{{Token: ref.Token, MIME: "image/gif"}}
-		result, err := modelservicecaller.Decide(c, decide.Request{Input: "colors", Media: parts, Model: "vision", Questions: map[string]decide.Question{"red": {Type: decide.QuestionYesNo, Instructions: "Red?"}, "blue": {Type: decide.QuestionYesNo, Instructions: "Blue?"}}})
+		result, err := modelservicecaller.Decide(c, decide.Request{State: []ai.Part{ai.Text("colors"), ai.Image(parts[0])}, Model: "vision", Questions: map[string]decide.Question{"red": {Type: decide.QuestionYesNo, Instructions: "Red?"}, "blue": {Type: decide.QuestionYesNo, Instructions: "Blue?"}}})
 		if err != nil {
 			return nil, err
 		}
 		if parts[0].Token != ref.Token || result.Answers["red"].Probability != 1 || !result.Answers["blue"].Refused || result.InputTokens == nil || *result.InputTokens != 12 {
 			return nil, fmt.Errorf("unexpected decision: %+v", result)
+		}
+		state := struct {
+			Ticket int64        `json:"ticket"`
+			Media  ai.MediaPart `json:"media"`
+		}{9007199254740993, ai.MediaPart{Token: "business", MIME: "image/png"}}
+		if _, err := modelservicecaller.Decide(c, decide.Request{State: state, Model: "vision", Questions: map[string]decide.Question{"red": {Type: decide.QuestionYesNo, Instructions: "Red?"}}}); err != nil {
+			return nil, err
 		}
 		embedded, err := modelservicecaller.Embed(c, embedapi.Request{Inputs: []string{"first", "second"}})
 		if err != nil {
@@ -157,19 +176,19 @@ func TestModelServices(t *testing.T) {
 		var text strings.Builder
 		var sequence uint64
 		var requestID string
-		response, err := modelservicecaller.GenerateStream(c, llm.Request{Messages: []llm.Message{{Role: "user", Text: "hello"}}}, func(delta llm.Delta) error {
+		response, err := modelservicecaller.GenerateStream(c, llm.Request{Messages: []llm.Message{llm.User("hello")}}, func(delta llm.Delta) error {
 			if delta.Sequence != sequence || delta.RequestID == "" || requestID != "" && requestID != delta.RequestID {
 				return fmt.Errorf("unexpected delta: %+v", delta)
 			}
 			requestID = delta.RequestID
 			sequence++
-			text.WriteString(delta.Text)
+			text.WriteString(delta.Part.Text)
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
-		if sequence != 2 || response.Text != text.String() || response.Text != "hello" || response.Model != "chat" {
+		if sequence != 2 || response.Text() != text.String() || response.Text() != "hello" || response.Model != "chat" {
 			return nil, fmt.Errorf("unexpected stream: %+v, deltas=%d", response, sequence)
 		}
 		return message.Text("model services passed"), nil
@@ -184,7 +203,7 @@ func TestModelServices(t *testing.T) {
 	from := time.Now().UnixMilli()
 	user := plugintest.User{ID: "owner"}
 	h.Text(plugintest.Private(user.ID), user, "/modelservices").RequireReply(t, "model services passed")
-	requireModelUsage(t, h, from, "vision", 1, 12)
+	requireModelUsage(t, h, from, "vision", 2, 12)
 	requireModelUsage(t, h, from, "vectors", 1, 2)
 	h.Text(plugintest.Private(user.ID), user, "/retained").RequireReply(t, "turn retained")
 
@@ -259,6 +278,8 @@ func testToolApproval(t *testing.T, platform string) {
 				_, _ = io.WriteString(w, `{"answers":{"approval":{"type":"choice","choice":"unknown","probabilities":{"allow":0,"deny":0,"unknown":1}}}}`)
 			case 4:
 				_, _ = io.WriteString(w, `{"answers":{"approval":{"type":"refusal"}}}`)
+			case 6:
+				_, _ = io.WriteString(w, `{"answers":{"approval":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"deny":0.7,"unknown":0.1}}}}`)
 			case 5:
 				_, _ = io.WriteString(w, `{"answers":{"approval":{"type":"choice","choice":"allow","probabilities":{"allow":0.5,"deny":0.5,"unknown":0}}}}`)
 			default:
@@ -279,7 +300,7 @@ func testToolApproval(t *testing.T, platform string) {
 	modelservicecaller.RegisterConfirmedTool(caller, func() { executed.Add(1) })
 	settings := fmt.Sprintf(`{"providers":[{"custom":{"name":"scripted","protocol":"openai-compatible","base_url":%q}}],"models":[{"name":"chat","provider":"scripted","model":"chat","type":"chat","input_modalities":["image"],"max_output_tokens":1024},{"name":"reviewer","provider":"scripted","model":"reviewer","type":"decision","decision_image_input":true}],"chat_model":"chat","tool_approval_model":"reviewer","tool_search":false}`, upstream.URL)
 	builder := plugintest.New(t).Adapter(platform)
-	reasons := []string{"unknown", "refusal", "tie", "invalid"}
+	reasons := []string{"unknown", "refusal", "tie", "bad distribution", "invalid"}
 	replyPattern := regexp.MustCompile(`(?:拒绝|Deny) [A-Za-z0-9]+`)
 	if platform == "onebot11" {
 		settings = strings.Replace(settings, `"type":"decision","decision_image_input":true`, `"type":"chat","max_output_tokens":1024,"input_modalities":["image"]`, 1)

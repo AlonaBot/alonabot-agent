@@ -10,10 +10,14 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
+
+// ErrUnsupportedInput 表示当前候选无法编码输入，可尝试下一个候选。
+var ErrUnsupportedInput = errcode.FailedPrecondition.New("unsupported model input")
 
 const providerRetryInterval = time.Second
 
@@ -145,6 +149,12 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 					var err error
 					current, err = prepare(model, current)
 					if err != nil {
+						if errors.Is(err, ErrUnsupportedInput) {
+							lastError = err
+							reason = err.Error()
+							fallbackReason = "unsupported_modality"
+							break
+						}
 						return fail(err)
 					}
 				}
@@ -153,7 +163,14 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				}
 
 				current.Messages = model.fitImages(current.Messages)
-				current.Messages = model.fitAttachments(current.Messages)
+				fitted, err := model.fitAttachments(current.Messages)
+				if err != nil {
+					lastError = err
+					reason = err.Error()
+					fallbackReason = "unsupported_modality"
+					break
+				}
+				current.Messages = fitted
 				// 插件轮次在请求准备完成后复核代次，覆盖转述、摘要及主模型的重试与回退。
 				if turn, ok := ctx.(interface{ CheckGeneration() error }); ok {
 					if err := turn.CheckGeneration(); err != nil {
@@ -171,7 +188,7 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 					if err := ctx.Err(); err != nil {
 						return err
 					}
-					delivered = delivered || event.Text != "" || event.ToolCall != nil
+					delivered = delivered || event.Media != nil || event.Text != "" || event.ToolCall != nil
 					return emit(event)
 				}, &total)
 
@@ -222,6 +239,9 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 		if lastError == nil {
 			return selected.Name, lastResult, fmt.Errorf("no eligible chat model: %s", reason)
 		}
+		if len(tried) == 0 {
+			return selected.Name, lastResult, lastError
+		}
 		return fail(nil)
 	}
 }
@@ -242,7 +262,7 @@ func (m *Model) availableKey(start int) int {
 // missingModality 依次检查输入媒体和已装入对话的非工具结果图片，返回模型缺少的首个输入模态。
 func (m *Model) missingModality(messages []llm.Message, prepared []provider.Message) string {
 	for _, message := range messages {
-		for _, part := range message.Media {
+		for _, part := range message.Media() {
 			if modality := part.Modality(); !slices.Contains(m.InputModalities, modality) {
 				return modality
 			}
