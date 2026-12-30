@@ -18,6 +18,16 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/records"
+)
+
+// Core 在途任务与取消响应的取值，独立于内部执行相位。
+const (
+	stageWaitingModel     = "waiting_model"
+	stageExecutingTool    = "executing_tool"
+	stageCompressing      = "compressing"
+	cancelNotFound        = "not_found"
+	cancelAlreadyFinished = "already_finished"
 )
 
 // TaskState 只保留管理快照和本人状态需要的标量，不持有请求正文。
@@ -97,17 +107,17 @@ func (s *Service) LiveTasks(_ *sdk.RPCContext, _ execution.LiveTasksRequest) (ex
 	for _, r := range runs {
 		task := r.Task
 		task.UpdatedAtMS = max(task.UpdatedAtMS, r.Updated())
-		task.Status, task.Stage = "running", r.Stage()
+		task.Status, task.Stage = records.StatusRunning, r.Stage()
 		switch r.Stage() {
 		case flow.Queued:
 			positions[r.target.historyKey]++
 			task.Status, task.QueuePosition = flow.Queued, positions[r.target.historyKey]
 		case flow.Waiting, flow.Planning:
-			task.Stage = "waiting_model"
+			task.Stage = stageWaitingModel
 		case flow.Executing:
-			task.Stage = "executing_tool"
+			task.Stage = stageExecutingTool
 		case flow.Confirming:
-			task.Stage = "waiting_confirmation"
+			task.Stage = records.StatusWaitingConfirmation
 		}
 		task.Summary = task.Stage
 		response.Tasks = append(response.Tasks, task)
@@ -136,13 +146,13 @@ func (s *Service) CancelTask(c *sdk.RPCContext, request execution.CancelTaskRequ
 	_, ended := s.endedIDs[request.RunID]
 	s.mutex.Unlock()
 	if r == nil && !ended {
-		return execution.CancelTaskResponse{Status: "not_found", Detail: "task not found"}, nil
+		return execution.CancelTaskResponse{Status: cancelNotFound, Detail: "task not found"}, nil
 	}
 	if r == nil || !s.cancelRun(c, r, false, false) {
-		return execution.CancelTaskResponse{Status: "already_finished", Detail: "task has already ended"}, nil
+		return execution.CancelTaskResponse{Status: cancelAlreadyFinished, Detail: "task has already ended"}, nil
 	}
 	slog.Info(fmt.Sprintf("Agent accepted cancellation of run %q", request.RunID), "run_id", request.RunID, "operator", request.Operator)
-	return execution.CancelTaskResponse{Status: "canceled", Detail: "task cancellation requested"}, nil
+	return execution.CancelTaskResponse{Status: records.StatusCanceled, Detail: "task cancellation requested"}, nil
 }
 
 // OwnTask 在同一锁内选取本人执行者或最早的排队者，并只计其余本人队列。
@@ -153,7 +163,7 @@ func (s *Service) OwnTask(c ControlActor) (TaskState, string, int, error) {
 	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	r, n := s.current(c, key, StatusCommand)
+	r, n := s.selectTargetAndCountQueued(c, key, StatusCommand)
 	if r == nil {
 		return TaskState{}, "", 0, nil
 	}
@@ -164,7 +174,7 @@ func (s *Service) OwnTask(c ControlActor) (TaskState, string, int, error) {
 	snapshot.Task.UpdatedAtMS = max(snapshot.Task.UpdatedAtMS, r.Updated())
 	snapshot.Task.Stage = r.Stage()
 	if snapshot.compressing {
-		snapshot.Task.Stage = "compressing"
+		snapshot.Task.Stage = stageCompressing
 	}
 	return snapshot, key, n, nil
 }

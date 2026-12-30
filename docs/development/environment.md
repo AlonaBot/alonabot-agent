@@ -22,7 +22,7 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 ## 源码导航
 
 - `agent.go`: 公开构造入口
-- `internal/handler/`: 顶层装配；实现按领域拆分，见[模块地图](../architecture/modules.md)
+- `internal/app/` 负责实例装配，`internal/handler/` 适配命令，`internal/event/` 适配消息与按钮，见[模块地图](../architecture/modules.md)
 - `CONTEXT.md`、`docs/`：领域词汇、架构、概念、开发指南与编码规范，见[文档目录](../README.zh-CN.md)
 - `plugin.yaml`: 组件身份与打包声明
 - `internal/provider/`：Provider 接口、协议策略与共享 HTTP 传输

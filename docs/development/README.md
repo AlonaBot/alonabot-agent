@@ -18,7 +18,7 @@
 | 要做的事 | 阅读入口 | 对应实现 |
 | --- | --- | --- |
 | 理解工具名称、策略与搜索 | [领域词汇](../../CONTEXT.md)、[工具发现与执行](../concepts/tools.md) | `tools/builtin`、`tools`、`tools/approval` |
-| 修改命令、事件、RPC 或 HTTP | [从注册入口定位](../architecture/modules.md#从注册入口定位) | `handler`、`api` |
+| 修改命令、事件、RPC 或 HTTP | [从注册入口定位](../architecture/modules.md#从注册入口定位) | `handler`、`event`、`tasks/scheduled`、`api` |
 | 修改执行流程 | [四个执行入口](../architecture/modules.md#四个执行入口) | `conversation`、`turn`、`tasks/scheduled`、`run`、`execution` |
 | 修改排队、投递与历史 | [状态归属](../architecture/state-ownership.md) | `dispatch`、`messaging`、`memory` |
 | 调整模型、窗口与回退 | [依赖方向](../architecture/dependencies.md) | `config`、`models`、`generation`、`modelservice`、`compression`、`provider` |

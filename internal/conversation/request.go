@@ -6,6 +6,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
@@ -46,9 +47,9 @@ func (a *Responses) prepareInput(ctx context.Context, values sdkconfig.Config, r
 		break
 	}
 
-	captionModel := a.Models.Model(values.String("image_caption_model"))
+	captionModel := a.Models.Model(values.String(agentconfig.ImageCaptionModelKey))
 	h.ImagesRequired = len(incoming) > 0 && captionModel == nil
-	restore := a.Media.ImageRestorer(ctx, captionModel, values.String("image_caption_prompt"), incoming, input.ImagePaths)
+	restore := a.Media.ImageRestorer(ctx, captionModel, values.String(agentconfig.ImageCaptionPromptKey), incoming, input.ImagePaths)
 
 	compression.Compressing = run.Compressing
 	h.Prepared = run.Prepared

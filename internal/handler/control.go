@@ -1,67 +1,54 @@
 package handler
 
 import (
-	"context"
 	"errors"
 	"strconv"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/alonabot-agent/internal/dispatch"
-	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/reply"
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
 )
 
-// controls 同时为菜单和实际执行复核目标轮次。
-type controls struct {
-	inputRoutes
-	Control    func(turn.ControlActor, string) (*turn.Run, int, bool, error)
-	StopRun    func(context.Context, *turn.Run) (bool, bool, error)
-	BusyPolicy func(*sdk.CommandContext, *turn.Run, string) (string, string, error)
+// ControlCommands 仅接收命令正文、菜单可用性和用户可见的操作结果。
+type ControlCommands struct {
+	Ask              func(*sdk.CommandContext, message.Chain) error
+	SubmitFollowUp   func(*sdk.CommandContext, string, message.Chain) error
+	CommandAvailable func(*sdk.CheckContext, string) (bool, error)
+	QueueCount       func(*sdk.CommandContext) (int, error)
+	StopCurrent      func(*sdk.CommandContext) (bool, bool, error)
+	BusyPolicy       func(*sdk.CommandContext, string) (turn.BusyState, error)
 }
 
 // busy 在会话内读写调用者自己的忙碌策略。
-func (s controls) busy(c *sdk.CommandContext, args struct {
+func (s ControlCommands) busy(c *sdk.CommandContext, args struct {
 	Policy *string `arg:"policy"`
 }) error {
-	var value string
-	if args.Policy != nil {
-		value = *args.Policy
-	}
 	c.StopPropagation()
-	r, n, ok, err := s.Control(c, "busy")
-	if err != nil {
-		return err
-	}
-	if r == nil && n == 0 {
+	state, err := s.BusyPolicy(c, commandText(args.Policy))
+	if errors.Is(err, turn.ErrNoTarget) {
 		return reply.Markdown(c, c.T("agent.status.none"))
 	}
-	if !ok {
+	if errors.Is(err, turn.ErrControlDenied) {
 		return reply.Markdown(c, c.T("agent.missed"))
 	}
-	value, phase, err := s.BusyPolicy(c, r, value)
 	if errors.Is(err, turn.ErrPolicy) {
 		return reply.Markdown(c, c.T("agent.busy_invalid"))
 	}
 	if err != nil {
 		return err
 	}
-	return reply.Markdown(c, c.T("agent.busy_state", "policy", reply.InlineCode(value), "phase", reply.Escape(c.T("agent.phase."+phase)), "count", strconv.Itoa(n)))
+	return reply.Markdown(c, c.T("agent.busy_state", "policy", reply.InlineCode(state.Policy), "phase", reply.Escape(c.T("agent.phase."+state.Phase)), "count", strconv.Itoa(state.Queued)))
 }
 
-// stop 复核目标后等待已认领的工具退出，再报告未知结果。
-func (s controls) stop(c *sdk.CommandContext) error {
+// stop 根据工具是否已运行或结果未知展示停止提示。
+func (s ControlCommands) stop(c *sdk.CommandContext) error {
 	c.StopPropagation()
-	r, _, ok, err := s.Control(c, "stop")
-	if err != nil {
-		return err
-	}
-	if !ok {
+	unknown, ranTools, err := s.StopCurrent(c)
+	if errors.Is(err, turn.ErrNoTarget) {
 		return reply.Markdown(c, c.T("agent.status.none"))
 	}
-	unknown, ranTools, err := s.StopRun(c, r)
 	if err != nil {
 		return err
 	}
@@ -72,23 +59,26 @@ func (s controls) stop(c *sdk.CommandContext) error {
 	return reply.Markdown(c, messaging.FailureNotice(c, text, ranTools))
 }
 
-// adjust 无参数排队只查询数量，提交追补时在原始事件到达处预留输入位置。
-func (s controls) adjust(c *sdk.CommandContext, action string, chain message.Chain) error {
-	c.StopPropagation()
-	r, n, ok, err := s.Control(c, action)
+// queryQueue 区分无目标和排队数为零的回复。
+func (s ControlCommands) queryQueue(c *sdk.CommandContext) error {
+	count, err := s.QueueCount(c)
+	if errors.Is(err, turn.ErrNoTarget) {
+		return reply.Markdown(c, c.T("agent.status.none"))
+	}
 	if err != nil {
 		return err
 	}
-	if !ok {
-		if action == flow.PolicyQueue {
+	return reply.Markdown(c, c.T("agent.queue_count", "count", strconv.Itoa(count)))
+}
+
+// submitFollowUp 对未命中目标的排队和即时追补分别提示。
+func (s ControlCommands) submitFollowUp(c *sdk.CommandContext, action string, chain message.Chain) error {
+	err := s.SubmitFollowUp(c, action, chain)
+	if errors.Is(err, turn.ErrNoTarget) {
+		if action == turn.QueueCommand {
 			return reply.Markdown(c, c.T("agent.status.none"))
 		}
 		return reply.Markdown(c, c.T("agent.missed"))
 	}
-	if action == flow.PolicyQueue && len(chain) == 0 {
-		return reply.Markdown(c, c.T("agent.queue_count", "count", strconv.Itoa(n)))
-	}
-	return s.ContinueInput(c, func(parent *sdk.ContinuationContext, position *dispatch.Position) error {
-		return s.Converse(parent, position, chain, true, action, r)
-	})
+	return err
 }

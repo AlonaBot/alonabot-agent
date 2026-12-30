@@ -59,7 +59,7 @@ func readConnection(item config.Template, root *url.URL) (provider.Connection, e
 	case "direct":
 		c.Direct = true
 	case "custom":
-		address, err := parseProxy(item.String("proxy_url"))
+		address, err := parseProxy(item.String(proxyURLKey))
 		if err != nil {
 			return c, fmt.Errorf("proxy_url: %w", err)
 		}
@@ -108,7 +108,7 @@ func addHeader(headers http.Header, name, value string) error {
 // readProviders 按配置顺序为每个密钥保留一份连接，无密钥时也创建一份。
 func (s *Configuration) readProviders(values config.Config) error {
 	names := make(map[string]bool)
-	for i, item := range values.TemplateList("providers") {
+	for i, item := range values.TemplateList(providersKey) {
 		path := fmt.Sprintf("$.providers[%d].%s", i, item.Key())
 		name := item.String("name")
 		if names[name] {
@@ -123,7 +123,7 @@ func (s *Configuration) readProviders(values config.Config) error {
 		if _, err := connection.BaseAddress(); err != nil {
 			return fmt.Errorf("%s.base_url: must be HTTP(S) without credentials, query, or fragment", path)
 		}
-		p := Provider{Path: path, Name: name, Protocol: protocol, MaxAttempts: item.Int("max_attempts"), Cooldown: values.Bool("cooldown_enabled")}
+		p := Provider{Path: path, Name: name, Protocol: protocol, MaxAttempts: item.Int(maxAttemptsKey), Cooldown: values.Bool(cooldownEnabledKey)}
 		if p.MaxAttempts < 1 {
 			return fmt.Errorf("%s.max_attempts: must be at least 1", path)
 		}
@@ -131,7 +131,7 @@ func (s *Configuration) readProviders(values config.Config) error {
 		if mode := item.String("cooldown"); mode != "inherit" {
 			p.Cooldown = mode == "enabled"
 		}
-		keys := item.Objects("api_keys")
+		keys := item.Objects(apiKeysKey)
 		for j := range max(1, len(keys)) {
 			if len(keys) > 0 {
 				connection.APIKey = keys[j].String("key")

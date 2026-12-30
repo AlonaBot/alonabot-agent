@@ -15,6 +15,7 @@ import (
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
 	"github.com/AlonaBot/alonabot-agent/internal/generation"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
@@ -120,7 +121,7 @@ func (s Submissions) submit(c *sdk.RPCContext, target turnTarget, input agentmes
 	if err != nil {
 		return turnapi.Reference{}, err
 	}
-	model := s.models.Model(c.Config().String("chat_model"))
+	model := s.models.Model(c.Config().String(agentconfig.ChatModelKey))
 	run := &Run{
 		service: s.Service, owner: c.User(), admitted: time.Now(), State: flow.NewState(&s.mutex, id, true, model != nil && model.AcceptsImages()),
 		pendingInput: &input, id: id, target: target, caller: c.Caller(), result: turnapi.Result{Status: turnapi.Queued}, done: make(chan struct{}),
@@ -157,7 +158,7 @@ func (s Submissions) submit(c *sdk.RPCContext, target turnTarget, input agentmes
 	s.runs[id] = run
 	run.startTimer = time.AfterFunc(s.configuration.TurnResultRetention, func() { s.abandon(run) })
 	s.mutex.Unlock()
-	records.New(c, id, id, s.models.Sanitize).Event("queue", "queued")
+	records.New(c, id, id, s.models.Sanitize).MarkQueued()
 	return turnapi.Reference{RunID: id}, nil
 }
 
@@ -213,7 +214,7 @@ func (s Submissions) execute(run *Run, execution *Execution) (failure error) {
 			if err := ctx.Err(); err != nil {
 				return nil, fmt.Errorf("wait for agent turn session: %w", err)
 			}
-			events.Event("run", "running")
+			events.MarkRunning()
 			s.Start(run)
 			return s.Rounds.PrepareTurn(execution, &outcome, completion)
 		},

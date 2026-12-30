@@ -1,8 +1,7 @@
-package handler
+// Package app 为每个 Agent 实例装配领域对象并注册 SDK 入口。
+package app
 
 import (
-	"context"
-
 	"github.com/AlonaBot/AlonaBot/sdk"
 	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/alonabot-agent/internal/api"
@@ -10,8 +9,10 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/conversation"
 	"github.com/AlonaBot/alonabot-agent/internal/dispatch"
+	"github.com/AlonaBot/alonabot-agent/internal/event"
 	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
 	"github.com/AlonaBot/alonabot-agent/internal/generation"
+	"github.com/AlonaBot/alonabot-agent/internal/handler"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/lifecycle"
 	"github.com/AlonaBot/alonabot-agent/internal/mcp"
@@ -29,30 +30,19 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/tools/approval"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
-	"gorm.io/gorm"
 )
 
-// Register 装配领域状态、持久化迁移和所有 SDK 生命周期及业务入口。
-func Register(p *sdk.Plugin) {
+// Setup 在插件启动前调用一次，让命令、事件和服务共享该实例的状态。
+func Setup(p *sdk.Plugin) {
 	// 1. 建立领域状态和单向依赖；MCP 目录变化由工具目录拥有者上报。
-	p.OnConfigLoad(config.MigrateModels)
 	configuration := &config.Configuration{}
 	registry := &models.Registry{}
 	store := &memory.Store{}
 	directory := &skills.Directory{}
-	personaStore := &personas.Store{PresetPersona: func(id string) string {
-		return p.Config(id).String("default_persona")
-	}}
+	personaStore := &personas.Store{PresetConfig: func(id string) sdkconfig.Config { return p.Config(id) }}
 	connections := &mcp.Connections{}
-	operations := &tools.Reporter{MCP: connections, Builtins: builtin.Operations}
+	operations := &tools.Reporter{MCP: connections, Builtins: builtin.Operations, SanitizeModels: registry.Sanitize}
 	connections.Changed = operations.Changed
-	operations.Sanitize = func(text string) string {
-		text = registry.Sanitize(text)
-		for _, peer := range connections.Snapshot() {
-			text = peer.Config.Sanitize(text)
-		}
-		return text
-	}
 	coordinator := &compression.Coordinator{Configuration: configuration, Models: registry, Memory: store}
 	dispatcher := &hooks.Dispatcher{Models: registry}
 	queues := &dispatch.Queues{}
@@ -64,12 +54,7 @@ func Register(p *sdk.Plugin) {
 	policy := &approval.Policy{Models: registry, Caption: generator, Sanitize: operations.Sanitize}
 
 	// 2. 在实例内绑定历史、工具和压缩依赖，调用方只接收各自需要的操作。
-	window := func(ctx context.Context, db *gorm.DB, key string, generation uint64, values sdkconfig.Config, history []memory.Entry, images map[uint64]memory.Image) (*compression.Context, error) {
-		return compression.NewCompressionContext(coordinator, ctx, db, key, generation, values, history, images)
-	}
-	listTools := func(c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
-		return builtin.ListTools(operations, c, target, actor, available, taskRuns.ForSession(c, actor))
-	}
+	discovery := builtin.Discovery{Reporter: operations, ForSession: taskRuns.ForSession}
 	responses := &conversation.Responses{
 		CheckSession:    turn.CheckSession,
 		NewMessageRound: inputs.NewMessageRound,
@@ -79,8 +64,8 @@ func Register(p *sdk.Plugin) {
 		Skills:          directory,
 		Hooks:           dispatcher,
 		Compression:     coordinator,
-		Window:          window,
-		ListTools:       listTools,
+		Window:          coordinator.NewContext,
+		ListTools:       discovery.ListTools,
 		Approval:        policy,
 		Media:           generator,
 	}
@@ -104,8 +89,8 @@ func Register(p *sdk.Plugin) {
 		Skills:                 directory,
 		Hooks:                  dispatcher,
 		Compression:            coordinator,
-		Window:                 window,
-		ListTools:              listTools,
+		Window:                 coordinator.NewContext,
+		ListTools:              discovery.ListTools,
 	}
 	runs := &runservice.Service{
 		Share:          generation.Share,
@@ -128,42 +113,61 @@ func Register(p *sdk.Plugin) {
 		Connections:    connections,
 		Operations:     operations,
 		Turns:          submissions,
-		Load: func(ctx context.Context, parsed config.Configuration) error {
-			loaded, err := models.New(ctx, parsed)
-			if err != nil {
-				return err
-			}
-			*configuration, *registry = parsed, loaded
-			coordinator.Reset()
-			return nil
-		},
+		Configuration:  configuration,
+		ResetEstimates: coordinator.Reset,
 	}
 	services.Register(p)
 
-	// 4. 命令、事件、服务和管理页共用同一轮次登记表。
-	routes := inputRoutes{ContinueInput: queues.ContinueInput, Converse: chat.Converse}
-	registerCommands(p,
-		settingsCommands{
-			Models: registry, Memory: store, Personas: personaStore, ResetRuns: turns.ResetRuns,
-			SetAgent: personas.SetAgent, SetProfile: personas.SetProfile, ProfileError: personas.ProfileError,
+	// 4. 各入口共享同一轮次登记表，按命令、定时任务、消息和 API 的顺序注册。
+	input := conversation.InteractiveInput{
+		ContinueInput:  queues.ContinueInput,
+		Converse:       chat.Converse,
+		FollowUpTarget: turns.FollowUpTarget,
+		FollowUpWindow: turns.FollowUpWindow,
+	}
+	history := conversation.HistoryCommands{
+		Responses:         responses,
+		MemoryText:        store.MemoryText,
+		Estimate:          coordinator.Estimate,
+		OwnTask:           turns.OwnTask,
+		ResetConversation: store.ResetConversation,
+		ResetRuns:         turns.ResetRuns,
+	}
+	preferences := conversation.Preferences{Model: registry.Model, Levels: store}
+	selections := personas.Selections{Personas: personaStore, Models: registry}
+	handler.RegisterCommands(p,
+		handler.SettingsCommands{
+			SetAgent: personas.SetAgent, SelectProfile: personas.SelectProfile,
+			SelectPersona: selections.Persona, SelectModel: selections.ChatModel,
+			ThinkingLevel: preferences.ThinkingLevel, ResetTips: preferences.ResetTips,
 		},
-		controls{inputRoutes: routes, Control: turns.Control, StopRun: turns.StopRun, BusyPolicy: turns.BusyPolicy},
-		queries{OwnTask: turns.OwnTask, Models: registry, Memory: store, Window: window, Estimate: coordinator.Estimate},
-		compaction{
-			Models: registry, Memory: store, Hooks: dispatcher, Personas: personaStore, Skills: directory,
-			Window: window, ListTools: listTools, Estimate: coordinator.Estimate, NewMessageRound: inputs.NewMessageRound,
+		handler.ControlCommands{
+			Ask:              input.Ask,
+			SubmitFollowUp:   input.SubmitFollowUp,
+			CommandAvailable: turns.CommandAvailable,
+			QueueCount:       turns.QueueCount,
+			StopCurrent:      turns.StopCurrent,
+			BusyPolicy:       turns.BusyPolicy,
+		},
+		handler.HistoryCommands{
+			Usage:   conversation.Usage,
+			Status:  history.Status,
+			Reset:   history.Reset,
+			Compact: history.Compact,
 		},
 	)
-	registerEvents(p, routes, registry.Model, turns.InWindow, jobs.Scheduled)
-	api.RegisterTurns(p, turns, submissions)
-	api.RegisterRuns(p, runs, responses)
-	api.RegisterModels(p, generator, &modelservice.Service{Configuration: configuration, Models: registry, Media: generator, Share: generation.Share})
-	api.RegisterModelHTTP(p, registry)
-	p.ConfigOptions(models.ModelsServiceName, registry.Models)
-	p.ConfigOptions("personas", personaStore.PersonaOptions)
-	api.RegisterPersonaHTTP(p, personaStore)
-	api.RegisterMCPHTTP(p, connections)
-	api.RegisterSkillHTTP(p, directory)
-	api.RegisterTaskHTTP(p, taskRuns)
-	api.RegisterMemoryHTTP(p, store, turns.ResetRuns)
+	jobs.Register(p)
+	event.Register(p, input, registry.Model)
+	api.Register(p, api.RPC{
+		Turns: turns, Submissions: submissions, Runs: runs, History: responses, Generate: generator,
+		Models: &modelservice.Service{Configuration: configuration, Models: registry, Media: generator, Share: generation.Share},
+	}, api.Administration{
+		Models:      registry,
+		Personas:    personaStore,
+		Connections: connections,
+		Skills:      directory,
+		Tasks:       taskRuns,
+		Memory:      store,
+		ResetRuns:   turns.ResetRuns,
+	})
 }

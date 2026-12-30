@@ -2,6 +2,7 @@
 //
 // # 包的组成
 //
+// [Run.MarkQueued] 和 [Run.MarkRunning] 分别上报排队与开始执行，[Run.Finish] 上报运行结论。
 // [Run.Send] 脱敏后上报事件，[Totals] 汇总用量，[HTTP] 跟踪单次传输。
 package records
 
@@ -100,7 +101,7 @@ func (r *Run) Send(start time.Time, e execution.Report) {
 		e.ID = rand.Text()
 		e.DurationMS = time.Since(start).Milliseconds()
 	}
-	if e.Stage == "delivery" && e.Status != "succeeded" {
+	if e.Stage == StageDelivery && e.Status != StatusSucceeded {
 		r.incompleteDelivery = true
 	}
 	r.redactReport(&e)
@@ -112,32 +113,37 @@ func (r *Run) Send(start time.Time, e execution.Report) {
 	}
 }
 
-// Event 记录运行或排队状态变化。
-func (r *Run) Event(stage, status string) {
-	r.Send(time.Now(), execution.Report{Stage: stage, Status: status})
+// MarkRunning 在本轮开始实际处理时上报运行状态。
+func (r *Run) MarkRunning() {
+	r.Send(time.Now(), execution.Report{Stage: stageRun, Status: StatusRunning})
+}
+
+// MarkQueued 在接纳后、取得执行槽前记录排队状态。
+func (r *Run) MarkQueued() {
+	r.Send(time.Now(), execution.Report{Stage: stageQueue, Status: statusQueued})
 }
 
 // Status 将取消和超过截止时间的错误归为 canceled，其他错误归为 failed，无错误时返回 succeeded。
 func Status(err error) string {
 	if err == nil {
-		return "succeeded"
+		return StatusSucceeded
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errcode.Of(err) == errcode.Cancelled {
-		return "canceled"
+		return StatusCanceled
 	}
-	return "failed"
+	return StatusFailed
 }
 
 // Finish 写入最终交付候选和运行结论。
 func (r *Run) Finish(text string, silent bool, err error) {
-	e := execution.Report{Stage: "run", Status: Status(err), Body: &execution.Body{Candidate: text}}
+	e := execution.Report{Stage: stageRun, Status: Status(err), Body: &execution.Body{Candidate: text}}
 	if err != nil {
 		e.ErrorCode = errcode.Of(err).String()
 		e.Body.Error = err.Error()
 	} else if silent {
-		e.Status = "silent"
+		e.Status = statusSilent
 	} else if r.incompleteDelivery {
-		e.Status = "partial"
+		e.Status = StatusPartial
 	}
 	r.Send(r.started, e)
 }

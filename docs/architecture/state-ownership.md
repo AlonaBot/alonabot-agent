@@ -4,8 +4,8 @@
 
 ## 执行与收尾
 
-- `dispatch.Queues` 分开维护两种顺序。先按会话与发起人接纳输入，再按历史键分配执行槽。后续轮次先等前驱结束，独立 Run 跳过历史排队。
-- `turn.Service` 持有轮次登记表、订阅者和保留结果。可控轮次的 `execution.State` 与登记表共用锁，在锁内处理追补、取消、操作认领和阶段转换。模型调用、确认和投递在锁外执行。
+- `dispatch.Queues` 分开维护两种顺序。[InteractiveInput](../../internal/conversation/input.go) 在原调用中通过 `ContinueInput` 预留位置，延续申请失败时释放位置。先按会话与发起人接纳输入，再按历史键分配执行槽。后续轮次先等前驱结束，独立 Run 跳过历史排队。
+- `turn.Service` 持有轮次登记表、订阅者和保留结果。`selectTargetAndCountQueued` 在同一登记锁内选择控制目标并统计本人排队数。可控轮次的 `execution.State` 与登记表共用锁，在锁内处理追补、取消、操作认领和阶段转换。模型调用、确认和投递在锁外执行。
 - `execution.Round` 保存本轮请求、工具预算、重复与失败计数。追补沿用本轮状态。每次生成有独立的取消上下文，追补触发的重新生成与供应商故障重试分别计数。工具执行期间收到追补时，用原父调用撤销待处理的确认，等撤销结束再开始下一次授权。
 - `messaging.Round` 记录投递和历史片段。插件轮次在分段间收到 `Steer` 时，[投递逻辑](../../internal/conversation/plugin_delivery.go)从汇总正文移除尚未尝试发送的后缀。完整模型步骤保留，实际送达情况看 `Deliveries`。
 
@@ -21,6 +21,6 @@
 
 ## 工具与任务
 
-`skills.Directory` 串行编辑并发布快照，`Available` 合并技能页和配置文件中的停用设置。MCP 配置文件与连接快照分别加锁，单个 `Peer` 协调发现、重连与关闭。`tools.Reporter` 保存最近成功上报的操作目录，`tools.Catalog` 只保存本轮可见工具与加载状态。追补附件只更新仍获准的发送工具。
+`skills.Directory` 串行编辑并发布快照，`Available` 合并技能页和配置文件中的停用设置。MCP 配置文件与连接快照分别加锁，单个 `Peer` 协调发现、重连与关闭。`tools.Reporter` 通过当前模型和 MCP 连接快照脱敏，保存最近成功上报的操作目录。`builtin.Discovery` 按本轮身份绑定技能与任务工具，`tools.Catalog` 只保存本轮可见工具与加载状态。追补附件只更新仍获准的发送工具。
 
 `tasks.Runs` 按任务键登记在途执行，管理页与定时执行共用该实例。任务工具通过 [ForSession](../../internal/tasks/tasks.go) 绑定本轮身份和目标。取消时先标记来源，再调用 Core，失败时撤销本次标记。定时任务按任务 ID 使用独立历史键。

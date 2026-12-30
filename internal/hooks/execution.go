@@ -33,21 +33,21 @@ func (h *Run) contextEvent(start time.Time, system string, messages []hook.Messa
 			body.Context = string(raw)
 		}
 	}
-	h.Records.Send(start, execution.Report{Stage: "context", Status: records.Status(err), Body: body})
+	h.Records.Send(start, execution.Report{Stage: records.StageContext, Status: records.Status(err), Body: body})
 }
 
 // deliveryEvent 只在回执明确确认正文时填写已送达内容。
 func (h *Run) deliveryEvent(d turnapi.Delivery) {
 	b := &execution.Body{Delivery: d.Text, Confirmed: d.Accepted}
-	e := execution.Report{Stage: "delivery", Name: fmt.Sprintf("part-%d", len(h.deliveries)), Status: "succeeded", Body: b}
+	e := execution.Report{Stage: records.StageDelivery, Name: fmt.Sprintf("part-%d", len(h.deliveries)), Status: records.StatusSucceeded, Body: b}
 	if d.Unknown {
 		e.Status = "unknown"
 	} else if d.Failure != nil {
-		e.Status = "failed"
+		e.Status = records.StatusFailed
 		e.ErrorCode = d.Failure.Code
 		b.Error = d.Failure.Message
 		if d.Accepted != "" || len(d.Messages) > 0 {
-			e.Status = "partial"
+			e.Status = records.StatusPartial
 		}
 	}
 	h.Records.Send(time.Now(), e)

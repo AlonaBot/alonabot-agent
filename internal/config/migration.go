@@ -14,9 +14,9 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil, err
 	}
-	changed := root["max_attempts"] != nil
-	if string(root["image_caption_prompt"]) == `""` {
-		delete(root, "image_caption_prompt")
+	changed := root[maxAttemptsKey] != nil
+	if string(root[ImageCaptionPromptKey]) == `""` {
+		delete(root, ImageCaptionPromptKey)
 		changed = true
 	}
 	for _, key := range []string{"llm_service_allowed_plugins", "hook_allowed_plugins"} {
@@ -49,9 +49,9 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 	}
 
 	// 2. 保留各供应商显式配置的密钥与重试预算。
-	if root["providers"] != nil {
+	if root[providersKey] != nil {
 		var entries []map[string]map[string]json.RawMessage
-		if err := json.Unmarshal(root["providers"], &entries); err != nil {
+		if err := json.Unmarshal(root[providersKey], &entries); err != nil {
 			return nil, fmt.Errorf("decode providers: %w", err)
 		}
 		for i, entry := range entries {
@@ -59,16 +59,16 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 				if old, ok := p["api_key"]; ok {
 					var key string
 					if err := json.Unmarshal(old, &key); err != nil {
-						return nil, fmt.Errorf("$.providers[%d].%s.api_key: %w", i, name, err)
+						return nil, fmt.Errorf("$.%s[%d].%s.api_key: %w", providersKey, i, name, err)
 					}
-					if key != "" && p["api_keys"] == nil {
-						p["api_keys"] = json.RawMessage(`[{"key":` + string(old) + `}]`)
+					if key != "" && p[apiKeysKey] == nil {
+						p[apiKeysKey] = json.RawMessage(`[{"key":` + string(old) + `}]`)
 					}
 					delete(p, "api_key")
 					changed = true
 				}
-				if p != nil && p["max_attempts"] == nil && root["max_attempts"] != nil {
-					p["max_attempts"] = root["max_attempts"]
+				if p != nil && p[maxAttemptsKey] == nil && root[maxAttemptsKey] != nil {
+					p[maxAttemptsKey] = root[maxAttemptsKey]
 				}
 			}
 		}
@@ -77,13 +77,13 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 			if err != nil {
 				return nil, err
 			}
-			root["providers"] = encoded
+			root[providersKey] = encoded
 		}
 	}
-	delete(root, "max_attempts")
+	delete(root, maxAttemptsKey)
 
 	// 3. 只在有旧字段时重编码，原样保留当前配置。
-	if root["models"] != nil {
+	if root[modelsKey] != nil {
 		updated, err := migrateModelFields(root)
 		if err != nil {
 			return nil, err
@@ -99,15 +99,15 @@ func MigrateModels(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 // migrateModelFields 在全部模型迁移成功后才替换原始模型列表。
 func migrateModelFields(root map[string]json.RawMessage) (bool, error) {
 	var models []map[string]json.RawMessage
-	if err := json.Unmarshal(root["models"], &models); err != nil {
+	if err := json.Unmarshal(root[modelsKey], &models); err != nil {
 		return false, fmt.Errorf("decode models: %w", err)
 	}
 	changed := false
 	for i, m := range models {
 		if old, ok := m["max_tokens"]; ok {
 			// 只有旧键的 2048 表示缺省，新键显式填写 2048 仍是手工上限。
-			if m["max_output_tokens"] == nil && string(old) != "2048" {
-				m["max_output_tokens"] = old
+			if m[maxOutputTokensKey] == nil && string(old) != "2048" {
+				m[maxOutputTokensKey] = old
 			}
 			delete(m, "max_tokens")
 			changed = true
@@ -116,13 +116,13 @@ func migrateModelFields(root map[string]json.RawMessage) (bool, error) {
 		if !ok {
 			continue
 		}
-		if m["input_modalities"] == nil {
+		if m[inputModalitiesKey] == nil {
 			switch string(old) {
 			case "true":
-				m["input_modalities"] = json.RawMessage(`["image"]`)
+				m[inputModalitiesKey] = json.RawMessage(`["image"]`)
 			case "false": // 仅移除旧键，未声明的输入模态仍可由上游或模型目录补齐。
 			default:
-				return false, fmt.Errorf("$.models[%d].image_input: expected boolean", i)
+				return false, fmt.Errorf("$.%s[%d].image_input: expected boolean", modelsKey, i)
 			}
 		}
 		delete(m, "image_input")
@@ -135,6 +135,6 @@ func migrateModelFields(root map[string]json.RawMessage) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	root["models"] = encoded
+	root[modelsKey] = encoded
 	return true, nil
 }

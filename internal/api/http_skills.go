@@ -35,12 +35,14 @@ type skillImports interface {
 
 const skillPath = pagePrefix + "skills"
 
-// RegisterSkillHTTP 绑定技能目录、文件与导入操作，只有列表允许 WebUI 主界面访问。
-func RegisterSkillHTTP(p *sdk.Plugin, directory interface {
+type skillAdministration interface {
 	skillDirectory
 	skillFiles
 	skillImports
-}) {
+}
+
+// RegisterSkillHTTP 绑定技能目录、文件与导入操作，只有列表允许 WebUI 主界面访问。
+func RegisterSkillHTTP(p *sdk.Plugin, directory skillAdministration) {
 	p.HTTP(http.MethodGet, skillPath).Permission(request.WebUI).Handle(page(http.StatusOK, func(r *http.Request) (any, error) { return directory.List(r.Context()), nil }))
 	p.HTTP(http.MethodPost, skillPath).Handle(pageInput(http.StatusCreated, func(r *http.Request, input struct {
 		Name string `json:"name"`

@@ -97,7 +97,7 @@ func AgentInjections(values config.Config, skills string, memory *string, profil
 	if skills != "" {
 		add(agentconfig.SkillsInjectionKey, skills, hook.System)
 	}
-	if values.Bool("memory_enabled") && memory != nil {
+	if values.Bool(agentconfig.MemoryEnabledKey) && memory != nil {
 		text := *memory
 		if text != "" {
 			text = notesHeader + text
@@ -109,11 +109,11 @@ func AgentInjections(values config.Config, skills string, memory *string, profil
 	}
 
 	// 2. 当前时间按模型请求计算，并放在其余 Agent 段落之后。
-	location, err := agentconfig.PromptTimezone(values.String("timezone"))
+	location, err := agentconfig.PromptTimezone(values.String(agentconfig.TimezoneKey))
 	if err != nil {
 		return nil, err
 	}
-	if values.Bool("datetime_prompt") {
+	if values.Bool(agentconfig.DateTimePromptKey) {
 		add(agentconfig.DatetimeInjectionKey, time.Now().In(location).Format("2006-01-02 15:04:05 Monday MST -07:00")+" "+location.String(), hook.RequestEnd)
 	}
 

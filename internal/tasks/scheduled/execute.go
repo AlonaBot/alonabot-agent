@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -39,7 +40,7 @@ func (a *Service) runScheduled(c *sdk.TaskContext, key string, task agenttasks.S
 	attempt := &attempt{scheduledCall: call, task: task, key: key, session: session, round: &agentmessaging.Round{}, service: a}
 	defer func() { turnError = attempt.notify(turnError) }()
 	events := records.New(c, "", "", a.Models.Sanitize)
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
 	h.SkipSupported, h.HoldText = true, true
 	attempt.events, attempt.hooks = events, h
 	_, turnError = a.Executor.Execute(c, flow.Request{
@@ -47,7 +48,7 @@ func (a *Service) runScheduled(c *sdk.TaskContext, key string, task agenttasks.S
 			if err != nil {
 				return nil, err
 			}
-			events.Event("queue", "queued")
+			events.MarkQueued()
 			return a.Acquire(ctx, session)
 		},
 		Unstarted: func(cause error) error {
@@ -61,7 +62,7 @@ func (a *Service) runScheduled(c *sdk.TaskContext, key string, task agenttasks.S
 		},
 		Prepare: func(completion *flow.Completion) (*flow.Round, error) {
 			completion.Save = nil
-			events.Event("run", "running")
+			events.MarkRunning()
 			history, err := attempt.read(completion)
 			if err != nil {
 				return nil, err

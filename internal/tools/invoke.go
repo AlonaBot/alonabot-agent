@@ -57,9 +57,9 @@ func (t Tool) callRecord(arguments json.RawMessage) agentmemory.ToolCallRecord {
 // Skipped 记录未执行的请求，跳过工具执行、回执和完成钩子。
 func (t Tool) Skipped(run Events, arguments json.RawMessage, reason string) agentmemory.ToolCallRecord {
 	record := t.callRecord(arguments)
-	record.Status = "skipped"
+	record.Status = records.StatusSkipped
 	record.ResultSummary = t.ResultSummary(reason)
-	run.Send(time.Now(), execution.Report{Stage: "tool", Name: t.original, Status: "skipped", Body: &execution.Body{Arguments: string(arguments), Result: reason}})
+	run.Send(time.Now(), execution.Report{Stage: records.StageTool, Name: t.original, Status: records.StatusSkipped, Body: &execution.Body{Arguments: string(arguments), Result: reason}})
 	return record
 }
 
@@ -83,7 +83,7 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 	if record.Name != record.OriginalName {
 		toolName += fmt.Sprintf(" (%q)", record.Name)
 	}
-	slog.Debug(toolName+" started", "run_id", events.ID, "tool", record.Name, "original_tool", record.OriginalName, "status", "running", "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
+	slog.Debug(toolName+" started", "run_id", events.ID, "tool", record.Name, "original_tool", record.OriginalName, "status", records.StatusRunning, "duration_ms", int64(0), "args_summary", record.ArgsSummary, "result_summary", "")
 
 	// 2. 拦截先于来源分派，每个来源只执行一次。
 	var result invocationResult
@@ -159,7 +159,7 @@ func (t Tool) invokeCore(ctx context.Context, arguments json.RawMessage, events 
 	var id string
 	if t.confirm {
 		id = rand.Text()
-		events.Send(started, execution.Report{Stage: "confirmation", Name: id, Status: "waiting_confirmation"})
+		events.Send(started, execution.Report{Stage: records.StageConfirmation, Name: id, Status: records.StatusWaitingConfirmation})
 	}
 	model, failure := t.review(ctx, string(arguments), t.effect)
 	if failure == nil {
@@ -173,10 +173,10 @@ func (t Tool) invokeCore(ctx context.Context, arguments json.RawMessage, events 
 	// 2. SDK 将授权和执行合并返回，执行故障时无法单独判断确认结果。
 	if t.confirm {
 		status := approvalStatus(failure)
-		if status == "failed" {
+		if status == records.StatusFailed {
 			status = "unknown"
 		}
-		events.Send(started, execution.Report{Stage: "confirmation", Name: id, Status: status})
+		events.Send(started, execution.Report{Stage: records.StageConfirmation, Name: id, Status: status})
 	}
 
 	return invocationResult{text: string(invoked.Content), raw: invoked.Content, deliveries: invoked.Deliveries, terminate: invoked.Terminate}, failure

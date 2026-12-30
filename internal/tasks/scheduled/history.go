@@ -7,6 +7,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
@@ -70,7 +71,7 @@ func (t *attempt) notify(turnError error) error {
 	if code := errcode.Of(round.SendError); code == errcode.NotFound || code == errcode.PermissionDenied {
 		return turnError
 	}
-	text := flow.ToolStopNotice(c, turnError, c.Config().Int("tool_call_limit"))
+	text := flow.ToolStopNotice(c, turnError, c.Config().Int(agentconfig.ToolCallLimitKey))
 	if text == "" {
 		text = c.T("agent.scheduled_failed", "task", key)
 	}

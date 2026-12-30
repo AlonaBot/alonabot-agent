@@ -3,6 +3,7 @@ package conversation
 import (
 	"errors"
 	"fmt"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"log/slog"
 
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
@@ -82,7 +83,7 @@ func (t *interactive) prepareTools(skills []agentskills.Skill, selection *agenta
 
 	t.saved.Round = round
 	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
-	if c.Config().Bool("tool_search") {
+	if c.Config().Bool(agentconfig.ToolSearchKey) {
 		catalog.RestoreTools(knownTools)
 		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
 			retained, _ := agentmemory.RetainedCapabilities(history, scope)
@@ -103,7 +104,7 @@ func (t *interactive) prepareTools(skills []agentskills.Skill, selection *agenta
 			return nil, scope, errors.Join(err, t.reply(models.FormatServiceError(c, "agent.hook_error", err)))
 		}
 	}
-	if c.Config().Bool("tool_search") {
+	if c.Config().Bool(agentconfig.ToolSearchKey) {
 		builtin.EnableSearch(&catalog)
 	}
 	return &catalog, scope, nil

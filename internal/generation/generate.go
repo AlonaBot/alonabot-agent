@@ -42,7 +42,7 @@ type Service struct {
 func (a *Service) Generate(c *sdk.RPCContext, input llm.Request) (response llm.Response, generationError error) {
 	// 1. 校验独立生成的准入、模型与消息。
 	run := records.New(c, "", "", a.Models.Sanitize)
-	run.Event("run", "running")
+	run.MarkRunning()
 	defer func() { run.Finish(response.Text(), false, generationError) }()
 	selected, request, err := a.Prepare(c, input)
 	if err != nil {
@@ -104,7 +104,7 @@ func (a *Service) Prepare(c *sdk.RPCContext, input llm.Request) (*models.Model, 
 
 	name := input.Model
 	if name == "" {
-		name = c.Config().String("chat_model")
+		name = c.Config().String(agentconfig.ChatModelKey)
 		if name == "" {
 			return nil, provider.Request{}, errcode.FailedPrecondition.New("no chat model is configured")
 		}
@@ -183,7 +183,7 @@ func (a *Service) preparePart(ctx context.Context, c *sdk.RPCContext, model *mod
 	src := message.MediaSource{MediaRef: ref.Token}
 	if ref.Modality() == agentconfig.ModalityImage {
 		direct := model.AcceptsImages() && role == llm.RoleUser
-		caption := a.Models.Model(c.Config().String("image_caption_model"))
+		caption := a.Models.Model(c.Config().String(agentconfig.ImageCaptionModelKey))
 		if !direct && (caption == nil || !caption.AcceptsImages()) {
 			return provider.Block{}, unsupported
 		}
@@ -194,12 +194,12 @@ func (a *Service) preparePart(ctx context.Context, c *sdk.RPCContext, model *mod
 		if direct {
 			return provider.Block{Media: &provider.InlineAttachment{MediaType: image.MediaType, Bytes: image.Data}}, nil
 		}
-		text, err := a.DescribeImage(ctx, caption, c.Config().String("image_caption_prompt"), image)
+		text, err := a.DescribeImage(ctx, caption, c.Config().String(agentconfig.ImageCaptionPromptKey), image)
 		return provider.Block{Text: text}, err
 	}
 	part := provider.InlineAttachment{MediaType: ref.MIME}
 	direct := role == llm.RoleUser && model.ModelType == agentconfig.ModelChat && model.AcceptsInline(part)
-	transcription := a.Models.Model(c.Config().String("audio_transcription_model"))
+	transcription := a.Models.Model(c.Config().String(agentconfig.AudioTranscriptionModelKey))
 	if !direct && (ref.Modality() != "audio" || transcription == nil || transcription.ModelType != agentconfig.ModelSpeechToText) {
 		return provider.Block{}, unsupported
 	}

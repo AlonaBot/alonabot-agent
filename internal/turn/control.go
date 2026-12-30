@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
 	"github.com/AlonaBot/alonabot-agent/internal/generation"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -18,8 +19,21 @@ import (
 	"gorm.io/gorm"
 )
 
-// StatusCommand 选择本人任务并显示上下文用量。
-const StatusCommand = "status"
+// 控制命令与接纳策略共用动作名，状态查询和停止另有目标选择规则。
+const (
+	StatusCommand    = "status"
+	BusyCommand      = "busy"
+	StopCommand      = "stop"
+	QueueCommand     = flow.PolicyQueue
+	SteerCommand     = flow.PolicySteer
+	InterruptCommand = flow.PolicyInterrupt
+)
+
+// ErrNoTarget 表示当前调用者没有可操作的轮次。
+var ErrNoTarget = errors.New("no eligible turn")
+
+// ErrControlDenied 表示当前调用者缺少操作权限。
+var ErrControlDenied = errors.New("turn control denied")
 
 // ControlActor 仅读取 Core 提供的会话与身份，引用内容不参与鉴权。
 type ControlActor interface {
@@ -37,8 +51,8 @@ func ManagesHistory(c ControlActor) bool {
 	return !memory.SharedGroupConversation(c) || c.Has(permission.Admin)
 }
 
-// current 在登记锁内选择本人任务，只有共享群管理员停止任务时可跨发起人。
-func (s *Service) current(c ControlActor, key, action string) (*Run, int) {
+// selectTargetAndCountQueued 在同一登记锁快照中选择控制目标并统计本人排队数，管理员跨用户停止时仍只计本人。
+func (s *Service) selectTargetAndCountQueued(c ControlActor, key, action string) (*Run, int) {
 	var selected *Run
 	count := 0
 	for _, r := range s.runs {
@@ -49,17 +63,17 @@ func (s *Service) current(c ControlActor, key, action string) (*Run, int) {
 		if own && r.Stage() == flow.Queued {
 			count++
 		}
-		adminStop := action == "stop" && memory.SharedGroupConversation(c) && c.Has(permission.Admin)
+		adminStop := action == StopCommand && memory.SharedGroupConversation(c) && c.Has(permission.Admin)
 		if !own && !adminStop {
 			continue
 		}
-		if action == flow.PolicyQueue {
+		if action == QueueCommand {
 			if selected == nil || r.admitted.After(selected.admitted) {
 				selected = r
 			}
 			continue
 		}
-		if r.Stage() == flow.Queued && action != "stop" && action != StatusCommand {
+		if r.Stage() == flow.Queued && action != StopCommand && action != StatusCommand {
 			continue
 		}
 		if action == "" && r.Stage() == flow.Collecting {
@@ -77,23 +91,63 @@ func (s *Service) current(c ControlActor, key, action string) (*Run, int) {
 	return selected, count
 }
 
-// Control 同时为菜单和执行入口确定可用性及控制目标。
-func (s *Service) Control(c ControlActor, action string) (*Run, int, bool, error) {
+// resolveControl 同时为菜单和执行入口确定可用性及控制目标。
+func (s *Service) resolveControl(c ControlActor, action string) (*Run, int, bool, error) {
 	key, err := memory.ConversationKey(c)
 	if err != nil {
 		return nil, 0, false, err
 	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	r, n := s.current(c, key, action)
+	r, n := s.selectTargetAndCountQueued(c, key, action)
 	switch action {
-	case "busy":
+	case BusyCommand:
 		return r, n, c.User() != "", nil
-	case flow.PolicyInterrupt:
+	case InterruptCommand:
 		return r, n, r != nil && r.Stage() == flow.Waiting, nil
 	default:
 		return r, n, r != nil, nil
 	}
+}
+
+// FollowUpTarget 在申请延续前选定本人可追补的轮次，未命中时不占用位置。
+func (s *Service) FollowUpTarget(c *sdk.CommandContext, action string) (*Run, error) {
+	target, _, ok, err := s.resolveControl(c, action)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrNoTarget
+	}
+	return target, nil
+}
+
+// CommandAvailable 保留直接输入时的空状态回复，菜单只展示当前可用的操作。
+func (s *Service) CommandAvailable(c *sdk.CheckContext, action string) (bool, error) {
+	if action == StatusCommand {
+		if c.Caller() == "" {
+			return true, nil
+		}
+		state, _, _, err := s.OwnTask(c)
+		return state.Task.RunID != "", err
+	}
+	target, queued, ok, err := s.resolveControl(c, action)
+	if target == nil && (action == StopCommand || action == QueueCommand || action == BusyCommand && queued == 0) {
+		return c.Caller() == "", err
+	}
+	return ok, err
+}
+
+// QueueCount 区分有活动任务但队列为空和没有目标两种情况。
+func (s *Service) QueueCount(c *sdk.CommandContext) (int, error) {
+	_, queued, ok, err := s.resolveControl(c, QueueCommand)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, ErrNoTarget
+	}
+	return queued, nil
 }
 
 // cancelRun 标记取消并唤醒模型或工具；尚未收到延续的插件轮次直接结束。
@@ -146,14 +200,14 @@ func busyPolicy(c ControlActor, db *gorm.DB) (string, error) {
 		return "", query.Error
 	}
 	if query.RowsAffected == 0 {
-		return c.Config().String("busy_policy"), nil
+		return c.Config().String(agentconfig.BusyPolicyKey), nil
 	}
 	return pref.Policy, nil
 }
 
-// InWindow 仅为发起人的收集期或执行期开放免点名入口。
-func (s *Service) InWindow(c *sdk.MessageContext) (*Run, error) {
-	if len(c.Config().Strings("triggers")) == 0 {
+// FollowUpWindow 仅为发起人的收集期或执行期开放免点名入口。
+func (s *Service) FollowUpWindow(c *sdk.MessageContext) (*Run, error) {
+	if len(c.Config().Strings(agentconfig.TriggersKey)) == 0 {
 		return nil, nil
 	}
 	key, err := memory.ConversationKey(c)
@@ -167,8 +221,8 @@ func (s *Service) InWindow(c *sdk.MessageContext) (*Run, error) {
 	defer release()
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	r, _ := s.current(c, key, "")
-	if r != nil && (r.Stage() == flow.Collecting && c.Config().Bool("merge_messages") || !r.started.IsZero() && time.Since(r.started) < time.Duration(c.Config().Float("follow_up_seconds")*float64(time.Second))) {
+	r, _ := s.selectTargetAndCountQueued(c, key, "")
+	if r != nil && (r.Stage() == flow.Collecting && c.Config().Bool(agentconfig.MergeMessagesKey) || !r.started.IsZero() && time.Since(r.started) < time.Duration(c.Config().Float(agentconfig.FollowUpSecondsKey)*float64(time.Second))) {
 		return r, nil
 	}
 	return nil, nil
@@ -239,8 +293,15 @@ func (s *Service) Steer(c *sdk.RPCContext, input turnapi.Addition) (turnapi.Stee
 	return turnapi.SteerAccepted, nil
 }
 
-// StopRun 取消选中的轮次并等待工具退出，返回未知结果和执行过工具的标志。
-func (s *Service) StopRun(ctx context.Context, r *Run) (unknown, ranTools bool, err error) {
+// StopCurrent 按当前身份复核停止目标。取消后等待工具退出，再报告结果是否未知。
+func (s *Service) StopCurrent(ctx *sdk.CommandContext) (unknown, ranTools bool, err error) {
+	r, _, ok, err := s.resolveControl(ctx, StopCommand)
+	if err != nil {
+		return false, false, err
+	}
+	if !ok {
+		return false, false, ErrNoTarget
+	}
 	s.cancelRun(ctx, r, false, false)
 	select {
 	case <-ctx.Done():
@@ -250,28 +311,45 @@ func (s *Service) StopRun(ctx context.Context, r *Run) (unknown, ranTools bool, 
 	}
 }
 
-// BusyPolicy 通过权限检查后查询或更新当前用户的策略，返回实际策略及所选轮次阶段。
-func (s *Service) BusyPolicy(c *sdk.CommandContext, r *Run, value string) (string, string, error) {
+// BusyState 同时展示生效策略、任务阶段与本人排队数。
+type BusyState struct {
+	Policy string
+	Phase  string
+	Queued int
+}
+
+// BusyPolicy 仅在有活动或排队任务时查询或修改本人的忙碌策略。
+func (s *Service) BusyPolicy(c *sdk.CommandContext, value string) (BusyState, error) {
+	r, queued, ok, err := s.resolveControl(c, BusyCommand)
+	if err != nil {
+		return BusyState{}, err
+	}
+	if r == nil && queued == 0 {
+		return BusyState{}, ErrNoTarget
+	}
+	if !ok {
+		return BusyState{}, ErrControlDenied
+	}
 	db, err := gormdb.Open(c)
 	if err != nil {
-		return "", "", err
+		return BusyState{}, err
 	}
 	pref := memory.BusyPreference{Session: c.Session(), User: c.User(), Policy: value}
 	switch value {
 	case flow.PolicyAuto, flow.PolicyQueue, flow.PolicySteer, flow.PolicyInterrupt:
 		err = db.Save(&pref).Error
-	case "reset":
+	case agentconfig.ResetSelection:
 		err = db.Delete(&pref).Error
 	case "":
 	default:
-		return "", "", ErrPolicy
+		return BusyState{}, ErrPolicy
 	}
 	if err != nil {
-		return "", "", err
+		return BusyState{}, err
 	}
 	value, err = busyPolicy(c, db)
 	if err != nil {
-		return "", "", err
+		return BusyState{}, err
 	}
 	phase := flow.Queued
 	if r != nil {
@@ -279,7 +357,7 @@ func (s *Service) BusyPolicy(c *sdk.CommandContext, r *Run, value string) (strin
 		phase = r.Stage()
 		s.mutex.Unlock()
 	}
-	return value, phase, nil
+	return BusyState{Policy: value, Phase: phase, Queued: queued}, nil
 }
 
 // ErrPolicy 表示命令指定了未支持的忙碌策略。

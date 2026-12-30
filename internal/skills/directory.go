@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"encoding/json"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -49,9 +50,6 @@ type Directory struct {
 	disabled         map[string]bool            // 在技能页停用的技能名，更新时整体替换。
 	defaults         map[string]json.RawMessage // 默认配置文件中按技能名设置的启用状态。
 }
-
-// EnabledConfigKey 是按配置文件设置技能启用状态的配置键，值为技能名到布尔值的映射。
-const EnabledConfigKey = "skills"
 
 // Start 设置默认配置文件中的启用状态；技能在首次取得插件数据目录时读取。
 func (a *Directory) Start(defaults map[string]json.RawMessage) { a.defaults = defaults }
@@ -104,7 +102,7 @@ func (a *Directory) Available(c interface {
 	if enabled == nil {
 		enabled = map[string]json.RawMessage{}
 	}
-	maps.Copy(enabled, c.Config().Dict(EnabledConfigKey))
+	maps.Copy(enabled, c.Config().Dict(agentconfig.SkillsEnabledKey))
 	return slices.DeleteFunc(available, func(skill Skill) bool {
 		return disabled[skill.name] || string(enabled[skill.name]) == "false"
 	})

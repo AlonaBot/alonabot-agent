@@ -54,8 +54,8 @@ type Context struct {
 	LastRequest            provider.Request             // 最近一次 Prepare 成功组装的请求，供响应成功后校准估算。
 }
 
-// NewCompressionContext 按有效压缩策略区分历史与检查点，跳过旧版冻结笔记，拒绝序号无效的检查点。
-func NewCompressionContext(a *Coordinator, ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Config, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
+// NewContext 按有效压缩策略区分历史与检查点，跳过旧版冻结笔记，拒绝序号无效的检查点。
+func (a *Coordinator) NewContext(ctx context.Context, db *gorm.DB, session string, generation uint64, values config.Config, entries []agentmemory.Entry, images map[uint64]agentmemory.Image) (*Context, error) {
 	// 1. 固定本轮策略和摘要模型，未指定时跟随每次实际尝试的模型。
 	policy, err := a.Configuration.Compression(values)
 	if err != nil {

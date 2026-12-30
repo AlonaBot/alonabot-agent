@@ -87,6 +87,19 @@ func (a *Store) updateSettingsFor(c context.Context, session string, update func
 	})
 }
 
+// ReasoningLevel 返回会话中保存的模型思考等级，保留模型已不再声明的选择。
+func (a *Store) ReasoningLevel(ctx context.Context, session, model string) (string, error) {
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return "", err
+	}
+	settings, err := a.Settings(ctx, session, db)
+	if err != nil {
+		return "", err
+	}
+	return settings.ReasoningLevels[model], nil
+}
+
 // SetReasoningLevel 保存指定模型在本会话的思考等级，空等级清除选择并恢复模型默认。
 func (a *Store) SetReasoningLevel(c context.Context, session, model, level string) error {
 	lock := a.SessionLock(session)

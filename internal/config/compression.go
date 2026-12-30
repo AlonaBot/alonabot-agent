@@ -18,24 +18,24 @@ type CompressionPolicy struct {
 // Compression 解析当前 Profile 的压缩模式、阈值、历史条数及摘要模型，拒绝无效引用。
 func (s *Configuration) Compression(values config.Config) (CompressionPolicy, error) {
 	policy := CompressionPolicy{
-		Mode:           values.String("compression_mode"),
-		Threshold:      int(values.Int("compression_threshold")),
-		Prompt:         values.String("compression_prompt"),
-		HistoryEntries: int(values.Int("history_entries")),
+		Mode:           values.String(CompressionModeKey),
+		Threshold:      int(values.Int(CompressionThresholdKey)),
+		Prompt:         values.String(CompressionPromptKey),
+		HistoryEntries: int(values.Int(HistoryEntriesKey)),
 	}
 	if policy.Mode != CompressionTruncate && policy.Mode != CompressionSummary {
-		return policy, fmt.Errorf("$.compression_mode: must be truncate or summary")
+		return policy, fmt.Errorf("$.%s: must be truncate or summary", CompressionModeKey)
 	}
 	if policy.HistoryEntries < 0 {
-		return policy, fmt.Errorf("$.history_entries: must be non-negative")
+		return policy, fmt.Errorf("$.%s: must be non-negative", HistoryEntriesKey)
 	}
 	if policy.Threshold <= CompressionTargetPercent || policy.Threshold >= PercentWhole {
-		return policy, fmt.Errorf("$.compression_threshold: must be between %d and %d", CompressionTargetPercent+1, PercentWhole-1)
+		return policy, fmt.Errorf("$.%s: must be between %d and %d", CompressionThresholdKey, CompressionTargetPercent+1, PercentWhole-1)
 	}
-	if name := values.String("compression_model"); name != "" {
+	if name := values.String(CompressionModelKey); name != "" {
 		policy.ModelName = name
 		if model := s.model(name); model == nil || model.ModelType != ModelChat {
-			return policy, fmt.Errorf("$.compression_model: must name a configured chat model")
+			return policy, fmt.Errorf("$.%s: must name a configured chat model", CompressionModelKey)
 		}
 	}
 	return policy, nil

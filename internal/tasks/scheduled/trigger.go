@@ -14,8 +14,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// Scheduled 解析后台任务目标并运行一轮 Agent，对拒绝与其他失败分别记录日志。
-func (a *Service) Scheduled(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) error {
+// Register 将定时任务绑定到当前实例的任务登记表和执行器。
+func (a *Service) Register(p *sdk.Plugin) {
+	p.OnTask(agenttasks.AgentTask).Handle(a.trigger)
+}
+
+// trigger 解析后台任务目标并运行一轮 Agent，对拒绝与其他失败分别记录日志。
+func (a *Service) trigger(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) error {
 	key := c.Event().Payload.(*message.ScheduledPayload).TaskKey
 	a.TaskRuns.Begin(key)
 	defer a.TaskRuns.End(key)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"log/slog"
 	"slices"
 	"sort"
@@ -49,6 +50,29 @@ func (a *Store) ReadPersona(ctx context.Context, name string) (Persona, error) {
 	var selected Persona
 	err = db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: name}).Take(&selected).Error
 	return selected, err
+}
+
+// Names 只读取可选人格名称，按命令展示顺序排序。
+func (*Store) Names(ctx context.Context) ([]string, error) {
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	if err := db.WithContext(ctx).Model(&Persona{}).Pluck("name", &names).Error; err != nil {
+		return nil, err
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// HasPersona 区分人格不存在和查询失败，供选择人格时提示用户。
+func (a *Store) HasPersona(ctx context.Context, name string) (bool, error) {
+	_, err := a.ReadPersona(ctx, name)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // PersonaPrompt 读取选定人格的完整提示词，未选择或记录已删除时使用默认人格。
@@ -119,7 +143,7 @@ func (a *Store) replacePersonaReferences(ctx context.Context, grant, oldName, ne
 
 	// 2. 传入绑定当前请求的管理凭证，基础配置发布后同步本地快照。
 	response, err := profileReplaceField.Call(ctx, &pb.ProfileReplaceFieldRequest{
-		Path:         "default_persona",
+		Path:         agentconfig.DefaultPersonaKey,
 		AdminGrant:   grant,
 		OldValueJson: string(oldJSON),
 		NewValueJson: string(newJSON),
@@ -141,7 +165,7 @@ func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaRefe
 	if err != nil {
 		return nil, fmt.Errorf("read profile overrides: %w", err)
 	}
-	profiles, err := ProfileList.Call(ctx, &pb.ProfileListRequest{})
+	profiles, err := profileList.Call(ctx, &pb.ProfileListRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("list profiles: %w", err)
 	}
@@ -151,13 +175,13 @@ func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaRefe
 	result := make(map[string][]PersonaReference)
 	for _, profile := range profiles.Profiles {
 		name := base
-		if raw, ok := overrides[profile.Id]["default_persona"]; ok {
+		if raw, ok := overrides[profile.Id][agentconfig.DefaultPersonaKey]; ok {
 			if err := json.Unmarshal(raw, &name); err != nil {
 				return nil, fmt.Errorf("decode persona override: %w", err)
 			}
 		} else if profile.Id == defaultProfileID && profile.PresetId != "" {
 			// Core 未展开默认 Profile 的覆盖时，SDK 仍可按命名方案读取有效配置。
-			name = a.PresetPersona(profile.PresetId)
+			name = a.PresetConfig(profile.PresetId).String(agentconfig.DefaultPersonaKey)
 		}
 		if name != "" {
 			result[name] = append(result[name], PersonaReference{ID: profile.Id, Name: profile.Name, Sessions: profile.Sessions})
@@ -171,7 +195,7 @@ func (a *Store) personaReferences(ctx context.Context) (map[string][]PersonaRefe
 
 // Store 拥有基础人格快照锁，通过 Core 更新持久配置与 Profile 引用。
 type Store struct {
-	PresetPersona func(string) string // PresetPersona 读取指定配置方案的有效人格名。
-	personaMu     sync.RWMutex
-	basePersona   string
+	PresetConfig func(string) configapi.Config // PresetConfig 按配置方案读取未展开的默认 Profile。
+	personaMu    sync.RWMutex
+	basePersona  string
 }

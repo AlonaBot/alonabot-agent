@@ -10,17 +10,21 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 )
 
-// RegisterModels 绑定普通生成、流式生成和各专用模型服务。
-func RegisterModels(p *sdk.Plugin, generate interface {
+type generation interface {
 	Generate(*sdk.RPCContext, llm.Request) (llm.Response, error)
 	GenerateStream(*sdk.RPCContext, llm.Request, func(llm.Delta) error) (llm.Response, error)
-}, services interface {
+}
+
+type modelServices interface {
 	Embed(*sdk.RPCContext, embedapi.Request) (embedapi.Response, error)
 	Transcribe(*sdk.RPCContext, speech.TranscribeRequest) (speech.TranscribeResponse, error)
 	Synthesize(*sdk.RPCContext, speech.SynthesizeRequest) (speech.SynthesizeResponse, error)
 	Rerank(*sdk.RPCContext, rerank.Request) (rerank.Response, error)
 	Decide(*sdk.RPCContext, decide.ServiceRequest) (decide.Response, error)
-}) {
+}
+
+// RegisterModels 绑定普通生成、流式生成和各专用模型服务。
+func RegisterModels(p *sdk.Plugin, generate generation, services modelServices) {
 	p.RPC(llm.GenerateService).Permission(caller.Any).Reentrant().Handle(generate.Generate)
 	p.RPCStream(llm.GenerateStreamService).Permission(caller.Any).Reentrant().Handle(generate.GenerateStream)
 	p.RPC(embedapi.Service).Permission(caller.Any).Reentrant().Handle(services.Embed)

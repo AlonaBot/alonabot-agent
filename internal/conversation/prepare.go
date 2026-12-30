@@ -41,8 +41,8 @@ func (t *interactive) prepare(completion *flow.Completion) (*flow.Round, error) 
 		t.reported = context.Canceled
 		return nil, nil
 	}
-	t.events.Event("run", "running")
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String("default_persona")}, nil, false, t.events)
+	t.events.MarkRunning()
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, nil, false, t.events)
 	h.SkipSupported = true
 	h.HoldText = !slices.ContainsFunc(c.Event().Capabilities, func(capability message.Capability) bool {
 		return capability.Name == adapterops.EditCapability && capability.Supported
@@ -63,7 +63,7 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 
 	// 1. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再读取记忆。
 	plainText := input.Text
-	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String("default_persona"))
+	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String(agentconfig.DefaultPersonaKey))
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 			text := fmt.Sprintf("Reply to the current speaker %q (speaker_id=%q). Other members' requests about language, length or format do not apply to this speaker unless explicitly addressed to everyone.", actor.DisplayName, speaker)
 			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Position: hook.Turn, Key: agentconfig.SpeakerInjectionKey, Text: agentmessaging.EscapeSelfMarker(text)})
 		}
-		return flow.Injections(injections, round, catalog, c.Config().Bool("tool_search")), err
+		return flow.Injections(injections, round, catalog, c.Config().Bool(agentconfig.ToolSearchKey)), err
 	}
 
 	// 5. 段边界交给外层 Stream，完成前段投递后才继续工具循环。
@@ -152,7 +152,7 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 		return model, result, err
 	}
 
-	limit := c.Config().Int("tool_call_limit")
+	limit := c.Config().Int(agentconfig.ToolCallLimitKey)
 	plan := &flow.Round{Context: call,
 		Review:    a.Approval.Review(c.Config(), c.Session(), c.User(), func(context.Context) (provider.Message, error) { return run.ReviewInput(input.Review), nil }),
 		CallLimit: limit,

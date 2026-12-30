@@ -25,8 +25,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// Enabled 是交互与消息过滤共用的会话配置键。
-const Enabled = "conversation_service_enabled"
 const conversationToolGuidance = `When someone mentions an uncertain recent claim, verify it with a relevant read-only lookup before agreeing or speculating, even in casual conversation. Share the useful finding naturally. Answer greetings and self-contained remarks directly.
 Only take actions the speaker requested. Resolve “me” and “my” to the current speaker. Check the conversation, quotes and tool results first. Use relevant read-only tools such as chat history to find missing inputs before asking. Match the sender, target and identifier type. If several targets fit, ask which one before acting.`
 
@@ -35,10 +33,10 @@ func (a *Service) Converse(c *sdk.ContinuationContext, position *dispatch.Positi
 	arrived := time.Now()
 
 	// 1. 按钮、ask 和任务控制命令统一检查发言开关，自由消息在接管事件前检查。
-	if explicit && !c.Config().Bool(Enabled) {
+	if explicit && !c.Config().Bool(agentconfig.ConversationEnabledKey) {
 		return agentreply.Markdown(c, c.T("agent.conversation_disabled"))
 	}
-	selected := a.Models.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String(agentconfig.ChatModelKey))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		if !explicit {
 			slog.Debug("Skipping free chat because no chat model is configured")
@@ -117,7 +115,7 @@ func (a *Service) Converse(c *sdk.ContinuationContext, position *dispatch.Positi
 	admit()
 	admit = nil
 	run, input := admission.Run, admission.Input
-	header := agentmessaging.EventHeader(c.Event(), c.Config().Bool("show_group_name"))
+	header := agentmessaging.EventHeader(c.Event(), c.Config().Bool(agentconfig.ShowGroupNameKey))
 	attempt.saved.Input, attempt.saved.Header = input, header
 	if c.ChatType() == message.ChatGroup && c.Event().Actor != nil {
 		attempt.saved.Speaker = c.Event().Actor.ExternalUserID
@@ -137,7 +135,7 @@ func (a *Service) Converse(c *sdk.ContinuationContext, position *dispatch.Positi
 		Collect: func(ctx context.Context) (bool, error) { return admission.Collect(ctx, c, explicit) },
 		Wait: func(ctx context.Context) (func(), error) {
 			attempt.events = records.New(c, run.ID(), run.ID(), a.Models.Sanitize)
-			attempt.events.Event("queue", "queued")
+			attempt.events.MarkQueued()
 			return admission.Wait(ctx)
 		},
 		Unstarted: attempt.saveCancelled,

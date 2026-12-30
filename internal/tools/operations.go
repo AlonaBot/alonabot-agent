@@ -96,7 +96,7 @@ type Connections interface {
 type Reporter struct {
 	Builtins          []toolapi.OperationSpec // 组件装配时确定的本地操作。
 	MCP               Connections
-	Sanitize          func(string) string
+	SanitizeModels    func(string) string
 	operationsMu      sync.Mutex
 	syncedOperations  []toolapi.OperationSpec
 	builtinsPublished bool
@@ -115,4 +115,13 @@ func (a *Reporter) Changed(ctx context.Context, peers []*agentmcp.Peer) {
 	} else {
 		a.SyncOperations(ctx)
 	}
+}
+
+// Sanitize 使用当前模型目录和最新的 MCP 连接快照清理工具输出。
+func (a *Reporter) Sanitize(text string) string {
+	text = a.SanitizeModels(text)
+	for _, peer := range a.MCP.Snapshot() {
+		text = peer.Config.Sanitize(text)
+	}
+	return text
 }

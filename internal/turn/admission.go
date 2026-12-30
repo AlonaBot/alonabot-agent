@@ -11,6 +11,7 @@ import (
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
@@ -57,7 +58,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 	}
 
 	service.mutex.Lock()
-	active, _ := service.current(c, incoming.Session, incoming.Action)
+	active, _ := service.selectTargetAndCountQueued(c, incoming.Session, incoming.Action)
 	path := "message"
 	if active != nil && incoming.Action != flow.PolicyQueue {
 		path += "." + id
@@ -99,7 +100,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 	}
 	service.mutex.Lock()
 	lock.Unlock()
-	active, _ = service.current(c, incoming.Session, incoming.Action)
+	active, _ = service.selectTargetAndCountQueued(c, incoming.Session, incoming.Action)
 	missed := incoming.Expected != nil && (incoming.Expected.target.Generation != incoming.ResetGeneration || incoming.Expected.target.historyKey != incoming.Session || incoming.Action != flow.PolicyQueue && incoming.Expected != active)
 	if incoming.Action == "" && active != nil && active.Expired(incoming.Arrived) {
 		active = nil
@@ -113,7 +114,7 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 		return nil, reply.Markdown(c, c.T("agent.missed"))
 	}
 	if active != nil && active.target.Generation == incoming.ResetGeneration && active.Accepts(incoming.Action, policy) && (incoming.Action != "" || !service.hasQueued(active)) {
-		input.Text = agentmessaging.EventHeader(c.Event(), c.Config().Bool("show_group_name")) + input.Text
+		input.Text = agentmessaging.EventHeader(c.Event(), c.Config().Bool(agentconfig.ShowGroupNameKey)) + input.Text
 		err = active.Offer(*input, policy, incoming.Arrived)
 		service.mutex.Unlock()
 		if err != nil {
@@ -128,8 +129,8 @@ func (service *Service) Admit(c *sdk.ContinuationContext, db *gorm.DB, incoming 
 		service.mutex.Unlock()
 		return nil, reply.Markdown(c, c.T("agent.missed"))
 	}
-	if incoming.Action == "" && !incoming.Explicit && c.Config().Bool("merge_messages") {
-		run.Merge(incoming.Arrived, time.Duration(c.Config().Float("merge_quiet_seconds")*float64(time.Second)), time.Duration(c.Config().Float("merge_max_seconds")*float64(time.Second)))
+	if incoming.Action == "" && !incoming.Explicit && c.Config().Bool(agentconfig.MergeMessagesKey) {
+		run.Merge(incoming.Arrived, time.Duration(c.Config().Float(agentconfig.MergeQuietSecondsKey)*float64(time.Second)), time.Duration(c.Config().Float(agentconfig.MergeMaxSecondsKey)*float64(time.Second)))
 	}
 	// 收集中的前驱尚未占用历史槽，显式排队须等它完成再入槽。
 	admission := &Admission{Run: run, Input: input}
@@ -195,7 +196,7 @@ func (a *Admission) Collect(ctx context.Context, c *sdk.ContinuationContext, exp
 		maps.Copy(input.Attachments, part.Attachments)
 	}
 	if !explicit && strings.TrimSpace(input.Text) == "" {
-		if !agentmessaging.MentionOnly(c.Event()) || !c.Config().Bool("respond_to_bare_mention") {
+		if !agentmessaging.MentionOnly(c.Event()) || !c.Config().Bool(agentconfig.RespondToBareMentionKey) {
 			return false, nil
 		}
 		input.Text = c.T("agent.mention_only")

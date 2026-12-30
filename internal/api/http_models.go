@@ -26,12 +26,14 @@ type modelProbes interface {
 	TestProviderKeys(context.Context, string, string, *int) (models.ProviderProbes, error)
 }
 
-// RegisterModelHTTP 绑定只允许 WebUI 访问的模型目录、能力同步与探测操作。
-func RegisterModelHTTP(p *sdk.Plugin, registry interface {
+type modelAdministration interface {
 	modelQueries
 	modelCapabilities
 	modelProbes
-}) {
+}
+
+// RegisterModelHTTP 绑定只允许 WebUI 访问的模型目录、能力同步与探测操作。
+func RegisterModelHTTP(p *sdk.Plugin, registry modelAdministration) {
 	p.HTTP(http.MethodPost, "/models/discover").Permission(request.WebUI).Handle(modelInput(registry.DiscoverModels))
 	p.HTTP(http.MethodGet, "/models/capabilities").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeHTTPJSON(w, http.StatusOK, registry.Capabilities())

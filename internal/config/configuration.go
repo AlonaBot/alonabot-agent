@@ -25,11 +25,11 @@ type Configuration struct {
 
 // ValidateToolLimits 在加载默认配置和读取本轮配置文件时校验工具限制。
 func ValidateToolLimits(values config.Config) error {
-	if values.Int("tool_call_limit") < 0 {
-		return fmt.Errorf("$.tool_call_limit: expected a non-negative integer")
+	if values.Int(ToolCallLimitKey) < 0 {
+		return fmt.Errorf("$.%s: expected a non-negative integer", ToolCallLimitKey)
 	}
-	if seconds := values.Int("command_timeout_seconds"); seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
-		return fmt.Errorf("$.command_timeout_seconds: expected non-negative seconds within duration range")
+	if seconds := values.Int(CommandTimeoutSecondsKey); seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
+		return fmt.Errorf("$.%s: expected non-negative seconds within duration range", CommandTimeoutSecondsKey)
 	}
 	return nil
 }
@@ -64,27 +64,27 @@ func (s *Configuration) readGlobals(values config.Config) error {
 	if err := ValidateToolLimits(values); err != nil {
 		return err
 	}
-	seconds := values.Int("turn_result_retention_seconds")
+	seconds := values.Int(turnResultRetentionKey)
 	if seconds <= 0 || seconds > math.MaxInt64/int64(time.Second) {
-		return fmt.Errorf("$.turn_result_retention_seconds: expected positive seconds within duration range")
+		return fmt.Errorf("$.%s: expected positive seconds within duration range", turnResultRetentionKey)
 	}
 	s.TurnResultRetention = time.Duration(seconds) * time.Second
-	for _, key := range []string{"merge_quiet_seconds", "merge_max_seconds", "follow_up_seconds"} {
+	for _, key := range []string{MergeQuietSecondsKey, MergeMaxSecondsKey, FollowUpSecondsKey} {
 		if value := values.Float(key); value < 0 || value*float64(time.Second) >= math.MaxInt64 {
 			return fmt.Errorf("$.%s: expected non-negative seconds within duration range", key)
 		}
 	}
-	if _, err := PromptTimezone(values.String("timezone")); err != nil {
+	if _, err := PromptTimezone(values.String(TimezoneKey)); err != nil {
 		return err
 	}
-	s.EmbeddingModel = values.String("embedding_model")
-	s.ImageCaptionPrompt = values.String("image_caption_prompt")
-	s.FallbackChatModels = values.Strings("fallback_chat_models")
+	s.EmbeddingModel = values.String(EmbeddingModelKey)
+	s.ImageCaptionPrompt = values.String(ImageCaptionPromptKey)
+	s.FallbackChatModels = values.Strings(FallbackChatModelsKey)
 
-	if raw := values.String("proxy_url"); raw != "" {
+	if raw := values.String(proxyURLKey); raw != "" {
 		address, err := parseProxy(raw)
 		if err != nil {
-			return fmt.Errorf("$.proxy_url: %w", err)
+			return fmt.Errorf("$.%s: %w", proxyURLKey, err)
 		}
 		s.ProxyURL = address
 	}
@@ -93,32 +93,32 @@ func (s *Configuration) readGlobals(values config.Config) error {
 
 // validateReferences 校验默认模型、回退顺序及各专用场景的类型要求。
 func (s *Configuration) validateReferences(values config.Config) error {
-	if name := values.String("chat_model"); name != "" {
+	if name := values.String(ChatModelKey); name != "" {
 		selected := s.model(name)
 		if selected == nil || selected.ModelType != ModelChat {
-			return fmt.Errorf("$.chat_model: must name a configured chat model")
+			return fmt.Errorf("$.%s: must name a configured chat model", ChatModelKey)
 		}
 	}
 	for i, name := range s.FallbackChatModels {
 		if selected := s.model(name); selected == nil || selected.ModelType != ModelChat {
-			return fmt.Errorf("$.fallback_chat_models[%d]: must name a configured chat model", i)
+			return fmt.Errorf("$.%s[%d]: must name a configured chat model", FallbackChatModelsKey, i)
 		}
 	}
-	if name := values.String("tool_approval_model"); name != "" {
+	if name := values.String(ToolApprovalModelKey); name != "" {
 		selected := s.model(name)
 		if selected == nil || (selected.ModelType != ModelDecision && selected.ModelType != ModelChat) {
-			return fmt.Errorf("$.tool_approval_model: expected a decision or chat model")
+			return fmt.Errorf("$.%s: expected a decision or chat model", ToolApprovalModelKey)
 		}
 	}
-	if name := values.String("audio_transcription_model"); name != "" {
+	if name := values.String(AudioTranscriptionModelKey); name != "" {
 		if selected := s.model(name); selected == nil || selected.ModelType != ModelSpeechToText {
-			return fmt.Errorf("$.audio_transcription_model: expected a speech to text model")
+			return fmt.Errorf("$.%s: expected a speech to text model", AudioTranscriptionModelKey)
 		}
 	}
-	if name := values.String("image_caption_model"); name != "" {
+	if name := values.String(ImageCaptionModelKey); name != "" {
 		selected := s.model(name)
 		if selected == nil || selected.ModelType != ModelChat || selected.Manual.InputModalities != nil && !slices.Contains(selected.Manual.InputModalities, ModalityImage) {
-			return fmt.Errorf("$.image_caption_model: expected a chat model compatible with image input")
+			return fmt.Errorf("$.%s: expected a chat model compatible with image input", ImageCaptionModelKey)
 		}
 	}
 	_, err := s.Compression(values)

@@ -20,11 +20,13 @@ type Turns interface {
 	Steer(*sdk.RPCContext, turnapi.Addition) (turnapi.SteerReceipt, error)
 }
 
-// RegisterTurns 仅允许内部调用管理任务，插件查询与提交沿用可重入权限。
-func RegisterTurns(p *sdk.Plugin, s Turns, submissions interface {
+type turnSubmissions interface {
 	Run(*sdk.RPCContext, turnapi.Submission) (turnapi.Reference, error)
 	FollowUp(*sdk.RPCContext, turnapi.Addition) (turnapi.Reference, error)
-}) {
+}
+
+// RegisterTurns 仅允许内部调用管理任务，插件查询与提交沿用可重入权限。
+func RegisterTurns(p *sdk.Plugin, s Turns, submissions turnSubmissions) {
 	p.RPC(rpc.JSON[execution.LiveTasksRequest, execution.LiveTasksResponse]("/" + execution.LiveTasksService)).Permission(caller.Self).Handle(s.LiveTasks)
 	p.RPC(rpc.JSON[execution.CancelTaskRequest, execution.CancelTaskResponse]("/" + execution.CancelTaskService)).Permission(caller.Self).Handle(s.CancelTask)
 	p.RPC(turnapi.RunService).Permission(caller.Any).Reentrant().Handle(submissions.Run)

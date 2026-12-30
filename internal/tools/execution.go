@@ -47,7 +47,7 @@ func (t Tool) approval(ctx context.Context, run Events) Approval {
 			return toolapi.Authorize(ctx, t.original, summary, effect)
 		}
 		start, id := time.Now(), rand.Text()
-		run.Send(start, execution.Report{Stage: "confirmation", Name: id, Status: "waiting_confirmation"})
+		run.Send(start, execution.Report{Stage: records.StageConfirmation, Name: id, Status: records.StatusWaitingConfirmation})
 		var err error
 		if force {
 			err = toolapi.RequireConfirmation(ctx, t.original, summary, effect)
@@ -58,7 +58,7 @@ func (t Tool) approval(ctx context.Context, run Events) Approval {
 				err = toolapi.AuthorizeApproved(ctx, t.original, summary, effect, model)
 			}
 		}
-		run.Send(start, execution.Report{Stage: "confirmation", Name: id, Status: approvalStatus(err)})
+		run.Send(start, execution.Report{Stage: records.StageConfirmation, Name: id, Status: approvalStatus(err)})
 		return err
 	}
 }
@@ -79,7 +79,7 @@ type Events interface {
 // report 从执行出口的原始错误判断是否跳过或失去结果，完整参数和结果独立于历史摘要。
 func (t Tool) report(run Events, start time.Time, args json.RawMessage, result, preview string, err error) {
 	body := &execution.Body{Arguments: string(args), Result: result}
-	e := execution.Report{Stage: "tool", Preview: preview, Name: t.original, Status: "executed", Body: body}
+	e := execution.Report{Stage: records.StageTool, Preview: preview, Name: t.original, Status: records.StatusExecuted, Body: body}
 	if err != nil {
 		code := errcode.Of(err)
 		e.ErrorCode = code.String()
@@ -87,10 +87,10 @@ func (t Tool) report(run Events, start time.Time, args json.RawMessage, result, 
 		if t.mcp != nil {
 			body.Error = t.mcp.sanitize(body.Error)
 		}
-		e.Status = "failed"
+		e.Status = records.StatusFailed
 		switch {
 		case code == errcode.PermissionDenied || t.blocked:
-			e.Status = "skipped"
+			e.Status = records.StatusSkipped
 		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || code == errcode.Cancelled || code == errcode.DeadlineExceeded:
 			e.Status = "unknown"
 		}

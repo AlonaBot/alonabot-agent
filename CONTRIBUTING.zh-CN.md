@@ -22,7 +22,7 @@
 
 ## 本仓差异
 
-保留 [agent.New()](agent.go) 的公共导入路径。从 [handler.Register](internal/handler/register.go) 进入，按[模块地图](docs/architecture/modules.md)定位 `internal/` 下的领域包。提交前对照[审查重点](REVIEW.md)检查受影响的入口。
+保留 [agent.New()](agent.go) 的公共导入路径。从 [app.Setup](internal/app/setup.go) 进入，按[模块地图](docs/architecture/modules.md)定位 `internal/` 下的领域包。提交前对照[审查重点](REVIEW.md)检查受影响的入口。
 
 SDK 版本固定在 `go.mod`，由 Dependabot 每天检查并开 `build(deps): 升级 AlonaBot SDK` PR 升级。
 

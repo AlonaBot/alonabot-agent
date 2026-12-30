@@ -21,7 +21,7 @@ import (
 func (a *Service) GenerateStream(c *sdk.RPCContext, input llm.Request, emit func(llm.Delta) error) (response llm.Response, generationError error) {
 	// 1. 与 generate 共用 Prepare，完成准入、模型选择和请求组装。
 	run := records.New(c, "", "", a.Models.Sanitize)
-	run.Event("run", "running")
+	run.MarkRunning()
 	var filtered bool
 	defer func() { run.Finish(response.Text(), filtered, generationError) }()
 	selected, request, err := a.Prepare(c, input)

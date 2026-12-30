@@ -34,7 +34,7 @@ func (a *Responses) PrepareTurn(execution *turn.Execution, outcome *turn.Outcome
 	// 1. 固定本轮钩子快照；轮次 ID 同时作为钩子运行标识，AfterRun 在结果汇总后收到完整用量。
 	c := execution.Call
 	events := records.From(c)
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: execution.HistoryKey, Persona: c.Config().String("default_persona")}, []hook.TurnInput{{Media: agenthooks.Metadata(execution.Input.Media), Text: execution.Input.Text}}, false, events)
+	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: execution.HistoryKey, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, []hook.TurnInput{{Media: agenthooks.Metadata(execution.Input.Media), Text: execution.Input.Text}}, false, events)
 	h.SkipSupported = true
 	h.Metadata = execution.Metadata
 
@@ -45,7 +45,7 @@ func (a *Responses) PrepareTurn(execution *turn.Execution, outcome *turn.Outcome
 				runErr = errors.Join(runErr, c.Err())
 			}
 			saved.Delivered, saved.Note, runErr = flow.FinishRound(h, saved.Round, runErr)
-			text := flow.ToolStopNotice(c, runErr, c.Config().Int("tool_call_limit"))
+			text := flow.ToolStopNotice(c, runErr, c.Config().Int(agentconfig.ToolCallLimitKey))
 			if runErr != nil && (!saved.Delivered || text != "") && c.Err() == nil && !errors.Is(runErr, agentmemory.ErrConversationReset) {
 				if text == "" {
 					text = c.T("agent.internal_error")
@@ -87,7 +87,7 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 	c := execution.Call
 
 	// 1. 校验对话模型与出队时的会话代次。
-	selected := a.Models.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String(agentconfig.ChatModelKey))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return nil, fmt.Errorf("agent turn has no configured chat model")
 	}
@@ -101,7 +101,7 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		return nil, err
 	}
 
-	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String("default_persona"))
+	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String(agentconfig.DefaultPersonaKey))
 	if err != nil {
 		return nil, err
 	}
@@ -198,14 +198,14 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		}
 	}
 
-	if c.Config().Bool("tool_search") {
+	if c.Config().Bool(agentconfig.ToolSearchKey) {
 		compression.RetainTools = func(_ []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
 			return catalog.RequestTools(nil, definitions, working)
 		}
 	}
 	base := func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, &memory, profile)
-		return flow.Injections(injections, round, &catalog, c.Config().Bool("tool_search")), err
+		return flow.Injections(injections, round, &catalog, c.Config().Bool(agentconfig.ToolSearchKey)), err
 	}
 
 	// 5. 每次模型尝试按实际模型能力附原图、转述或占位，钩子视图只携带媒体描述。

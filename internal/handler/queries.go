@@ -1,44 +1,40 @@
 package handler
 
 import (
-	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	"github.com/AlonaBot/AlonaBot/sdk"
-	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
-	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	"github.com/AlonaBot/AlonaBot/sdk/rpc"
-	"github.com/AlonaBot/alonabot-agent/internal/compression"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
-	"github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/internal/models"
-	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/conversation"
 	"github.com/AlonaBot/alonabot-agent/internal/reply"
-	"github.com/AlonaBot/alonabot-agent/internal/turn"
-	"gorm.io/gorm"
 )
 
-// queries 按当前用户读取本人的任务与上下文用量。
-type queries struct {
-	OwnTask func(turn.ControlActor) (turn.TaskState, string, int, error)
-	Models  interface{ Model(string) *models.Model }
-	Memory  interface {
-		Settings(context.Context, string, *gorm.DB) (memory.Settings, error)
-		ReadConversation(context.Context, string) ([]memory.Entry, error)
-	}
-	Window   func(context.Context, *gorm.DB, string, uint64, sdkconfig.Config, []memory.Entry, map[uint64]memory.Image) (*compression.Context, error)
-	Estimate func(*models.Model, provider.Request) int
+// HistoryCommands 只接收当前会话的操作与可显示的结果。
+type HistoryCommands struct {
+	Usage   func(*sdk.CommandContext, string) (execution.UsageResponse, int, error)
+	Status  func(*sdk.CommandContext) (conversation.TaskStatus, error)
+	Compact func(*sdk.CommandContext, string, func(*sdk.ContinuationContext, conversation.Compaction) error) error
+	Reset   func(*sdk.CommandContext) error
 }
 
-// status 复核本人任务；尚未准备请求时按目标模型估算可重放历史。
-func (a queries) status(c *sdk.CommandContext) error {
+func replyCompaction(c *sdk.ContinuationContext, result conversation.Compaction) error {
+	if result.Notice != "" {
+		return reply.Markdown(c, c.T(result.Notice))
+	}
+	if result.After == result.Before {
+		return reply.Markdown(c, c.T("agent.compact_unchanged"))
+	}
+	return reply.Markdown(c, c.T("agent.compacted", "mode", reply.Escape(c.T("agent.compression_"+result.Mode)), "before", result.Before, "after", result.After))
+}
+
+// status 展示本人任务，区分实际请求、历史估算和缺少模型三种情况。
+func (a HistoryCommands) status(c *sdk.CommandContext) error {
 	c.StopPropagation()
 
-	// 1. 只复制当前用户在本会话的任务。
-	state, key, n, err := a.OwnTask(c)
+	// 1. 没有本人任务时只展示空状态。
+	state, err := a.Status(c)
 	if err != nil {
 		return err
 	}
@@ -47,37 +43,16 @@ func (a queries) status(c *sdk.CommandContext) error {
 		return reply.Markdown(c, c.T("agent.status.none"))
 	}
 
-	// 2. 优先使用实际尝试的请求快照，排队期间单独读取历史。
+	// 2. 标注用量来源和模型回退。
 	model := reply.InlineCode(state.ActualProvider + "/" + task.Model)
 	contextLabel := "agent.status.input"
 	levelText := thinkingLevelMarkdown(c, state.Level)
 	if task.Model == "" {
 		model = reply.Escape(c.T("agent.status.pending"))
 		contextLabel = "agent.status.history"
-		if target := a.Models.Model(task.TargetModel); target != nil {
-			db, err := gormdb.Open(c)
-			if err != nil {
-				return err
-			}
-			settings, err := a.Memory.Settings(c, key, db)
-			if err != nil {
-				return err
-			}
-			entries, err := a.Memory.ReadConversation(c, key)
-			if err != nil {
-				return err
-			}
-			history, err := a.Window(c, db, key, settings.ResetGeneration, c.Config(), entries, nil)
-			if err != nil {
-				return err
-			}
-			state.Window = target.ContextWindow
-			state.Level = target.ReasoningLevel(settings.ReasoningLevels[target.Name])
-			state.Estimated = a.Estimate(target, history.Build(target, nil, nil, provider.Request{}, target.ContextWindow == 0))
-			levelText = thinkingLevelMarkdown(c, state.Level)
-		} else {
+		if !state.HistoryEstimated {
 			levelText = reply.Escape(c.T("agent.status.pending"))
-			contextLabel = "agent.status.unavailable"
+			contextLabel = ""
 		}
 	} else if task.Model != task.TargetModel || state.ActualProvider != task.TargetProvider {
 		model = c.T("agent.status.changed", "actual", model, "target", reply.InlineCode(task.TargetProvider+"/"+task.TargetModel))
@@ -88,12 +63,17 @@ func (a queries) status(c *sdk.CommandContext) error {
 	percentage := ""
 	if state.Window > 0 {
 		limit = compactTokens(c.T, state.Window)
-		percentage = c.T("agent.status.percent", "value", strconv.FormatFloat(float64(state.Estimated)*100/float64(state.Window), 'f', 0, 64))
+		percentage = c.T("agent.status.percent", "value", strconv.FormatFloat(float64(state.Estimated)*config.PercentWhole/float64(state.Window), 'f', 0, 64))
 	}
-	contextText := c.T(contextLabel, "used", compactTokens(c.T, state.Estimated), "limit", limit, "percentage", percentage)
+	var contextText string
+	if contextLabel == "" {
+		contextText = c.T("agent.status.unavailable")
+	} else {
+		contextText = c.T(contextLabel, "used", compactTokens(c.T, state.Estimated), "limit", limit, "percentage", percentage)
+	}
 	return reply.Markdown(c, c.T("agent.status.current",
 		"run", reply.InlineCode(task.RunID), "phase", reply.Escape(c.T("agent.phase."+task.Stage)), "model", model,
-		"count", strconv.Itoa(n), "level", levelText, "context", contextText))
+		"count", strconv.Itoa(state.Queued), "level", levelText, "context", contextText))
 }
 
 // compactTokens 按当前翻译选择计数单位，百分比另用原始估算量计算。
@@ -114,59 +94,27 @@ func compactTokens(t func(string, ...any) string, value int) string {
 
 func groupedCount(value int64) string {
 	text := strconv.FormatInt(value, 10)
-	for i := len(text) - 3; i > 0; i -= 3 {
+	const groupWidth = 3
+	for i := len(text) - groupWidth; i > 0; i -= groupWidth {
 		text = text[:i] + "," + text[i:]
 	}
 	return text
 }
 
-// usageArguments 由 SDK 绑定可选时间范围。
+// usageArguments 由 SDK 绑定可选时间范围，默认值与配置模块的当日区间一致。
 type usageArguments struct {
 	Period string `default:"today"`
 }
 
-// dayStart 先按日历归一化跨月日期，再定位当地首个有效时刻；午夜跳过时取时区切换点。
-func dayStart(year int, month time.Month, day int, loc *time.Location) time.Time {
-	year, month, day = time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Date()
-	start := time.Date(year, month, day, 0, 0, 0, 0, loc)
-	if start.Day() != day {
-		_, next := start.ZoneBounds()
-		return next
-	}
-	// 午夜回拨时，Date 可能选中第二个零点。
-	prev := start.Add(-time.Nanosecond)
-	if prev.Day() == day {
-		_, before := prev.Zone()
-		_, after := start.Zone()
-		return start.Add(time.Duration(after-before) * time.Second)
-	}
-	return start
-}
-
-// usage 按配置时区选择含今天的自然日，用户和实例身份由 Core 父调用提供。
-func usage(c *sdk.CommandContext, args usageArguments) error {
+// usage 按上报覆盖数分别展示汇总用量和各模型的用量。
+func (a HistoryCommands) usage(c *sdk.CommandContext, args usageArguments) error {
 	c.StopPropagation()
-
-	// 1. 用自然日边界构造左闭右开区间。
-	days := map[string]int{"today": 1, "7d": 7, "30d": 30}[args.Period]
+	response, days, err := a.Usage(c, args.Period)
+	if err != nil {
+		return err
+	}
 	if days == 0 {
 		return reply.Markdown(c, c.T("agent.usage.invalid"))
-	}
-	location, err := config.PromptTimezone(c.Config().String("timezone"))
-	if err != nil {
-		return err
-	}
-	now := time.Now().In(location)
-	year, month, day := now.Date()
-	start := dayStart(year, month, day+1-days, location)
-	end := dayStart(year, month, day+1, location)
-
-	// 2. 汇总和实际模型分组分别使用自己的上报覆盖数，以层级列表呈现避免多行错位。
-	response, err := rpc.JSON[execution.UsageRequest, execution.UsageResponse](execution.UsageService).Call(c, execution.UsageRequest{
-		FromMS: start.UnixMilli(), ToMS: end.UnixMilli(),
-	})
-	if err != nil {
-		return err
 	}
 	if response.Requests == 0 {
 		return reply.Markdown(c, c.T("agent.usage.empty"))

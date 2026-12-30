@@ -2,12 +2,14 @@
 //
 // # 包的组成
 //
-// [Operations] 从各阶段声明提取上报规格。[ListTools] 绑定交互身份、技能和任务，
+// [Operations] 从各阶段声明提取上报规格。[Discovery.ListTools] 绑定交互身份、技能和任务，
 // [AddMessageTools] 绑定消息能力，[EnableSearch] 按需登记延迟工具入口。
 // [NeedsMessageInstructions] 和 [PrepareHistory] 分别应用消息指引和历史规则。
 package builtin
 
 import (
+	"context"
+
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -47,21 +49,27 @@ type Reporter interface {
 	ListTools(tools.DiscoveryContext, string, bool, ...tools.Tool) (tools.Catalog, error)
 }
 
+// Discovery 为本轮绑定工具发现入口与当前身份的任务会话。
+type Discovery struct {
+	Reporter   Reporter
+	ForSession func(context.Context, tasks.Actor) tasks.Session
+}
+
 // ListTools 按交互身份加入 Shell，再为已发现的目录登记技能和任务工具。
-func ListTools(reporter Reporter, c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill, service taskService) (tools.Catalog, error) {
+func (d Discovery) ListTools(c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
 	// 1. 仅交互管理员参与 Shell 的名称分配。
 	values := c.Config()
 	if err := config.ValidateToolLimits(values); err != nil {
 		return tools.Catalog{}, err
 	}
-	seconds := values.Int("command_timeout_seconds")
+	seconds := values.Int(config.CommandTimeoutSecondsKey)
 	interactive := actor.Creator.User != ""
 	allowShell := interactive && actor.Admin
 	var local []tools.Tool
 	if allowShell {
 		local = append(local, shell.bind(shell.spec, shellBinding{workspace: memory.Workspace, seconds: seconds}))
 	}
-	catalog, err := reporter.ListTools(c, target, interactive, local...)
+	catalog, err := d.Reporter.ListTools(c, target, interactive, local...)
 	if err != nil {
 		return catalog, err
 	}
@@ -75,8 +83,8 @@ func ListTools(reporter Reporter, c tools.DiscoveryContext, target string, actor
 	}
 	binding := taskBinding{
 		admin: actor.Admin, session: actor.Target.SID,
-		timezone: func() string { return c.Config().String("timezone") },
-		service:  service,
+		timezone: func() string { return c.Config().String(config.TimezoneKey) },
+		service:  d.ForSession(c, actor),
 	}
 	for _, tool := range taskTools {
 		catalog.AddLocal(tool.bind(tool.spec, binding))

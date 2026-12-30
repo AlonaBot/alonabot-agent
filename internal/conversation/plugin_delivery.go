@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"slices"
 	"strings"
 
@@ -121,14 +122,14 @@ func (a *Responses) pluginDelivery(execution *turn.Execution, h *agenthooks.Run,
 		publish(turnapi.Event{Kind: agentapi.ContentDelta, Part: new(ai.Text(delta.Text))})
 		return nil
 	}
-	if c.Config().Bool("tool_search") {
+	if c.Config().Bool(agentconfig.ToolSearchKey) {
 		builtin.EnableSearch(catalog)
 	}
 	return &flow.Round{Context: c,
 		Review: a.Approval.Review(c.Config(), c.Session(), c.User(), func(context.Context) (provider.Message, error) {
 			return execution.Run.ReviewInput(execution.Input.Review), nil
 		}),
-		CallLimit: c.Config().Int("tool_call_limit"),
+		CallLimit: c.Config().Int(agentconfig.ToolCallLimitKey),
 		Generate:  stream, Catalog: catalog, Hooks: flow.BindHooks(h),
 		Emit: emit, Records: &round.ToolCalls, Publish: toolEvent,
 	}

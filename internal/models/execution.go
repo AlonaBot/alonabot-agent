@@ -99,7 +99,7 @@ func (c *requestRecord) report(u *provider.Usage, err error) execution.Report {
 	a.HTTPStatus = wire.Status
 	a.RateLimited = wire.Status == http.StatusTooManyRequests
 	body := &execution.Body{}
-	e := execution.Report{Stage: "model", ID: rand.Text(), Status: records.Status(err), DurationMS: end.Sub(start).Milliseconds(), Attempt: a, Body: body}
+	e := execution.Report{Stage: records.StageModel, ID: rand.Text(), Status: records.Status(err), DurationMS: end.Sub(start).Milliseconds(), Attempt: a, Body: body}
 	if err != nil {
 		failure := provider.ClassifyError(err)
 		e.ErrorCode = reasonCode(failure)

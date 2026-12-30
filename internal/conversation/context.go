@@ -58,12 +58,12 @@ func (a *Responses) Context(c *sdk.RPCContext, request agentapi.ContextRequest) 
 		return agentapi.Context{}, err
 	}
 
-	persona := c.Config().String("default_persona")
+	persona := c.Config().String(agentconfig.DefaultPersonaKey)
 	prompt, err := a.Personas.PersonaPrompt(c, persona)
 	if err != nil {
 		return agentapi.Context{}, err
 	}
-	result := agentapi.Context{PersonaName: persona, PersonaPrompt: prompt, ConfiguredModel: c.Config().String("chat_model"), LastUsedModel: settings.LastUsedModel}
+	result := agentapi.Context{PersonaName: persona, PersonaPrompt: prompt, ConfiguredModel: c.Config().String(agentconfig.ChatModelKey), LastUsedModel: settings.LastUsedModel}
 
 	// 3. 自身会话复用压缩上下文选择下一轮模型可见的摘要与历史，图片以占位文本返回。
 	if inherited {
@@ -72,7 +72,7 @@ func (a *Responses) Context(c *sdk.RPCContext, request agentapi.ContextRequest) 
 			return agentapi.Context{}, err
 		}
 		contextWindow := 0
-		if selected := a.Models.Model(c.Config().String("chat_model")); selected != nil && selected.ModelType == agentconfig.ModelChat {
+		if selected := a.Models.Model(c.Config().String(agentconfig.ChatModelKey)); selected != nil && selected.ModelType == agentconfig.ModelChat {
 			contextWindow = selected.ContextWindow
 			result.ReasoningEffort = selected.ReasoningLevel(settings.ReasoningLevels[selected.Name])
 		}

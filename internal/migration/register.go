@@ -5,6 +5,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/mcp"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
@@ -15,6 +16,7 @@ import (
 
 // Register 按发布顺序登记升级，历史版本从各自的最后编号继续。
 func Register(p *sdk.Plugin) {
+	p.OnConfigLoad(config.MigrateModels)
 	gormdb.Migrations(p, []gormdb.Migration{
 		{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
 			return tx.WithContext(ctx).AutoMigrate(&memory.Settings{}, &memory.Image{}, &personas.Persona{})

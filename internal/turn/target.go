@@ -13,6 +13,7 @@ import (
 	platformapi "github.com/AlonaBot/AlonaBot/sdk/platform"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -143,7 +144,7 @@ func readTurnTarget(c *sdk.RPCContext, session string) (turnTarget, error) {
 	if !current {
 		user = ""
 	}
-	key, err := agentmemory.ConversationKeyFor(c.AdapterID(), session, chatType, user, c.Config().Bool("member_sessions"))
+	key, err := agentmemory.ConversationKeyFor(c.AdapterID(), session, chatType, user, c.Config().Bool(agentconfig.MemberSessionsKey))
 	if err != nil {
 		return turnTarget{}, err
 	}

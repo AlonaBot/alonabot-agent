@@ -31,7 +31,7 @@ func (a *Service) Run(c *sdk.RPCContext, input agent.RunRequest) (agent.RunResul
 func (a *Service) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(agent.RunEvent) error) (agent.RunResult, error) {
 	// 1. 复用模型服务准入与默认模型，记录原始用户输入的公开描述。
 	events := records.New(c, "", "", a.Sanitize)
-	events.Event("run", "running")
+	events.MarkRunning()
 	var filtered bool
 	return a.Executor.Execute(c, flow.Request{
 		Publish: func(result agent.RunResult, err error) {
@@ -119,7 +119,7 @@ func (a *Service) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func
 			}
 			return &flow.Round{Context: c, Input: request,
 				Review:    a.Approval.Review(c.Config(), c.Session(), c.User(), a.reviewInput(originalMessages)),
-				CallLimit: c.Config().Int("tool_call_limit"),
+				CallLimit: c.Config().Int(config.ToolCallLimitKey),
 				Generate:  stream, Catalog: &catalog, Hooks: flow.BindHooks(h),
 				Emit: emitDelta, Records: &records, Publish: publish,
 			}, nil

@@ -10,14 +10,15 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/mcp"
-	"github.com/AlonaBot/alonabot-agent/internal/skills"
 )
 
 // Services 只持有启动、激活与停止时需要的操作。
 type Services struct {
 	SweepWorkspace func(context.Context, string)
-	Load           func(context.Context, config.Configuration) error
+	Configuration  *config.Configuration
+	ResetEstimates func()
 	Models         interface {
+		Reload(context.Context, config.Configuration) error
 		Activate(context.Context)
 		Stop()
 	}
@@ -50,16 +51,18 @@ func (s Services) Register(p *sdk.Plugin) {
 		if err != nil {
 			return err
 		}
-		if err := s.Load(ctx, parsed); err != nil {
+		if err := s.Models.Reload(ctx, parsed); err != nil {
 			return err
 		}
-		s.Personas.SetBasePersona(p.Config().String("default_persona"))
+		*s.Configuration = parsed
+		s.ResetEstimates()
+		s.Personas.SetBasePersona(p.Config().String(config.DefaultPersonaKey))
 		if name := s.Personas.GetBasePersona(); name != "" {
 			if _, err := s.Personas.PersonaPrompt(ctx, name); err != nil {
-				return fmt.Errorf("default_persona: %w", err)
+				return fmt.Errorf("%s: %w", config.DefaultPersonaKey, err)
 			}
 		}
-		s.Skills.Start(p.Config().Dict(skills.EnabledConfigKey))
+		s.Skills.Start(p.Config().Dict(config.SkillsEnabledKey))
 		s.Connections.Reset(parsed.MCPServers)
 		s.Operations.Reset()
 		return nil

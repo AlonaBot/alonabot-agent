@@ -25,7 +25,7 @@ func (t *attempt) prepare(history []agentmemory.Entry) (*flow.Round, error) {
 	c, task, h, a := t.TaskContext, t.task, t.hooks, t.service
 
 	// 1. 校验模型并建立压缩上下文，准备人格与技能。不读取记忆和档案。
-	selected := a.Models.Model(c.Config().String("chat_model"))
+	selected := a.Models.Model(c.Config().String(agentconfig.ChatModelKey))
 	if selected == nil || selected.ModelType != agentconfig.ModelChat {
 		return nil, fmt.Errorf("scheduled task has no configured chat model")
 	}
@@ -34,7 +34,7 @@ func (t *attempt) prepare(history []agentmemory.Entry) (*flow.Round, error) {
 		return nil, err
 	}
 
-	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String("default_persona"))
+	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String(agentconfig.DefaultPersonaKey))
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func (t *attempt) prepare(history []agentmemory.Entry) (*flow.Round, error) {
 	t.round = round
 	scope := agentmemory.CapabilityScope{Target: task.Target.SID, Profile: c.ProfileID(), Account: catalog.AccountID}
 	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
-	if c.Config().Bool("tool_search") {
+	if c.Config().Bool(agentconfig.ToolSearchKey) {
 		catalog.RestoreTools(knownTools)
 		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
 			retained, _ := agentmemory.RetainedCapabilities(history, scope)
@@ -106,7 +106,7 @@ func (t *attempt) prepare(history []agentmemory.Entry) (*flow.Round, error) {
 	flush, emitDelta := t.delivery()
 	retry := h.HookStream(c, selected, runInput, func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, nil, "")
-		return flow.Injections(injections, round, &catalog, c.Config().Bool("tool_search")), err
+		return flow.Injections(injections, round, &catalog, c.Config().Bool(agentconfig.ToolSearchKey)), err
 	}, func(request provider.Request) []provider.Message {
 		return append(slices.Clone(suffix), request.Messages...)
 	}, func(model *models.Model, request provider.Request, system string) (provider.Request, error) {
@@ -123,11 +123,11 @@ func (t *attempt) prepare(history []agentmemory.Entry) (*flow.Round, error) {
 		return model, result, err
 	}
 
-	if c.Config().Bool("tool_search") {
+	if c.Config().Bool(agentconfig.ToolSearchKey) {
 		builtin.EnableSearch(&catalog)
 	}
 	return &flow.Round{Context: c,
-		CallLimit: c.Config().Int("tool_call_limit"),
+		CallLimit: c.Config().Int(agentconfig.ToolCallLimitKey),
 		Generate:  stream, Catalog: &catalog, Hooks: flow.BindHooks(h),
 		Emit: emitDelta, Records: &round.ToolCalls,
 		Finish: func(runError error) error {

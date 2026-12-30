@@ -22,7 +22,7 @@ Run `git config --local core.hooksPath .githooks` at the repository root to enab
 
 ## Component differences
 
-Preserve the public import path for [agent.New()](agent.go). Start at [handler.Register](internal/handler/register.go) and use the [module map](docs/architecture/modules.md) to locate the domain packages under `internal/`. Check the affected entry points against the [review checklist](REVIEW.md).
+Preserve the public import path for [agent.New()](agent.go). Start at [app.Setup](internal/app/setup.go) and use the [module map](docs/architecture/modules.md) to locate the domain packages under `internal/`. Check the affected entry points against the [review checklist](REVIEW.md).
 
 The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it.
 
@@ -53,7 +53,7 @@ go run ./cmd/alonabot-agent
 
 Type `/new` to see `Conversation cleared.` in the terminal. Press Ctrl-C to stop. Core stores local state in `data/` under the working directory. To use `/ask hello`, create `data/plugins/alonabot-agent-official/config.json` before startup. Use [the Agent schema](plugin_config_schema.json) to configure a Provider in `providers`, add a chat model in `models`, and set its name as `chat_model`.
 
-The command starts Core and the Agent in one process with `embedded.New().Plugin(agent.New()).Console().Run()`. A Go host can register the same `agent.New()` with `embedded.New().Plugin(agent.New()).Start(ctx)`. Both load the embedded manifest, configuration schema, translations, and assets through `component.FromFS`. For release packages, `alonabot pack` generates a component entry point and gives CLI-injected project resources precedence.
+The command starts Core and the Agent in one process with `embedded.New().Plugin(agent.New()).Console().Run()`. A Go host can register the same `agent.New()` with `embedded.New().Plugin(agent.New()).Start(ctx)`. For plain Go builds, [resources.go](resources.go) binds the manifest, configuration schema, translations, assets, and extension pages to the Agent package. The SDK resolves these files for `sdk.NewPlugin()` without reading the source directory. `alonabot build` and `alonabot pack` use the CLI-generated binding first.
 
 ## SDK callback types
 
@@ -91,7 +91,7 @@ For documentation and GitHub metadata, check the changed links, YAML and scripts
 ## Source map
 
 - `agent.go`: public construction entry
-- `internal/handler/`: component assembly; see the [module map](docs/architecture/modules.md) for domain packages
+- `internal/app/` wires each instance. `internal/handler/` registers commands and `internal/event/` handles messages and buttons. See the [module map](docs/architecture/modules.md).
 - `CONTEXT.md` and `docs/`: glossary, architecture, concepts, development guide and coding standards (in Chinese)
 - `plugin.yaml`: component identity and packaging
 - `internal/provider/`: provider interfaces, protocol strategies, and shared HTTP transport

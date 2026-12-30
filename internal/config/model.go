@@ -45,7 +45,7 @@ const ModalityImage = "image"
 // readModels 按声明顺序绑定已读取的供应商，保留手工能力的缺省值。
 func (s *Configuration) readModels(values config.Config) error {
 	names := make(map[string]bool)
-	for i, item := range values.Objects("models") {
+	for i, item := range values.Objects(modelsKey) {
 		path := fmt.Sprintf("$.models[%d]", i)
 		name := item.String("name")
 		if names[name] {
@@ -130,7 +130,7 @@ func (selected *ModelSettings) readChat(item config.Config, protocol provider.Pr
 	}
 
 	// 3. 文本始终可用；仅选 text 时保留非 nil 空切片，阻止能力同步补入其他类型。
-	modalities := item.Strings("input_modalities")
+	modalities := item.Strings(inputModalitiesKey)
 	if len(modalities) > 0 {
 		manual.InputModalities = make([]string, 0, len(modalities))
 	}
@@ -146,7 +146,7 @@ func (selected *ModelSettings) readChat(item config.Config, protocol provider.Pr
 	}
 
 	// 4. 两个上限都允许留空，显式窗口必须容纳输出和输入。
-	manual.MaxTokens = int(item.Int("max_output_tokens"))
+	manual.MaxTokens = int(item.Int(maxOutputTokensKey))
 	manual.ContextWindow = int(item.Int("context_window"))
 	if manual.MaxTokens < 0 {
 		return fmt.Errorf("%s.max_output_tokens: must be non-negative", path)

@@ -42,7 +42,7 @@ var approvalQuestions = map[string]decide.Question{approvalQuestion: {Type: deci
 
 // Review 绑定本轮身份，复用当前配置的转述和决策服务。每次执行时才读取已接纳的用户输入。
 func (a *Policy) Review(values sdkconfig.Config, session, user string, read func(context.Context) (provider.Message, error)) tools.Review {
-	name := values.String("tool_approval_model")
+	name := values.String(agentconfig.ToolApprovalModelKey)
 	if name == "" || user == "" {
 		return nil
 	}
@@ -64,12 +64,12 @@ func (a *Policy) Review(values sdkconfig.Config, session, user string, read func
 			return "", nil
 		}
 		if len(input.Images) > 0 && !model.AcceptsImages() {
-			caption := a.Models.Model(values.String("image_caption_model"))
+			caption := a.Models.Model(values.String(agentconfig.ImageCaptionModelKey))
 			if caption == nil || !caption.AcceptsImages() {
 				return fallback(errcode.FailedPrecondition.New("approval needs image input or captioning"))
 			}
 			for _, img := range input.Images {
-				description, err := a.Caption.DescribeImage(ctx, caption, values.String("image_caption_prompt"), img)
+				description, err := a.Caption.DescribeImage(ctx, caption, values.String(agentconfig.ImageCaptionPromptKey), img)
 				if err != nil {
 					return fallback(err)
 				}
