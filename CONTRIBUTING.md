@@ -48,12 +48,12 @@ The existing GORM dependency uses upstream releases pinned in `go.mod`.
 ## Run in a terminal
 
 ```fish
-go run ./cmd/alonabot-agent
+alonabot run . --console
 ```
 
 Type `/new` to see `Conversation cleared.` in the terminal. Press Ctrl-C to stop. Core stores local state in `data/` under the working directory. To use `/ask hello`, create `data/plugins/alonabot-agent-official/config.json` before startup. Use [the Agent schema](plugin_config_schema.json) to configure a Provider in `providers`, add a chat model in `models`, and set its name as `chat_model`.
 
-The command starts Core and the Agent in one process with `embedded.New().Plugin(agent.New()).Console().Run()`. A Go host can register the same `agent.New()` with `embedded.New().Plugin(agent.New()).Start(ctx)`. For plain Go builds, [resources.go](resources.go) binds the manifest, configuration schema, translations, assets, and extension pages to the Agent package. The SDK resolves these files for `sdk.NewPlugin()` without reading the source directory. `alonabot build` and `alonabot pack` use the CLI-generated binding first.
+The CLI builds the Agent from the project manifest and starts Core with the console enabled. Run `alonabot check .` to validate resources or `alonabot test .` to check startup and shutdown offline. Use `alonabot build ./cmd/alonabot-agent` to build the embedded terminal application with its assets and extension pages.
 
 ## SDK callback types
 

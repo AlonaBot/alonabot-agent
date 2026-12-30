@@ -14,7 +14,7 @@
 | 20 个 RPC（含 3 个流式） | [api/turn.go](../../internal/api/turn.go)、[api/run.go](../../internal/api/run.go)、[api/model_rpc.go](../../internal/api/model_rpc.go) | 轮次与在途任务、独立 Run 与上下文、模型服务 |
 | 2 个配置选项服务 | [api.Register](../../internal/api/register.go) | `ConfigOptions` 分别绑定模型和人格查询 |
 | 36 个 HTTP 路由 | [api](../../internal/api/) 的 `Register…HTTP` 函数 | 绑定管理操作、权限和响应。页面脚本与部分成功处理见[开发管理页面](../development/pages.md) |
-| 迁移与生命周期 | [migration](../../internal/migration/)、[lifecycle](../../internal/lifecycle/) | 已发布迁移的顺序与内容、[启动、激活和停止](lifecycle.md) |
+| 迁移与生命周期 | [migration](../../internal/migration/)、[lifecycle](../../internal/lifecycle/) | 配置迁移、[按版本登记的 SQL 脚本](../../internal/migration/sql/)、[启动、激活和停止](lifecycle.md) |
 
 [api.Register](../../internal/api/register.go) 集中登记 RPC、HTTP 和配置选项。扩展已有命令或 API 组时，在对应组声明入口和权限。引入新的共享依赖或入口组时，再调整 `app.Setup`。
 

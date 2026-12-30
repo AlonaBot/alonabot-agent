@@ -2,7 +2,7 @@
 
 [架构](README.md) · [模块地图](modules.md) · [状态归属](state-ownership.md)
 
-`app` 构造实例并注入依赖。跨模块业务由消费方声明所需方法或函数，契约值和纯函数可直接使用。`handler` 只适配消息命令，`event` 适配消息和按钮，`tasks/scheduled` 登记定时触发，`api` 登记 RPC、HTTP 与配置查询。业务包不反向导入 `app`、`handler`、`event` 或 `api`。`migration` 可直接引用持久化实体。
+`app` 构造实例并注入依赖。跨模块业务由消费方声明所需方法或函数，契约值和纯函数可直接使用。`handler` 只适配消息命令，`event` 适配消息和按钮，`tasks/scheduled` 登记定时触发，`api` 登记 RPC、HTTP 与配置查询。业务包不反向导入 `app`、`handler`、`event` 或 `api`。`migration` 用固定 SQL 保存各版本的表结构，业务模型变更不影响历史脚本。
 
 下表只列本仓直接导入，默认相对 `internal/`。根包、命令、`i18n` 和 `tests` 使用仓库根路径。`pages/assets` 是嵌入资源。
 
@@ -15,7 +15,7 @@
 | `event` | `config`、`messaging`、`models` |
 | `api` | `httpapi`、`mcp`、`memory`、`models`、`personas`、`skills`、`tasks` |
 | `lifecycle` | `config`、`mcp` |
-| `migration` | `config`、`mcp`、`memory`、`models`、`personas`、`turn` |
+| `migration` | `config` |
 | `execution` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`tools`、`tools/builtin` |
 | `conversation` | `compression`、`config`、`dispatch`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`reply`、`skills`、`tasks`、`tools`、`tools/builtin`、`turn` |
 | `turn` | `config`、`dispatch`、`execution`、`generation`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`reply` |

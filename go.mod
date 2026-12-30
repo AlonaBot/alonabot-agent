@@ -5,7 +5,7 @@ go 1.27.5
 tool google.golang.org/protobuf/cmd/protoc-gen-go
 
 require (
-	github.com/AlonaBot/AlonaBot v0.8.1-0.20261230122858-9cdb9430813b
+	github.com/AlonaBot/AlonaBot v0.8.1-0.20261230134410-af5e6e78ab74
 	github.com/anthropics/anthropic-sdk-go/v2 v2.9.0
 	github.com/modelcontextprotocol/go-sdk v1.4.1
 	github.com/openai/openai-go/v3 v3.98.0

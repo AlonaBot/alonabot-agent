@@ -99,7 +99,7 @@ See the [usage guide](docs/README.md) for quoted messages, media, tool permissio
 
 ## Development
 
-From the repository root, run `go run ./cmd/alonabot-agent` and type `/new` in the terminal. To chat with a model, [configure a Provider and run `/ask`](docs/guide/en/quickstart.md).
+[Install the AlonaBot CLI](CONTRIBUTING.md#development), then from the repository root run `alonabot run . --console` and type `/new` in the terminal. To chat with a model, [configure a Provider and run `/ask`](docs/guide/en/quickstart.md).
 
 - [Development and checks](CONTRIBUTING.md#development)
 - [Contribution guide](CONTRIBUTING.md)

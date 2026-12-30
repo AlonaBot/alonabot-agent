@@ -2,10 +2,10 @@
 
 [简体中文](../zh-CN/quickstart.md) · [Index](README.md)
 
-Use the Go version in [go.mod](../../../go.mod) at the repository root.
+[Install the AlonaBot CLI](../../../CONTRIBUTING.md#development) with the Go version in [go.mod](../../../go.mod). Run this command from the repository root.
 
 ```fish
-go run ./cmd/alonabot-agent
+alonabot run . --console
 ```
 
 Type `/new` to see `Conversation cleared.` in the terminal. Press Ctrl-C to stop. Core stores local state in `data/` under the working directory. To use `/ask hello`, create `data/plugins/alonabot-agent-official/config.json` before startup. Use [the Agent schema](../../../plugin_config_schema.json) to configure a Provider in `providers`, add a chat model in `models`, and set its name as `chat_model`.

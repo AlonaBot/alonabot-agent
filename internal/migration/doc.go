@@ -1,2 +1,6 @@
-// Package migration 登记配置迁移并维护 Agent 各已发布版本的数据库升级顺序。
+// Package migration 登记 Agent 配置和受管 SQLite 数据库的迁移。
+//
+// # 包的组成
+//
+// [Register] 将 sql 目录的脚本与历史补列步骤按版本登记到 SDK。
 package migration
