@@ -39,17 +39,17 @@ const (
 
 // Operations 列出不依赖外部连接的操作。
 var Operations = []toolapi.OperationSpec{
-	{Name: renderImageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: viewImageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: shellOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
-	{Name: sendMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: deleteMessageOperation, DefaultPolicy: toolapi.DefaultConfirm, Effect: toolapi.Destructive},
-	{Name: editMessageOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: MessageFormatOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: loadSkillOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
-	{Name: scheduleTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
-	{Name: listTasksOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
-	{Name: cancelTaskOperation, DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	{Name: renderImageOperation, Description: "Render a document as an image", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: viewImageOperation, Description: "Inspect images from the current turn", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: shellOperation, Description: "Run a shell command on the Agent host", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
+	{Name: sendMessageOperation, Description: "Send a message through the active adapter", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	{Name: deleteMessageOperation, Description: "Delete a message", DefaultPolicy: toolapi.DefaultConfirm, Effect: toolapi.Destructive},
+	{Name: editMessageOperation, Description: "Edit a message", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	{Name: MessageFormatOperation, Description: "Read the message formats supported by the adapter", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: loadSkillOperation, Description: "Read installed skills and run their scripts", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
+	{Name: scheduleTaskOperation, Description: "Create a scheduled task", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	{Name: listTasksOperation, Description: "List scheduled tasks", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
+	{Name: cancelTaskOperation, Description: "Cancel a scheduled task", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
 }
 
 // ListTools 按交互身份加入 Shell，再为已发现的目录登记技能和任务工具。
