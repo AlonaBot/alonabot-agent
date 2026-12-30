@@ -24,8 +24,8 @@ const (
 	resultSummaryLimit   = 300
 )
 
-// SafeSummary 在写入日志和会话前清除凭据，并按 Unicode 码点截取摘要。
-func SafeSummary(raw string, limit int) string {
+// Redact 遮蔽 JSON 字段、文本凭据和 URL。
+func Redact(raw string) string {
 	var value any
 	if json.Unmarshal([]byte(raw), &value) == nil {
 		redactValue(value)
@@ -35,7 +35,12 @@ func SafeSummary(raw string, limit int) string {
 		}
 	}
 	raw = sensitiveAssignment.ReplaceAllString(raw, `${1}"[REDACTED]"`)
-	text := provider.SanitizeErrorSummary(raw)
+	return provider.SanitizeErrorSummary(raw)
+}
+
+// SafeSummary 在写入日志和会话前清除凭据，并按 Unicode 码点截取摘要。
+func SafeSummary(raw string, limit int) string {
+	text := Redact(raw)
 	runes := []rune(text)
 	if len(runes) > limit {
 		text = string(runes[:limit-1]) + "…"

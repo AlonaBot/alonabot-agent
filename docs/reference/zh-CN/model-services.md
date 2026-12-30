@@ -52,9 +52,11 @@ BeforeRun 返回 `RunPatch.Skip` 时本轮不调用模型也不写聊天历史�
 | `speech.Transcribe` · `@agent/ai.transcribe` | `speech_to_text` | `Audio` 须有令牌和 `audio/*` MIME，可带 `Filename`。SDK 向 Agent 授予读取权限，返回转写正文 `Text`。 |
 | `speech.Synthesize` · `@agent/ai.synthesize` | `text_to_speech` | 提供非空 `Text`。依次使用请求的 `Voice`、模型的 `voice`、协议默认声音。`Audio` 包含 `Token`、`MIME`、`Size`（字节）。 |
 | `rerank.Documents` · `@agent/ai.rerank` | `rerank` | `Query` 和 `Documents` 必填，每篇文档都要有正文。`Results` 按 `Score` 降序排列，`Index` 是原文档从 0 开始的下标。 |
-| `decide.Ask` · `@agent/ai.decide` | `decision` 或 `chat` | 提供一段 `Input` 和至少一道具名 `Questions`，每题填写 `Instructions`。`Answers` 与问题同键，拒答时 `Refused` 为真。上游报告输入用量时返回 `InputTokens`。 |
+| `decide.Ask` · `@agent/ai.decide` | `decision` 或 `chat` | 提供文字 `Input`、图片 `Media` 或两者，以及至少一道具名 `Questions`，每题填写 `Instructions`。`Answers` 与问题同键，拒答时 `Refused` 为真。上游报告输入用量时返回 `InputTokens`。 |
 
 合成音频只授权给直接调用插件。传入带会话的处理器上下文后，插件可用 `message.Voice(message.MediaSource{MediaRef: response.Audio.Token})` 在该会话发送，仍需正常发送权限。其他会话无权使用该令牌发送。无会话时仅可用 `media.Open` 读取。授权沿用上传令牌的到期时间，在接收插件会话结束时失效，无法再次转授。上传插件会话结束不会提前撤销授权。
+
+`decide.Request.Media` 按顺序接受 `[]ai.MediaPart`，每张图提供 `Token` 和 `MIME`。`decide.Ask` 自动授权。文本模型需要 `image_caption_model`，缺少转述能力时返回 `FailedPrecondition`。
 
 `yes_no` 返回肯定概率。`choice` 的 `Choices` 至少有两个具名选项，说明可留空。`score` 的 `Levels` 从低到高列出至少两个非空级别，分值从 0 开始。插件可用 `options_from.filter.type` 的 `"chat,decision"` 同时列出两类模型。[专用决策模型](providers.md)直接返回答案。对话模型使用所选模型的密钥轮换与重试，不切换到备用模型。**对话模型自行估计的概率未经校准。** Agent 将选项或级别概率归一化，单选取概率最高者，并列时取名称排序最前者，评分取加权平均。缺题、多题、键不匹配、概率超出 0～1 或分布总和为零均返回 `Unavailable`。
 

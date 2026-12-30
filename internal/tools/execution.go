@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
@@ -12,6 +13,28 @@ import (
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
 )
+
+// Review 返回批准本次操作的模型名，空名表示交给用户，拒绝以权限错误返回。
+type Review func(ctx context.Context, name, description, summary string, effect toolapi.Effect) (string, error)
+
+// review 只向审批模型提供脱敏摘要。缺少参数尾部时交给用户核对。
+func (t Tool) review(ctx context.Context, raw string, effect toolapi.Effect) (string, error) {
+	if !t.confirm || t.Review == nil {
+		return "", nil
+	}
+	if t.peer != nil {
+		raw = t.peer.Config.Sanitize(raw)
+	}
+	summary := t.summarize(raw, argumentSummaryLimit)
+	if strings.HasSuffix(summary, "…") {
+		return "", nil
+	}
+	description := t.summarize(t.Definition.Description, resultSummaryLimit)
+	if t.source != nil {
+		description = "Target session: " + t.source.target + "\n" + description
+	}
+	return t.Review(ctx, t.original, description, summary, effect)
+}
 
 // Approval 将本次工具的操作键和策略绑定到实际授权点，本地操作可另行要求强制确认。
 type Approval func(summary string, effect toolapi.Effect, force bool) error
@@ -30,7 +53,16 @@ func (t Tool) approval(ctx context.Context) Approval {
 		run := records.From(ctx)
 		start, id := time.Now(), rand.Text()
 		run.Send(start, execution.Report{Stage: "confirmation", Name: id, Status: "waiting_confirmation"})
-		err := authorize(ctx, t.original, summary, effect)
+		var err error
+		if force {
+			err = authorize(ctx, t.original, summary, effect)
+		} else {
+			var model string
+			model, err = t.review(ctx, summary, effect)
+			if err == nil {
+				err = toolapi.AuthorizeApproved(ctx, t.original, summary, effect, model)
+			}
+		}
 		run.Send(start, execution.Report{Stage: "confirmation", Name: id, Status: approvalStatus(err)})
 		return err
 	}

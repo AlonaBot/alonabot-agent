@@ -1,11 +1,14 @@
 package runtime
 
 import (
+	"context"
+
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
@@ -64,6 +67,7 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 			return result, err
 		}
 	}
+	originalMessages := input.Input.Messages
 	initialTools := input.Tools
 	if err := h.BeforeRun(c, &input); err != nil {
 		return result, err
@@ -96,6 +100,22 @@ func (a *Engine) RunStream(c *sdk.RPCContext, input agent.RunRequest, emit func(
 		return publish(agent.RunEvent{Kind: agent.TextDelta, Text: delta.Text})
 	}
 	loop := toolloop.Loop{
+		Review: a.toolReview(c.Config(), c.Session(), c.User(), func(ctx context.Context) (provider.Message, error) {
+			var current provider.Message
+			for _, m := range originalMessages {
+				if m.Role == llm.RoleUser {
+					current.Content += "\n" + m.Text
+					for _, part := range m.Media {
+						image, err := memory.ReadTokenImage(ctx, message.MediaSource{MediaRef: part.Token}, part.MIME)
+						if err != nil {
+							return provider.Message{}, err
+						}
+						current.Images = append(current.Images, image)
+					}
+				}
+			}
+			return current, nil
+		}),
 		CallLimit: c.Config().Int("tool_call_limit"),
 		Stream:    stream, Catalog: &catalog, Hooks: h,
 		Emit: emitDelta, Records: &records, Publish: publish,

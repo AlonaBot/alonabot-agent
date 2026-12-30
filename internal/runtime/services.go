@@ -11,12 +11,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	aiapi "github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/rerank"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/speech"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
+	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/runtime/generation"
 )
 
@@ -108,7 +110,7 @@ func (a *Engine) Decide(c *sdk.RPCContext, request decide.Request) (decide.Respo
 	if err := generation.AllowModelService(c); err != nil {
 		return decide.Response{}, err
 	}
-	if strings.TrimSpace(request.Input) == "" || len(request.Questions) == 0 {
+	if (strings.TrimSpace(request.Input) == "" && len(request.Media) == 0) || len(request.Questions) == 0 {
 		return decide.Response{}, errcode.InvalidArgument.New("input and questions are required")
 	}
 	for name, q := range request.Questions {
@@ -120,7 +122,11 @@ func (a *Engine) Decide(c *sdk.RPCContext, request decide.Request) (decide.Respo
 	if err != nil {
 		return decide.Response{}, err
 	}
-	return a.Models.Decide(c, selected, request)
+	messages := []provider.Message{{Role: provider.RoleUser, Content: request.Input}}
+	if err := a.generation().AttachMedia(c, c, selected, messages, []llm.Message{{Role: llm.RoleUser, Media: request.Media}}); err != nil {
+		return decide.Response{}, err
+	}
+	return a.Models.Decide(c, selected, messages[0], request.Questions)
 }
 
 const minimumAlternatives = 2

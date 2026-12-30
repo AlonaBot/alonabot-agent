@@ -80,8 +80,9 @@ func TextResult(text string) AgentToolResult {
 
 // Tool 固定本轮工具定义、执行来源和显式可见性，Core 操作键始终保留原值。
 type Tool struct {
-	confirm      bool // 有效策略要求交互确认。
-	forceConfirm bool // Core 尚未接收本地操作的默认确认声明。
+	Review       Review // 仅当前轮次的 confirm 操作在实际授权点调用。
+	confirm      bool   // 有效策略要求交互确认。
+	forceConfirm bool   // Core 尚未接收本地操作的默认确认声明。
 	Visibility   Visibility
 	sanitize     func(string) string
 
@@ -199,7 +200,7 @@ func (a *Reporter) ListTools(c DiscoveryContext, target string, interactive bool
 		if tool.AlwaysVisible {
 			visibility = VisibilityAlways
 		}
-		tools = append(tools, Tool{Visibility: visibility, original: tool.Name, confirm: tool.Policy == toolapi.PolicyConfirm, blocked: !interactive && tool.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
+		tools = append(tools, Tool{Visibility: visibility, original: tool.Name, effect: tool.Effect, confirm: tool.Policy == toolapi.PolicyConfirm, blocked: !interactive && tool.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: tool.Description, InputSchema: tool.InputSchema}})
 	}
 	for _, tool := range local {
 		if policies[tool.original] != toolapi.PolicyDeny {
@@ -367,7 +368,7 @@ func (a *Reporter) RunCatalog(c *sdk.RPCContext) (Catalog, error) {
 		if entry.AlwaysVisible {
 			visibility = VisibilityAlways
 		}
-		entries = append(entries, Tool{original: entry.Name, confirm: entry.Policy == toolapi.PolicyConfirm, sanitize: a.Sanitize, Visibility: visibility, blocked: c.User() == "" && entry.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: entry.Description, InputSchema: entry.InputSchema}})
+		entries = append(entries, Tool{original: entry.Name, effect: entry.Effect, confirm: entry.Policy == toolapi.PolicyConfirm, sanitize: a.Sanitize, Visibility: visibility, blocked: c.User() == "" && entry.Policy == toolapi.PolicyConfirm, Definition: provider.Tool{Description: entry.Description, InputSchema: entry.InputSchema}})
 	}
 	catalog := mapTools(entries)
 	catalog.sanitize = a.Sanitize
@@ -514,11 +515,14 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 			id = rand.Text()
 			events.Send(started, execution.Report{Stage: "confirmation", Name: id, Status: "waiting_confirmation"})
 		}
-		if t.source != nil {
-			result, failure = t.source.call(arguments)
+		model, err := t.review(ctx, string(arguments), t.effect)
+		if err != nil {
+			failure = err
+		} else if t.source != nil {
+			result, failure = t.source.call(arguments, model)
 		} else {
 			var invoked toolapi.Result
-			invoked, failure = toolapi.Invoke(ctx, t.original, arguments)
+			invoked, failure = toolapi.InvokeApproved(ctx, t.original, arguments, model)
 			result, deliveries, terminate = invoked.Content, invoked.Deliveries, invoked.Terminate
 		}
 		if t.confirm {

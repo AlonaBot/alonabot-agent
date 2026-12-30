@@ -115,6 +115,9 @@ func (a *Service) AttachMedia(ctx context.Context, c *sdk.RPCContext, selected *
 	for i, m := range messages {
 		var captions strings.Builder
 		for _, part := range m.Media {
+			if part.Token == "" || part.MIME == "" {
+				return errcode.InvalidArgument.New("media token and MIME type are required")
+			}
 			modality := part.Modality()
 			caption := a.Models.Model(c.Config().String("image_caption_model"))
 			direct := selected.AcceptsImages() && m.Role == llm.RoleUser

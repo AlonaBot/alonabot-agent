@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
@@ -77,3 +78,16 @@ var (
 	_ = rpc.JSON[turnapi.Reference, turnapi.Status]("@agent/agent.turn.cancel")
 	_ = rpc.StreamJSON[turnapi.Reference, turnapi.Event, turnapi.Status]("@agent/agent.turn.events")
 )
+
+// Decide 通过 SDK 授权图片并提交具名问题。
+func Decide(ctx context.Context, request decide.Request) (decide.Response, error) {
+	return decide.Ask(ctx, request)
+}
+
+// RegisterConfirmedTool 在实际派发时记录一次执行。
+func RegisterConfirmedTool(p *sdk.Plugin, executed func()) {
+	p.Tool("review").Description("Review this fixture.").Permission(caller.Any).DefaultPolicy(tool.DefaultConfirm).Handle(func(_ *sdk.ToolContext, _ inspectRequest) (inspectResponse, error) {
+		executed()
+		return inspectResponse{}, nil
+	})
+}

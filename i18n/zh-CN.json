@@ -832,6 +832,10 @@
           "description": "最大输出 token 数",
           "hint": "填 0 自动同步，优先使用供应商的值，其次使用 models.dev。"
         },
+        "decision_image_input": {
+          "description": "决策模型接收图片",
+          "hint": "仅在 Gemini Decisions 或 System One 模型已验证图片输入时启用。"
+        },
         "input_modalities": {
           "description": "输入模态",
           "hint": "留空自动同步。单选 text 表示仅文本，与其他类型同选时忽略 text。"
@@ -891,6 +895,10 @@
     },
     "fallback_chat_models": {
       "description": "回退对话模型"
+    },
+    "tool_approval_model": {
+      "description": "工具审批模型",
+      "hint": "填写决策或对话模型配置名，留空由用户确认。启用后会发送脱敏操作和本轮图文，模型可直接允许或拒绝。"
     },
     "image_caption_model": {
       "description": "图像转述模型",

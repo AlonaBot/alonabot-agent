@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -349,6 +350,9 @@ func (a *Engine) turnRound(execution *turn.Execution, h *agenthooks.Run, outcome
 		return nil
 	}
 	loop := toolloop.Loop{
+		Review: a.toolReview(c.Config(), c.Session(), c.User(), func(context.Context) (provider.Message, error) {
+			return execution.Run.ReviewInput(execution.Input.Text, incoming), nil
+		}),
 		CallLimit: c.Config().Int("tool_call_limit"),
 		Stream:    stream, Catalog: &catalog, Hooks: h,
 		Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: execution.Run, Publish: toolEvent,

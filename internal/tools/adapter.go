@@ -14,8 +14,9 @@ import (
 
 // adapterSource 固定当前目标在本轮的动作调用入口及可读模型名称。
 type adapterSource struct {
+	target           string
 	referenceSession string // 仅声明消息句柄的会话动作使用 SDK 解析后的 SID。
-	call             func(json.RawMessage) (json.RawMessage, error)
+	call             func(json.RawMessage, string) (json.RawMessage, error)
 	base             string
 }
 
@@ -53,9 +54,10 @@ func adapterTools(c interface {
 		action := actions[i]
 		key := adapterops.ActionOperation(action.Name)
 		source := &adapterSource{
-			base: "adapter__" + normalizedToolName(action.Name),
-			call: func(args json.RawMessage) (json.RawMessage, error) {
-				return client.Call(action.Name, action.Version, args)
+			target: client.Session(),
+			base:   "adapter__" + normalizedToolName(action.Name),
+			call: func(args json.RawMessage, model string) (json.RawMessage, error) {
+				return client.CallApproved(action.Name, action.Version, args, model)
 			},
 		}
 		if declaresMessageRefs(action) {

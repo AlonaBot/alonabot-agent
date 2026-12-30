@@ -316,6 +316,15 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 			}
 		case ModelTextToSpeech:
 			selected.Voice = item.String("voice")
+		case ModelDecision:
+			if item.Bool("decision_image_input") {
+				if source.Protocol != provider.OpenAICompatible && source.Protocol != provider.GeminiGenerateContent {
+					return Configuration{}, fmt.Errorf("%s.decision_image_input: expected System One or Gemini", path)
+				}
+				selected.Manual.InputModalities = []string{ModalityImage}
+			} else {
+				selected.Manual.InputModalities = []string{}
+			}
 		case ModelChat:
 			if err := selected.readChat(item, source.Protocol, path); err != nil {
 				return Configuration{}, err
@@ -338,6 +347,12 @@ func ReadConfiguration(values config.Config) (Configuration, error) {
 	for i, name := range result.FallbackChatModels {
 		if selected := result.model(name); selected == nil || selected.ModelType != ModelChat {
 			return Configuration{}, fmt.Errorf("$.fallback_chat_models[%d]: must name a configured chat model", i)
+		}
+	}
+	if name := values.String("tool_approval_model"); name != "" {
+		selected := result.model(name)
+		if selected == nil || (selected.ModelType != ModelDecision && selected.ModelType != ModelChat) {
+			return Configuration{}, fmt.Errorf("$.tool_approval_model: expected a decision or chat model")
 		}
 	}
 	if name := values.String("image_caption_model"); name != "" {

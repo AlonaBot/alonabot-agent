@@ -25,6 +25,7 @@ var ErrToolFailures = errors.New("too many consecutive tool failures")
 
 // Loop 绑定一轮执行共用的模型、工具和投递回调。调用方负责在退出后保存记录。
 type Loop struct {
+	Review      agenttools.Review
 	Stream      models.ConversationStream
 	Emit        func(agentmessaging.Delta) error // Emit 接收正文增量，收到 Flush 时等待本段投递完成。
 	Catalog     *agenttools.Catalog

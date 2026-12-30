@@ -203,9 +203,20 @@ func (c *GeminiProvider) audioParts(ctx context.Context, model string, parts []m
 	return candidate.Content.Parts, usage, nil
 }
 
-// Decide 提交一组文字问题，答案校验失败时仍返回上游报告的用量。
-func (c *GeminiProvider) Decide(ctx context.Context, model, input string, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
-	request := map[string]any{"model": model, "input": input, "questions": decision.Questions(questions, false)}
+// Decide 提交一组图文问题，答案校验失败时仍返回上游报告的用量。
+func (c *GeminiProvider) Decide(ctx context.Context, model string, input provider.Message, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
+	var content any = input.Content
+	if len(input.Images) > 0 {
+		var parts []map[string]any
+		if input.Content != "" {
+			parts = append(parts, map[string]any{"type": "text", "text": input.Content})
+		}
+		for _, image := range input.Images {
+			parts = append(parts, map[string]any{"type": "image", "mime_type": image.MediaType, "data": image.Data})
+		}
+		content = parts
+	}
+	request := map[string]any{"model": model, "input": content, "questions": decision.Questions(questions, false)}
 	var result struct {
 		Answers decision.Answers
 		Usage   struct {

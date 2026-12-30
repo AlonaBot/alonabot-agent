@@ -57,3 +57,11 @@ Adapter Action 的结果 Schema 须在顶层 `properties` 中显式声明 `alona
 Agent 启动后向 Core 上报内置工具，并连接已配置的 MCP 服务器、上报其工具；MCP 配置变化或重新连接后更新目录。因此首次调用前即可在 WebUI 工具设置中选择策略。`deny` 的工具不提供给模型，`confirm` 的工具在执行前请求确认。连接失败的服务器不影响其他工具，下一轮对话或手动重连成功后补充上报。定时任务没有可确认的用户，不能调用 MCP 工具。
 
 MCP 服务器统一保存在 Agent 插件数据目录的 `mcp.json`（`<plugin_data>/<agent>/mcp.json`）。可在 MCP 管理页增删改，或直接编辑文件后点击重新读取。支持 `stdio`、`streamable-http` 和 `sse`：stdio 配置 command、args 和 env，服务器进程只能看到 `PATH`、`HOME` 等基本环境变量和 env 中的变量，HTTP/SSE 配置 URL 和 headers。env / headers 中的密钥以明文保存；Agent 写入时将文件权限设为 `0600`（仅文件所有者可读写）。请勿将该文件提交到版本库或分享给他人。只配置可信服务并按实际权限开放工具。Agent 启动时若文件缺失，自动迁移旧 `mcp_servers` 配置及 SQLite 托管记录，同名以 SQLite 为准；旧数据保留，之后以 `mcp.json` 为准。
+
+## 工具自动审批
+
+将 Profile 的 `tool_approval_model` 设为一个 `decision` 或 `chat` 模型的配置名，留空保持人工确认。仅交互调用的 `confirm` 策略会送审。`allow` 直接执行，`deny` 直接阻止，`RequireConfirmation` 始终要求人工确认。
+
+审批模型接收用户和会话标识、本轮文字和图片或转述、工具名称、描述、副作用及脱敏参数摘要。图片内容会发给所选供应商。参数摘要被截断时直接请用户确认。模型选择 `allow` 时继续由 Core 校验权限，选择 `deny` 时立即阻止本次调用。`unknown`、并列、拒答、格式错误或模型调用失败时回到人工确认。父调用取消或到期后终止。日志记录模型、选择、选项说明和概率，放行不设概率阈值。
+
+Telegram 点击允许或拒绝按钮。OneBot 11 在原会话发送 `允许 编号` 或 `拒绝 编号`，编号只对原发起人有效且只用一次。

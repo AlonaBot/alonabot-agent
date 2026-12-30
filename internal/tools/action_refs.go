@@ -43,8 +43,8 @@ func (c *Catalog) BindMessageRefs(remember func(string, []string)) {
 			continue
 		}
 		call := source.call
-		source.call = func(args json.RawMessage) (json.RawMessage, error) {
-			raw, err := call(args)
+		source.call = func(args json.RawMessage, model string) (json.RawMessage, error) {
+			raw, err := call(args, model)
 			if err != nil {
 				return raw, err
 			}

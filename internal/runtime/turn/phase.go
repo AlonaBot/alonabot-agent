@@ -260,6 +260,16 @@ func (r *Run) EndTool() (bool, error) {
 	return true, nil
 }
 
+// ReviewInput 在执行协程中合并已接纳的追补，不包含仍在等待的输入或历史轮次。
+func (r *Run) ReviewInput(text string, images []provider.Image) provider.Message {
+	input := provider.Message{Role: provider.RoleUser, Content: text, Images: images[:len(images):len(images)]}
+	for _, extra := range r.historyInputs {
+		input.Content += "\n" + extra.Text
+		input.Images = append(input.Images, extra.Images...)
+	}
+	return input
+}
+
 // retainInputs 把收尾时保留的补充要求及图片随本轮原始输入保存。
 func (r *Run) retainInputs(user *memory.Entry, images *[]provider.Image) {
 	for _, input := range r.historyInputs {

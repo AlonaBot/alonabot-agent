@@ -487,6 +487,7 @@ func (a *Engine) converse(c *sdk.ContinuationContext, position *dispatch.Positio
 	limit := c.Config().Int("tool_call_limit")
 	providerError := round.StreamConversation(func(emit func(agentmessaging.Delta) error) error {
 		loop := toolloop.Loop{
+			Review:    a.toolReview(c.Config(), c.Session(), c.User(), func(context.Context) (provider.Message, error) { return run.ReviewInput(input.Text, incoming), nil }),
 			CallLimit: limit,
 			Stream:    stream, Catalog: &catalog, Hooks: h,
 			Emit: emit, Records: &round.ToolCalls, SearchTools: c.Config().Bool("tool_search"), Turn: run,

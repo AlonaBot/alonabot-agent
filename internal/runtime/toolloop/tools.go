@@ -105,6 +105,7 @@ func (l *Loop) execute(ctx context.Context, tool agenttools.Tool, outcome *agent
 			return "", false, false, err
 		}
 	}
+	tool.Review = l.Review
 	record, deliveries, terminate, images := tool.Invoke(l.Hooks.Records.Context(ctx), outcome, denial)
 	l.Catalog.ResultImages = append(l.Catalog.ResultImages, images...)
 	l.Hooks.ToolDeliveries = append(l.Hooks.ToolDeliveries, deliveries...)
