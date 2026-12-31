@@ -471,7 +471,14 @@
     search.addEventListener('input', () => { filter = search.value; currentPage = 1; renderList(); });
     searchBox.append(icon('search'), search);
     toolbar.append(searchBox);
-    actions.append(iconButton('refresh', 'refresh-cw', () => { void refresh(); }));
+    const refreshButton = iconButton('refresh', 'refresh-cw', async () => {
+      refreshButton.disabled = true;
+      refreshButton.setAttribute('aria-busy', 'true');
+      await refresh();
+      refreshButton.disabled = false;
+      refreshButton.removeAttribute('aria-busy');
+    });
+    actions.append(refreshButton);
     view.actions(actions, toolbar);
     toolbar.append(actions);
     const error = errorRegion(); error.id = 'page-error';
