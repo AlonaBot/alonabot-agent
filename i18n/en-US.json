@@ -811,7 +811,7 @@
     },
     "tool_search": {
       "description": "Tool search",
-      "hint": "Keep built-in tools directly available. Use ToolSearch for exact names, English or Chinese keywords, or paginated browsing of external tools. Turn off to provide all tool schemas at once."
+      "hint": "Keep built-in tools directly available. Use search_tool for exact names, English or Chinese keywords, or paginated browsing of external tools. Turn off to provide all tool schemas at once."
     },
     "cooldown_enabled": {
       "description": "Enable rate limit cooldown by default"

@@ -26,8 +26,8 @@ type formatReader interface {
 
 func bindGetMessageFormat(spec toolapi.OperationSpec, r MessageRound, _ *tools.Catalog) tools.Tool {
 	return tools.NewLocal(spec.Name, provider.Tool{
-		Name:        "GetMessageFormat",
-		Description: "Inspect only unknown fields, limits or combinations. Send directly when already known. Set type (and optionally version) for complete fields, limits and a sendable example; add combine_with for combination rules. Use query and cursor to discover platform extensions by purpose. Example: GetMessageFormat({\"type\":\"forward\"}).",
+		Name:        "get_message_format",
+		Description: "Inspect only unknown fields, limits or combinations. Send directly when already known. Set type (and optionally version) for complete fields, limits and a sendable example; add combine_with for combination rules. Use query and cursor to discover platform extensions by purpose. Example: get_message_format({\"type\":\"forward\"}).",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"type":{"type":"string"},"version":{"type":"integer","minimum":1},"combine_with":{"type":"array","items":{"type":"string"}},"query":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, arguments json.RawMessage) (string, error) {
 		return getMessageFormat(r, approve, spec.Effect, arguments)

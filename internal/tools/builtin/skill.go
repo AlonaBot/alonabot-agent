@@ -8,6 +8,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
+	"github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
@@ -29,7 +30,7 @@ type skillBinding struct {
 
 func bindSkill(spec toolapi.OperationSpec, b skillBinding) tools.Tool {
 	return tools.NewLocal(spec.Name, provider.Tool{
-		Name:        "Skill",
+		Name:        "load_skill",
 		Description: "Use an available skill. With only name, read its full instructions and file list; skip this when the summary is sufficient. With path, read one of its text files. With path and run, execute that script in the skill directory and return stdout, stderr, and the exit code.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Skill name from the skills list."},"path":{"type":"string","description":"File path relative to the skill directory."},"run":{"type":"boolean","description":"Execute the file at path instead of reading it."},"args":{"type":"array","items":{"type":"string"},"description":"Arguments for the script, passed as is without shell expansion."}},"required":["name"],"additionalProperties":false}`),
 	}, func(ctx context.Context, approve tools.Approval, arguments json.RawMessage) (string, error) {
@@ -87,4 +88,19 @@ func (b skillBinding) execute(ctx context.Context, approve tools.Approval, argum
 		return skill.ReadFile(input.Path)
 	}
 	return skill.Instructions(b.shell)
+}
+
+var listSkill = toolapi.OperationSpec{Name: "agent/list_skill", Description: "List available skills", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly}
+
+// bindListSkill 和加载入口共用同一份可见技能快照。
+func bindListSkill(available []skills.Skill) tools.Tool {
+	return tools.NewLocal(listSkill.Name, provider.Tool{Name: "list_skill", Description: listSkill.Description, InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}, func(_ context.Context, approve tools.Approval, raw json.RawMessage) (string, error) {
+		if err := httpapi.DecodeMessageArguments(raw, &struct{}{}); err != nil {
+			return "", err
+		}
+		if err := approve(listSkill.Description, listSkill.Effect, false); err != nil {
+			return "", err
+		}
+		return skills.List(available), nil
+	})
 }

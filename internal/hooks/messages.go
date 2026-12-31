@@ -14,22 +14,35 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
+
+// hookName 优先采用目录中按完整来源分配的旧名。
+func hookName(t provider.Tool) string {
+	if t.HookAlias != "" {
+		return t.HookAlias
+	}
+	return agenttools.HookName(t.Name)
+}
 
 // hookTools 复制 Provider 工具目录为钩子可读的工具声明。
 func hookTools(tools []provider.Tool) []hook.Tool {
 	var result []hook.Tool
 	for _, t := range tools {
-		result = append(result, hook.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+		result = append(result, hook.Tool{Name: hookName(t), Description: t.Description, InputSchema: t.InputSchema})
 	}
 	return result
 }
 
 // providerTools 将钩子最终保留的工具声明转换回 Provider 目录。
-func providerTools(tools []hook.Tool) []provider.Tool {
+func providerTools(tools []hook.Tool, original []provider.Tool) []provider.Tool {
+	byName := make(map[string]provider.Tool, len(original))
+	for _, t := range original {
+		byName[hookName(t)] = t
+	}
 	var result []provider.Tool
 	for _, t := range tools {
-		result = append(result, provider.Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+		result = append(result, byName[t.Name])
 	}
 	return result
 }
@@ -49,7 +62,7 @@ func hookMessages(messages []provider.Message) []hook.Message {
 			v.Media = append(v.Media, hook.MediaMetadata{Modality: part.Modality(), MIME: part.MediaType, Size: uint64(len(part.Bytes))})
 		}
 		for _, c := range m.ToolCalls {
-			v.ToolCalls = append(v.ToolCalls, agentapi.ToolCall{Name: c.Name, CallID: c.ID, Arguments: c.Arguments})
+			v.ToolCalls = append(v.ToolCalls, agentapi.ToolCall{Name: agenttools.HookName(c.Name), CallID: c.ID, Arguments: c.Arguments})
 			if len(c.Replay) > 0 {
 				if v.Replay == nil {
 					v.Replay = make(map[string]json.RawMessage)
@@ -73,7 +86,7 @@ func providerMessages(messages []hook.Message) []provider.Message {
 	for _, m := range messages {
 		v := provider.Message{Role: string(m.Role), Content: m.Text}
 		for _, c := range m.ToolCalls {
-			v.ToolCalls = append(v.ToolCalls, provider.ToolCall{Name: c.Name, ID: c.CallID, Arguments: c.Arguments, Replay: m.Replay[c.CallID]})
+			v.ToolCalls = append(v.ToolCalls, provider.ToolCall{Name: agenttools.ModelName(c.Name), ID: c.CallID, Arguments: c.Arguments, Replay: m.Replay[c.CallID]})
 		}
 		if m.ToolResult != nil {
 			v.Role = provider.RoleUser

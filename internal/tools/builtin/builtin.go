@@ -32,7 +32,7 @@ var (
 
 // Operations 供装配层注入 Reporter，搜索入口和私有记忆入口各自独立登记。
 func Operations() []toolapi.OperationSpec {
-	specs := []toolapi.OperationSpec{shell.spec, skillTool.spec}
+	specs := []toolapi.OperationSpec{shell.spec, readFile, applyPatch, skillTool.spec, listSkill}
 	for _, tool := range taskTools {
 		specs = append(specs, tool.spec)
 	}
@@ -53,9 +53,9 @@ type Discovery struct {
 	ForSession func(context.Context, tasks.Actor) tasks.Session
 }
 
-// ListTools 按交互身份加入 Shell，再为已发现的目录登记技能和任务工具。
+// ListTools 按交互身份加入主机工具，再为已发现的目录登记技能和任务工具。
 func (d Discovery) ListTools(c tools.DiscoveryContext, target string, actor tasks.Actor, available []skills.Skill) (tools.Catalog, error) {
-	// 1. 仅交互管理员参与 Shell 的名称分配。
+	// 1. 仅交互管理员可访问主机命令和文件，各操作独立应用策略。
 	values := c.Config()
 	if err := config.ValidateToolLimits(values); err != nil {
 		return tools.Catalog{}, err
@@ -65,6 +65,7 @@ func (d Discovery) ListTools(c tools.DiscoveryContext, target string, actor task
 	allowShell := interactive && actor.Admin
 	var local []tools.Tool
 	if allowShell {
+		local = append(local, fileTool(readFile), fileTool(applyPatch))
 		local = append(local, shell.bind(shell.spec, shellBinding{workspace: memory.Workspace, seconds: seconds}))
 	}
 	catalog, err := d.Reporter.ListTools(c, target, interactive, local...)
@@ -156,7 +157,7 @@ func PrepareHistory(calls []memory.ToolCallRecord) {
 			if tool.bodyToolName == "" {
 				continue
 			}
-			if calls[i].OriginalName == tool.spec.Name || calls[i].OriginalName == tool.bodyToolName {
+			if calls[i].OriginalName == tool.spec.Name || calls[i].OriginalName == tool.bodyToolName || calls[i].OriginalName == tools.HookName(tool.bodyToolName) {
 				calls[i].ArgsSummary = ""
 				break
 			}
@@ -167,6 +168,7 @@ func PrepareHistory(calls []memory.ToolCallRecord) {
 // AddSkillTool 绑定当前目标筛选后的同一份技能快照。
 func AddSkillTool(catalog *tools.Catalog, available []skills.Skill, allowShell bool, seconds int64) {
 	if len(available) != 0 {
+		catalog.AddLocal(bindListSkill(available))
 		catalog.AddLocal(skillTool.bind(skillTool.spec, skillBinding{
 			find:  func(name string) (skills.Skill, error) { return skills.Find(available, name) },
 			shell: allowShell, seconds: seconds,

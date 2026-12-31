@@ -22,10 +22,14 @@ const (
 )
 
 const (
+	// SearchOperation 保留搜索调用的策略和历史身份。
+	SearchOperation = "ToolSearch"
+	// ForwardOperation 保留转发调用的策略和历史身份。
+	ForwardOperation = "CallDeferred"
 	// SearchToolsName 固定模型可见的 ToolSearch 名称。
-	SearchToolsName = "ToolSearch"
+	SearchToolsName = "search_tool"
 	// CallDeferredName 为要求预先声明函数名的模型提供固定入口。
-	CallDeferredName = "CallDeferred"
+	CallDeferredName = "call_tool"
 )
 
 // EnableSearch 保留所有常驻工具，在存在延迟工具时加入本轮 ToolSearch。
@@ -49,7 +53,7 @@ func (c *Catalog) EnableSearch(search, invoke Tool) {
 	if !deferred {
 		return
 	}
-	invoke.original = invoke.Definition.Name
+	invoke.original = ForwardOperation
 	for _, tool := range []Tool{search, invoke} {
 		c.register(tool)
 		c.loaded[tool.Definition.Name] = true
@@ -69,9 +73,7 @@ func (c *Catalog) DeferredDirectory() string {
 	}
 	sort.Strings(names)
 	var text strings.Builder
-	text.WriteString(`## Deferred tools
-Call directly exposed functions by name. For a deferred action, reuse its loaded schema. Only search when the schema is missing, for example ToolSearch({"query":"select:` + names[0] + `"}). Wait for the result, then use CallDeferred with the returned name and a JSON-encoded arguments string. Check the result before continuing. Stop once the request is satisfied.
-`)
+
 	text.WriteString("<available-deferred-tools>\n")
 	for _, name := range names {
 		line, _, _ := strings.Cut(c.ByName[name].Definition.Description, "\n")
@@ -215,7 +217,7 @@ func visibleSearchTools(messages []provider.Message) map[string]bool {
 
 // RequestTools 按候选历史、本轮加载和使用记录及钩子选择筛选工具。
 // 前两项返回值是提交给模型的常驻定义和允许调用的延迟工具名称。
-// 第三项是当前消息中缺失的延迟工具说明与参数定义。
+// 第三项保留历史恢复的工具定义，并补齐搜索结果中已不可见的本轮定义。
 // 历史只提供工具身份，参数定义取自本轮可信目录。
 func (c *Catalog) RequestTools(history map[string]bool, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
 	var fixed []provider.Tool
@@ -232,7 +234,8 @@ func (c *Catalog) RequestTools(history map[string]bool, definitions []provider.T
 		if !retained && !c.requested[t.original] && !c.called[t.original] {
 			continue
 		}
-		if !visible[d.Name] {
+		// 重复搜索已恢复的工具时，保留工具活动之前的前缀。
+		if retained || !visible[d.Name] {
 			restored.WriteString("\n" + d.Name + ": " + d.Description + "\ninput_schema: " + string(d.InputSchema))
 		}
 		allowed = append(allowed, d.Name)

@@ -890,7 +890,7 @@
     },
     "tool_search": {
       "description": "工具搜索",
-      "hint": "内置工具始终直接提供；ToolSearch 可按精确名称、中英文关键词或分页浏览加载外部工具。关闭后一次提供全部工具定义。"
+      "hint": "内置工具始终直接提供；search_tool 可按精确名称、中英文关键词或分页浏览加载外部工具。关闭后一次提供全部工具定义。"
     },
     "cooldown_enabled": {
       "description": "默认启用限流冷却"

@@ -16,7 +16,7 @@ import (
 )
 
 // SendMessageToolName 固定模型可见的富消息发送工具名称。
-const SendMessageToolName = "SendMessage"
+const SendMessageToolName = "send_message"
 
 // SendOperation 用于按过滤后的工具目录选择对应指引。
 const SendOperation = "agent/send_message"
@@ -59,7 +59,7 @@ func sendDefinition(r messageSender) provider.Tool {
 	for _, format := range r.Formats() {
 		fmt.Fprintf(&out, " %s=%s", format.Name, format.Status)
 		if format.Name == string(message.StandardMention) && format.Status == message.SupportSupported {
-			out.WriteString(` Example with a verified speaker ID: SendMessage({"parts":[{"type":"mention","user_id":"12345"},{"type":"text","text":" Ready."}],"terminate":true})`)
+			out.WriteString(` Example with a verified speaker ID: send_message({"parts":[{"type":"mention","user_id":"12345"},{"type":"text","text":" Ready."}],"terminate":true})`)
 		}
 		if messaging.IsMediaFormat(format.Name) {
 			sources, unknown := r.SupportedSources(format)
@@ -91,7 +91,7 @@ func sendSchema(sources []string) json.RawMessage {
 		},
 	}
 	properties := map[string]any{
-		"type":        map[string]any{"type": "string", "description": "Standard: text, markdown, image, video, voice, file, mention, quote, forward, buttons; or a declared format discovered with GetMessageFormat."},
+		"type":        map[string]any{"type": "string", "description": "Standard: text, markdown, image, video, voice, file, mention, quote, forward, buttons; or a declared format discovered with get_message_format."},
 		"text":        map[string]any{"type": "string"},
 		"content":     map[string]any{"type": "string"},
 		"source":      messageSourceSchema(sources),

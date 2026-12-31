@@ -173,7 +173,7 @@ func (r *Round) DescribeFormat(name string, version *uint32, combineWith []strin
 		}
 	}
 	if len(formats) == 0 {
-		return "", errcode.InvalidArgument.New("unknown format; use GetMessageFormat with query to discover declared extensions")
+		return "", errcode.InvalidArgument.New("unknown format; use get_message_format with query to discover declared extensions")
 	}
 	names := map[string]bool{name: true}
 	for _, other := range combineWith {

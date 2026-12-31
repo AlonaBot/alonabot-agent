@@ -114,5 +114,5 @@ func (a *Directory) Available(c agentconfig.Call, profile, adapter string) ([]Sk
 	for i := range available {
 		available[i].owner = a
 	}
-	return available, skillPrompt(available), nil
+	return available, List(available), nil
 }

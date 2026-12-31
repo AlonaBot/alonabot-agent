@@ -47,7 +47,7 @@ func TestComponentSkillScope(t *testing.T) {
 		if len(results) < len(calls) {
 			i := len(results)
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"step%d","type":"function","function":{"name":"Skill","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", i, calls[i])
+			_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"step%d","type":"function","function":{"name":"load_skill","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", i, calls[i])
 			return
 		}
 		for i, want := range []string{"unknown skill", "unknown skill", "Read guide.txt", "report-ok", "report-ok"} {

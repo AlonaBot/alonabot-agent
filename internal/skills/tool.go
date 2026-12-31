@@ -8,11 +8,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// skillPrompt 按目录顺序列出可用技能名称和简短说明。
-func skillPrompt(skills []Skill) string {
+// List 按目录顺序列出可用技能名称和简短说明。
+func List(skills []Skill) string {
 	var prompt strings.Builder
 	prompt.WriteString(`## Available skills
-Follow a summary directly when sufficient. For a detailed workflow, read the instructions once with Skill({"name":"` + skills[0].name + `"}). Use the exact name in this table. Only read files or run scripts listed by the skill, and respect approvals.
+Follow a summary directly when sufficient. For a detailed workflow, read the instructions once with load_skill({"name":"` + skills[0].name + `"}). Use the exact name in this table. Only read files or run scripts listed by the skill, and respect approvals.
 
 | Name | When and how to use it |
 | --- | --- |`)
@@ -62,7 +62,7 @@ func (s Skill) Instructions(directory bool) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			result.WriteString("\nExample: Skill(" + string(example) + ")")
+			result.WriteString("\nExample: load_skill(" + string(example) + ")")
 			shown[script] = true
 		}
 		header = ""
