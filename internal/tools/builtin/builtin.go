@@ -31,9 +31,7 @@ var (
 )
 
 // Operations 供装配层注入 Reporter，搜索入口和私有记忆入口各自独立登记。
-var Operations = operationSpecs()
-
-func operationSpecs() []toolapi.OperationSpec {
+func Operations() []toolapi.OperationSpec {
 	specs := []toolapi.OperationSpec{shell.spec, skillTool.spec}
 	for _, tool := range taskTools {
 		specs = append(specs, tool.spec)

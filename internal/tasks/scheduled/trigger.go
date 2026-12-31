@@ -9,7 +9,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"gorm.io/gorm"
 )
@@ -36,11 +35,10 @@ func (a *Service) trigger(c *sdk.TaskContext, task agenttasks.ScheduledPrompt) e
 		err = a.runScheduled(c, key, task)
 	}
 	if err != nil {
+		reason := a.Services.ErrorSummary(err)
 		if errcode.Of(err) == errcode.PermissionDenied {
-			reason := provider.SanitizeErrorSummary(a.Models.Sanitize(err.Error()))
 			slog.Warn(fmt.Sprintf("Scheduled Agent task %q (%s) from %s denied: %s", task.Name, key, task.Creator.Instance, reason), "task_key", key, "error", reason)
 		} else {
-			reason := provider.SanitizeErrorSummary(a.Models.Sanitize(err.Error()))
 			slog.Error(fmt.Sprintf("Scheduled Agent task %q (%s) from %s failed: %s", task.Name, key, task.Creator.Instance, reason), "task_key", key, "error", reason)
 		}
 	}

@@ -2,7 +2,7 @@
 
 [架构](README.md) · [模块地图](modules.md) · [状态归属](state-ownership.md)
 
-`app` 构造实例并注入依赖。跨模块业务由消费方声明所需方法或函数，契约值和纯函数可直接使用。`handler` 只适配消息命令，`event` 适配消息和按钮，`tasks/scheduled` 登记定时触发，`api` 登记 RPC、HTTP 与配置查询。业务包不反向导入 `app`、`handler`、`event` 或 `api`。`migration` 用固定 SQL 保存各版本的表结构，业务模型变更不影响历史脚本。
+`app` 使用 Wire 在构建前生成装配代码。`service` 声明共享能力并绑定当前调用，具体实现由 `app` 注入。跨模块业务由消费方声明所需方法或函数，契约值和纯函数可直接使用。`handler` 只适配消息命令，`event` 适配消息和按钮，`tasks/scheduled` 登记定时触发，`api` 登记 RPC、HTTP 与配置查询。业务包不反向导入 `app`、`handler`、`event` 或 `api`。`migration` 用固定 SQL 保存各版本的表结构，业务模型变更不影响历史脚本。
 
 下表只列本仓直接导入，默认相对 `internal/`。根包、命令、`i18n` 和 `tests` 使用仓库根路径。`pages/assets` 是嵌入资源。
 
@@ -10,24 +10,25 @@
 | --- | --- |
 | 根 `agent` | `app` |
 | `cmd/alonabot-agent` | 根 `agent` |
-| `app` | `api`、`compression`、`config`、`conversation`、`dispatch`、`event`、`execution`、`generation`、`handler`、`hooks`、`lifecycle`、`mcp`、`memory`、`messaging`、`migration`、`models`、`modelservice`、`personas`、`run`、`skills`、`tasks`、`tasks/scheduled`、`tools`、`tools/approval`、`tools/builtin`、`turn` |
+| `app` | `api`、`compression`、`config`、`conversation`、`dispatch`、`event`、`execution`、`generation`、`handler`、`hooks`、`lifecycle`、`mcp`、`memory`、`messaging`、`migration`、`models`、`modelservice`、`personas`、`run`、`service`、`skills`、`tasks`、`tasks/scheduled`、`tools`、`tools/approval`、`tools/builtin`、`turn` |
+| `service` | `compression`、`config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`skills`、`tasks`、`tools` |
 | `handler` | `config`、`conversation`、`messaging`、`personas`、`reply`、`turn` |
-| `event` | `config`、`messaging`、`models` |
+| `event` | `config`、`messaging` |
 | `api` | `httpapi`、`mcp`、`memory`、`models`、`personas`、`skills`、`tasks` |
 | `lifecycle` | `config`、`mcp` |
 | `migration` | `config` |
 | `execution` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`tools`、`tools/builtin` |
-| `conversation` | `compression`、`config`、`dispatch`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`reply`、`skills`、`tasks`、`tools`、`tools/builtin`、`turn` |
+| `conversation` | `compression`、`config`、`dispatch`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`reply`、`service`、`skills`、`tasks`、`tools`、`tools/builtin`、`turn` |
 | `turn` | `config`、`dispatch`、`execution`、`generation`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`reply` |
-| `run` | `config`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`tools` |
-| `tasks/scheduled` | `compression`、`config`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`skills`、`tasks`、`tools`、`tools/builtin`、`turn` |
+| `run` | `config`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`service`、`tools` |
+| `tasks/scheduled` | `config`、`execution`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records`、`service`、`tasks`、`tools/builtin`、`turn` |
 | `tasks` | `messaging` |
 | `generation` | `config`、`hooks`、`memory`、`messaging`、`models`、`provider`、`records` |
 | `modelservice` | `config`、`generation`、`models`、`provider` |
 | `hooks` | `compression`、`config`、`memory`、`models`、`provider`、`records`、`tools`、`tools/builtin` |
 | `compression` | `config`、`memory`、`models`、`provider` |
 | `memory` | `config`、`models`、`provider`、`reply` |
-| `messaging` | `httpapi`、`memory`、`provider`、`tools` |
+| `messaging` | `config`、`httpapi`、`memory`、`provider`、`tools` |
 | `tools` | `config`、`mcp`、`memory`、`provider`、`records` |
 | `tools/builtin` | `config`、`httpapi`、`memory`、`messaging`、`provider`、`skills`、`tasks`、`tools` |
 | `tools/approval` | `config`、`models`、`provider`、`tools` |

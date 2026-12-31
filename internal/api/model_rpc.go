@@ -10,12 +10,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 )
 
-type generation interface {
+// Generation 提供普通生成和流式生成。
+type Generation interface {
 	Generate(*sdk.RPCContext, llm.Request) (llm.Response, error)
 	GenerateStream(*sdk.RPCContext, llm.Request, func(llm.Delta) error) (llm.Response, error)
 }
 
-type modelServices interface {
+// ModelServices 提供各专用模型的调用入口。
+type ModelServices interface {
 	Embed(*sdk.RPCContext, embedapi.Request) (embedapi.Response, error)
 	Transcribe(*sdk.RPCContext, speech.TranscribeRequest) (speech.TranscribeResponse, error)
 	Synthesize(*sdk.RPCContext, speech.SynthesizeRequest) (speech.SynthesizeResponse, error)
@@ -24,7 +26,7 @@ type modelServices interface {
 }
 
 // RegisterModels 绑定普通生成、流式生成和各专用模型服务。
-func RegisterModels(p *sdk.Plugin, generate generation, services modelServices) {
+func RegisterModels(p *sdk.Plugin, generate Generation, services ModelServices) {
 	p.RPC(llm.GenerateService).Permission(caller.Any).Reentrant().Handle(generate.Generate)
 	p.RPCStream(llm.GenerateStreamService).Permission(caller.Any).Reentrant().Handle(generate.GenerateStream)
 	p.RPC(embedapi.Service).Permission(caller.Any).Reentrant().Handle(services.Embed)

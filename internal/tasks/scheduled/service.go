@@ -5,20 +5,10 @@ import (
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
-	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/alonabot-agent/internal/compression"
 	flow "github.com/AlonaBot/alonabot-agent/internal/execution"
-	"github.com/AlonaBot/alonabot-agent/internal/hooks"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/internal/messaging"
-	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
-	"github.com/AlonaBot/alonabot-agent/internal/records"
-	"github.com/AlonaBot/alonabot-agent/internal/skills"
-	"github.com/AlonaBot/alonabot-agent/internal/tasks"
-	"github.com/AlonaBot/alonabot-agent/internal/tools"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 	"gorm.io/gorm"
 )
 
@@ -31,38 +21,25 @@ type History interface {
 	RecordUsedModel(context.Context, *gorm.DB, string, string) error
 }
 
+// Runs 登记本次触发并区分用户取消与实例中断。
+type Runs interface {
+	Begin(string)
+	End(string)
+	UserCancelled(string) bool
+}
+
+// Queue 按任务历史键分配执行槽。
+type Queue interface {
+	Acquire(context.Context, string) (func(), error)
+}
+
 // Service 为定时任务固定目标并按任务键排队。
 type Service struct {
+	Services               *service.Scope
+	Executor               flow.Executor
+	TaskRuns               Runs
+	Queue                  Queue
+	Memory                 History
 	ResolveTelegramTaskSID func(*sdk.TaskContext, string) (string, error)
 	CheckSession           func(context.Context, string) error
-	NewMessageRound        func(messaging.BackgroundCall, messaging.Target, *sdk.ContinuationContext, map[string]message.MediaSource) (*messaging.Round, error)
-	Executor               flow.Executor
-	TaskRuns               interface {
-		Begin(string)
-		End(string)
-		UserCancelled(string) bool
-	}
-	Acquire func(context.Context, string) (func(), error)
-	Memory  History
-	Models  interface {
-		Model(string) *models.Model
-		Sanitize(string) string
-	}
-	Personas interface {
-		PersonaPrompt(context.Context, string) (string, error)
-	}
-	Hooks interface {
-		NewHookRun(context.Context, hook.Meta, []hook.TurnInput, bool, *records.Run) (*hooks.Run, error)
-	}
-	Compression interface {
-		Calibrate(*models.Model, provider.Request, *provider.Usage)
-	}
-	Skills interface {
-		Available(interface {
-			context.Context
-			Config() sdkconfig.Config
-		}) []skills.Skill
-	}
-	ListTools func(tools.DiscoveryContext, string, tasks.Actor, []skills.Skill) (tools.Catalog, error)
-	Window    func(context.Context, *gorm.DB, string, uint64, sdkconfig.Config, []memory.Entry, map[uint64]memory.Image) (*compression.Context, error)
 }

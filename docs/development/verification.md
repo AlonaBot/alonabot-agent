@@ -33,6 +33,7 @@
 
 ```fish
 gofmt -l .
+go tool wire diff ./internal/app
 go run /path/to/AlonaBot/scripts/commentcheck/main.go .
 go vet ./...
 golangci-lint run
@@ -46,6 +47,6 @@ alonabot check .
 
 按[页面开发指南](pages.md)核对清单入口、相对资源路径和沙箱内的业务请求。
 
-本仓当前没有 `go:generate` 入口，直接维护对应资源。
+装配代码变更按[生成装配代码](environment.md#生成装配代码)处理。
 
 文档和 GitHub 元数据检查改动链接、YAML、脚本及 `git diff --check`。CI 的 Repository 比较事件 base SHA 与 HEAD；纯文档改动跳过 Go 检查。PR 记录实际命令、平台、失败与未运行项。

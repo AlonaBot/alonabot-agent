@@ -15,11 +15,16 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
+// TokenImages 按调用方已有的媒体授权读取图片。
+type TokenImages interface {
+	ReadTokenImage(context.Context, message.MediaSource, string) (provider.Image, error)
+}
+
 // InputReader 为交互消息、插件提交和工具读取图片，每条消息独立收集正文和附件。
 type InputReader struct {
 	Images interface {
+		TokenImages
 		ReadImage(context.Context, message.MediaSource) (provider.Image, error)
-		ReadTokenImage(context.Context, message.MediaSource, string) (provider.Image, error)
 	}
 }
 

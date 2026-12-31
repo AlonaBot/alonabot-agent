@@ -7,9 +7,7 @@ import (
 	"slices"
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
-	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
@@ -18,7 +16,7 @@ import (
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
-	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
@@ -42,7 +40,7 @@ func (t *interactive) prepare(completion *flow.Completion) (*flow.Round, error) 
 		return nil, nil
 	}
 	t.events.MarkRunning()
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, nil, false, t.events)
+	h, err := a.Services.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: session, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, nil, false, t.events)
 	h.SkipSupported = true
 	h.HoldText = !slices.ContainsFunc(c.Event().Capabilities, func(capability message.Capability) bool {
 		return capability.Name == adapterops.EditCapability && capability.Supported
@@ -59,20 +57,17 @@ func (t *interactive) prepare(completion *flow.Completion) (*flow.Round, error) 
 // prepareRequest 先让钩子收窄请求，再读取记忆、建立工具目录和投递目标。
 func (t *interactive) prepareRequest() (*flow.Round, error) {
 	a, call, h := t.service, t.call, t.hooks
-	ctx, c, input, selected := call.Context, call.Parent, t.saved.Input, t.selected
+	c, input, selected := call.Parent, t.saved.Input, t.selected
+	ctx := a.Services.Bind(c)
 
 	// 1. 准备输入、人格、技能和发言人，等 BeforeRun 放行后再读取记忆。
 	plainText := input.Text
-	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String(agentconfig.DefaultPersonaKey))
+	prompt, err := ctx.Personas.PersonaPrompt(c, c.Config().String(agentconfig.DefaultPersonaKey))
 	if err != nil {
 		return nil, err
 	}
 
-	skills := a.Skills.Available(c)
-	skillText := ""
-	if len(skills) > 0 {
-		skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
-	}
+	skills, skillText := ctx.Skills.Available(ctx)
 
 	speaker := ""
 	if c.Event().Actor != nil {
@@ -83,12 +78,12 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 	// 历史仍写入原始输入。prepare 在每次模型尝试时按模型能力附原图、转述或图片占位，再交给压缩上下文。
 	h.Inputs = []hook.TurnInput{{Media: agenthooks.Metadata(input.Media), Text: plainText, Speaker: speaker, Message: agenthooks.TriggerMessage(c.Event())}}
 
-	runRequest := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{llm.User(plainText)}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	runRequest := service.ChatRequest(selected, prompt, plainText)
 	runRequest.Input.Messages[0].Content = input.Parts(plainText)
 	h.Inputs[0].Content = runRequest.Input.Messages[0].Content
 	if err := h.BeforeRun(call, &runRequest); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if call.Err() != nil {
+			return nil, call.Err()
 		}
 		return nil, err
 	}
@@ -103,10 +98,10 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 	if err != nil || window == nil {
 		return nil, err
 	}
-	selected = a.Models.Model(runRequest.Input.Model)
+	selected = service.Models(ctx).Model(runRequest.Input.Model)
 	runInput := runRequest.Input
 	compression := window.compression
-	view := a.prepareInput(t.events.Context(c), c.Config(), t.run, h, &t.saved, runInput, plainText, compression)
+	view := a.prepareInput(ctx, t.run, h, &t.saved, runInput, plainText, compression)
 
 	// 4. 按实际保留的历史恢复能力，工具过滤完成后才创建生成和投递回调。
 	catalog, scope, err := t.prepareTools(skills, runRequest.Tools, compression, selected)
@@ -137,14 +132,14 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 		attempt.Context = run.Generation()
 		model, result, err := h.HookStream(attempt, selected, runInput, base, view.current, view.prepare, compression, window.settings.ReasoningLevels)(request, emit)
 		if err == nil {
-			actual := a.Models.Model(model)
-			a.Compression.Calibrate(actual, compression.LastRequest, result.Usage)
+			actual := service.Models(ctx).Model(model)
+			ctx.Compression.Calibrate(actual, compression.LastRequest, result.Usage)
 			t.usedModel = model
 			if actual.AcceptsImages() {
 				run.PendingImages = false
 			}
 		} else if run.PendingImages && models.AttemptedModel(err) && !errors.Is(err, agentcompression.ErrCompression) {
-			t.saved.ImagesRejected = a.Models.Model(model).AcceptsImages() && provider.ClassifyError(err).Category == provider.ErrorRequestTooLarge
+			t.saved.ImagesRejected = service.Models(ctx).Model(model).AcceptsImages() && provider.ClassifyError(err).Category == provider.ErrorRequestTooLarge
 		}
 		if err == nil && view.caption != nil {
 			t.saved.Caption = view.caption

@@ -6,8 +6,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// SkillPrompt 按目录顺序列出可用技能名称和简短说明。
-func SkillPrompt(skills []Skill, header string) string {
+// skillPrompt 按目录顺序列出可用技能名称和简短说明。
+func skillPrompt(skills []Skill, header string) string {
 	var prompt strings.Builder
 	prompt.WriteString(header)
 	for _, entry := range skills {

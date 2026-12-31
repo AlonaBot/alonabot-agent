@@ -108,6 +108,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - name: 检查 Wire 装配代码
+        if: needs.repository.outputs.has_go == 'true'
+        run: go tool wire diff ./internal/app
       - name: 检查注释格式
         if: needs.repository.outputs.has_go == 'true'
         run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.6.0-dev.0.0.20261208002831-7576aec7ce8d .

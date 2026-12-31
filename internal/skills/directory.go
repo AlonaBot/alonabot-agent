@@ -3,14 +3,13 @@ package skills
 import (
 	"context"
 	"encoding/json"
-	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"maps"
 	"path/filepath"
 	"slices"
 	"sync"
 
 	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
-	"github.com/AlonaBot/AlonaBot/sdk/config"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 )
 
 // ReloadSkills 重新读取技能目录，在锁内整体发布技能与逐项问题。
@@ -89,11 +88,8 @@ func (a *Directory) edit(ctx context.Context, change func(string) (bool, error))
 	return a.catalog(), err
 }
 
-// Available 返回当前配置文件下模型可用的技能。技能页停用的优先；其次按当前配置文件、默认配置文件的设置，都没有设置时启用。
-func (a *Directory) Available(c interface {
-	context.Context
-	Config() config.Config
-}) []Skill {
+// Available 让工具与提示词共用同一次筛选的技能。管理页停用优先于配置文件。
+func (a *Directory) Available(c agentconfig.Call) ([]Skill, string) {
 	a.EnsureManagedSkillsDir(c)
 	a.skillsMu.RLock()
 	available, disabled := slices.Clone(a.skills), a.disabled
@@ -103,7 +99,11 @@ func (a *Directory) Available(c interface {
 		enabled = map[string]json.RawMessage{}
 	}
 	maps.Copy(enabled, c.Config().Dict(agentconfig.SkillsEnabledKey))
-	return slices.DeleteFunc(available, func(skill Skill) bool {
+	available = slices.DeleteFunc(available, func(skill Skill) bool {
 		return disabled[skill.name] || string(enabled[skill.name]) == "false"
 	})
+	if len(available) == 0 {
+		return available, ""
+	}
+	return available, skillPrompt(available, c.T("agent.skills.header"))
 }

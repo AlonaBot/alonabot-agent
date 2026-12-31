@@ -167,7 +167,7 @@ func (a *Service) reviewInput(originalMessages []llm.Message) func(context.Conte
 				if p.Media.Modality() != "image" {
 					return provider.Message{}, errcode.FailedPrecondition.New("approval requires human review for this attachment")
 				}
-				image, err := a.ReadTokenImage(ctx, message.MediaSource{MediaRef: p.Media.Token}, p.Media.MIME)
+				image, err := a.Images.ReadTokenImage(ctx, message.MediaSource{MediaRef: p.Media.Token}, p.Media.MIME)
 				if err != nil {
 					return provider.Message{}, err
 				}

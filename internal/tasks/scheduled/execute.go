@@ -23,7 +23,8 @@ import (
 // runScheduled 运行后台轮次的钩子、压缩和工具。每次调用工具前发送累计正文，
 // 循环退出后统一保存投递记录和工具调用摘要。
 func (a *Service) runScheduled(c *sdk.TaskContext, key string, task agenttasks.ScheduledPrompt) (turnError error) {
-	session := "task/" + key
+	const historyPrefix = "task/"
+	session := historyPrefix + key
 	ctx := context.WithoutCancel(c)
 	db, err := gormdb.Open(ctx)
 	if err != nil {
@@ -39,8 +40,8 @@ func (a *Service) runScheduled(c *sdk.TaskContext, key string, task agenttasks.S
 	call := scheduledCall{TaskContext: c, memory: a.Memory, db: db, settings: initial}
 	attempt := &attempt{scheduledCall: call, task: task, key: key, session: session, round: &agentmessaging.Round{}, service: a}
 	defer func() { turnError = attempt.notify(turnError) }()
-	events := records.New(c, "", "", a.Models.Sanitize)
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
+	events := records.New(c, "", "", a.Services.Catalog.Sanitize)
+	h, err := a.Services.Hooks.NewHookRun(c, hook.Meta{Session: task.Target.SID, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, []hook.TurnInput{{Text: task.Prompt}}, false, events)
 	h.SkipSupported, h.HoldText = true, true
 	attempt.events, attempt.hooks = events, h
 	_, turnError = a.Executor.Execute(c, flow.Request{
@@ -49,7 +50,7 @@ func (a *Service) runScheduled(c *sdk.TaskContext, key string, task agenttasks.S
 				return nil, err
 			}
 			events.MarkQueued()
-			return a.Acquire(ctx, session)
+			return a.Queue.Acquire(ctx, session)
 		},
 		Unstarted: func(cause error) error {
 			if c.Err() != context.Canceled {

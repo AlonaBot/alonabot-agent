@@ -7,7 +7,6 @@ import (
 
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
-	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -20,7 +19,7 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
-	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools/builtin"
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
@@ -34,7 +33,7 @@ func (a *Responses) PrepareTurn(execution *turn.Execution, outcome *turn.Outcome
 	// 1. 固定本轮钩子快照；轮次 ID 同时作为钩子运行标识，AfterRun 在结果汇总后收到完整用量。
 	c := execution.Call
 	events := records.From(c)
-	h, err := a.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: execution.HistoryKey, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, []hook.TurnInput{{Media: agenthooks.Metadata(execution.Input.Media), Text: execution.Input.Text}}, false, events)
+	h, err := a.Services.Hooks.NewHookRun(c, hook.Meta{Session: c.Session(), HistoryKey: execution.HistoryKey, Persona: c.Config().String(agentconfig.DefaultPersonaKey)}, []hook.TurnInput{{Media: agenthooks.Metadata(execution.Input.Media), Text: execution.Input.Text}}, false, events)
 	h.SkipSupported = true
 	h.Metadata = execution.Metadata
 
@@ -60,7 +59,7 @@ func (a *Responses) PrepareTurn(execution *turn.Execution, outcome *turn.Outcome
 			h.HistoryWritten, saveErr = execution.Run.Save(c.Parent, saved)
 			runErr = errors.Join(runErr, saveErr)
 			if runErr != nil && c.Err() == nil && !errors.Is(runErr, agentmemory.ErrConversationReset) {
-				reason := provider.SanitizeErrorSummary(a.Models.Sanitize(runErr.Error()))
+				reason := a.Services.ErrorSummary(runErr)
 				slog.Error(fmt.Sprintf("Agent [%s] plugin run %s failed: %s", c.Instance(), execution.Run.ID(), reason), "run", execution.Run.ID(), "error", reason)
 			}
 		}
@@ -87,8 +86,9 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 	c := execution.Call
 
 	// 1. 校验对话模型与出队时的会话代次。
-	selected := a.Models.Model(c.Config().String(agentconfig.ChatModelKey))
-	if selected == nil || selected.ModelType != agentconfig.ModelChat {
+	ctx := a.Services.Bind(c)
+	selected := service.ChatModel(ctx)
+	if selected == nil {
 		return nil, fmt.Errorf("agent turn has no configured chat model")
 	}
 
@@ -101,7 +101,7 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		return nil, err
 	}
 
-	prompt, err := a.Personas.PersonaPrompt(c, c.Config().String(agentconfig.DefaultPersonaKey))
+	prompt, err := ctx.Personas.PersonaPrompt(c, c.Config().String(agentconfig.DefaultPersonaKey))
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		plainText += turnInstructionHeader + execution.Instruction
 	}
 
-	request := agentapi.RunRequest{Input: llm.Request{System: prompt, Fallback: true, Messages: []llm.Message{llm.User(plainText)}, Model: selected.Name, MaxOutputTokens: selected.MaxOutputTokens}}
+	request := service.ChatRequest(selected, prompt, plainText)
 	request.Input.Messages[0].Content = execution.Input.Parts(plainText)
 	h.Inputs[0].Content = request.Input.Messages[0].Content
 	if err := h.BeforeRun(c, &request); err != nil {
@@ -127,7 +127,7 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		return nil, nil
 	}
 
-	selected = a.Models.Model(request.Input.Model)
+	selected = service.Models(ctx).Model(request.Input.Model)
 	runInput := request.Input
 
 	// 3. 钩子放行后才持锁复核代次并读取历史与记忆，避免跳过的轮次改变历史。
@@ -157,16 +157,12 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		return nil, err
 	}
 
-	compression, err := a.Window(h.Records.Context(c), db, execution.HistoryKey, c.Target.Generation, c.Config(), history, images)
+	compression, err := ctx.Compression.NewContext(h.Records.Context(c), db, execution.HistoryKey, c.Target.Generation, c.Config(), history, images)
 	if err != nil {
 		return nil, err
 	}
 
-	skills := a.Skills.Available(c)
-	skillText := ""
-	if len(skills) > 0 {
-		skillText = agentskills.SkillPrompt(skills, c.T("agent.skills.header"))
-	}
+	skills, skillText := ctx.Skills.Available(ctx)
 
 	// 本轮没有入站事件，正文使用轮次来源标记。
 
@@ -180,11 +176,11 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 	if c.Parent.Event() != nil {
 		accountTarget = ""
 	}
-	catalog, err := a.ListTools(c, accountTarget, actor, skills)
+	catalog, err := ctx.Tools.ListTools(c, accountTarget, actor, skills)
 	if err != nil {
 		return nil, err
 	}
-	round, err := a.NewMessageRound(c, target, c.Parent, execution.Input.Attachments)
+	round, err := ctx.Messages.NewMessageRound(c, target, c.Parent, execution.Input.Attachments)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +205,7 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 	}
 
 	// 5. 每次模型尝试按实际模型能力附原图、转述或占位，钩子视图只携带媒体描述。
-	view := a.prepareInput(h.Records.Context(c), c.Config(), execution.Run, h, saved, runInput, plainText, compression)
+	view := a.prepareInput(ctx, execution.Run, h, saved, runInput, plainText, compression)
 	execution.Run.BindRound(round)
 	stream := func(request provider.Request, emit func(provider.Event) error) (string, provider.Result, error) {
 		if err := c.CheckGeneration(); err != nil {
@@ -219,7 +215,7 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		attempt.Context = execution.Run.Generation()
 		model, result, err := h.HookStream(attempt, selected, runInput, base, view.current, view.prepare, compression, settings.ReasoningLevels)(request, emit)
 		if err == nil {
-			a.Compression.Calibrate(a.Models.Model(model), compression.LastRequest, result.Usage)
+			ctx.Compression.Calibrate(service.Models(ctx).Model(model), compression.LastRequest, result.Usage)
 			if view.caption != nil {
 				saved.Caption = view.caption
 			}

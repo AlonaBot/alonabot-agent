@@ -11,14 +11,24 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
 )
 
-// ControlCommands 仅接收命令正文、菜单可用性和用户可见的操作结果。
+// Input 接纳新对话或对已有轮次的追补。
+type Input interface {
+	Ask(*sdk.CommandContext, message.Chain) error
+	SubmitFollowUp(*sdk.CommandContext, string, message.Chain) error
+}
+
+// Control 查询菜单和队列，处理用户的停止与忙碌策略命令。
+type Control interface {
+	CommandAvailable(*sdk.CheckContext, string) (bool, error)
+	QueueCount(*sdk.CommandContext) (int, error)
+	StopCurrent(*sdk.CommandContext) (bool, bool, error)
+	BusyPolicy(*sdk.CommandContext, string) (turn.BusyState, error)
+}
+
+// ControlCommands 将命令参数交给对话接纳和轮次控制入口。
 type ControlCommands struct {
-	Ask              func(*sdk.CommandContext, message.Chain) error
-	SubmitFollowUp   func(*sdk.CommandContext, string, message.Chain) error
-	CommandAvailable func(*sdk.CheckContext, string) (bool, error)
-	QueueCount       func(*sdk.CommandContext) (int, error)
-	StopCurrent      func(*sdk.CommandContext) (bool, bool, error)
-	BusyPolicy       func(*sdk.CommandContext, string) (turn.BusyState, error)
+	Input
+	Control
 }
 
 // busy 在会话内读写调用者自己的忙碌策略。

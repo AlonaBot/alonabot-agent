@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/hooks"
+	"github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 	"github.com/AlonaBot/alonabot-agent/internal/records"
@@ -25,9 +26,9 @@ import (
 
 // Service 通过共享配置选择模型，并在请求级钩子中记录生成结果。
 type Service struct {
-	ReadTokenImage func(context.Context, message.MediaSource, string) (provider.Image, error)
-	Configuration  *agentconfig.Configuration
-	Models         interface {
+	Images        messaging.TokenImages
+	Configuration *agentconfig.Configuration
+	Models        interface {
 		Model(string) *models.Model
 		Sanitize(string) string
 		RetryStream(context.Context, *models.Model, bool, []llm.Message, map[string]string, func(*models.Model, provider.Request) (provider.Request, error)) models.ConversationStream
@@ -187,7 +188,7 @@ func (a *Service) preparePart(ctx context.Context, c *sdk.RPCContext, model *mod
 		if !direct && (caption == nil || !caption.AcceptsImages()) {
 			return provider.Block{}, unsupported
 		}
-		image, err := a.ReadTokenImage(ctx, src, ref.MIME)
+		image, err := a.Images.ReadTokenImage(ctx, src, ref.MIME)
 		if err != nil {
 			return provider.Block{}, err
 		}

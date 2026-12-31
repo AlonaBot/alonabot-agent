@@ -8,15 +8,15 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/memory"
-	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
 )
 
 // Preferences 按当前 Profile 的聊天模型读取和保存本会话的思考等级。
 type Preferences struct {
-	Model  func(string) *models.Model
-	Levels interface {
+	Services *service.Scope
+	Levels   interface {
 		ReasoningLevel(context.Context, string, string) (string, error)
 		SetReasoningLevel(context.Context, string, string, string) error
 	}
@@ -50,8 +50,8 @@ func (a Preferences) ThinkingLevel(c *sdk.CommandContext, level string) (Thinkin
 	if !turn.ManagesHistory(c) {
 		return ThinkingSelection{Outcome: ThinkingDenied}, nil
 	}
-	model := a.Model(c.Config().String(config.ChatModelKey))
-	if model == nil || model.ModelType != config.ModelChat {
+	model := service.ChatModel(a.Services.Bind(c))
+	if model == nil {
 		return ThinkingSelection{Outcome: ThinkingNoModel}, nil
 	}
 	if !provider.AppliesReasoningLevel(model.Provider.Protocol) {
@@ -95,8 +95,8 @@ type TipOptions struct {
 
 // ResetTips 根据生效的模型和压缩模式筛选可用操作。
 func (a Preferences) ResetTips(c *sdk.CommandContext) TipOptions {
-	model := a.Model(c.Config().String(config.ChatModelKey))
-	if model == nil || model.ModelType != config.ModelChat {
+	model := service.ChatModel(a.Services.Bind(c))
+	if model == nil {
 		return TipOptions{}
 	}
 	return TipOptions{

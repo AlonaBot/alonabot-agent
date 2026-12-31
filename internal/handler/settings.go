@@ -13,14 +13,24 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
 )
 
+// Selections 查询或切换当前配置方案的人格与模型。
+type Selections interface {
+	Persona(*sdk.CommandContext, string) (personas.Choices, error)
+	ChatModel(*sdk.CommandContext, string) (personas.Choices, error)
+}
+
+// Preferences 提供当前会话的思考等级与重置提示。
+type Preferences interface {
+	ThinkingLevel(*sdk.CommandContext, string) (conversation.ThinkingSelection, error)
+	ResetTips(*sdk.CommandContext) conversation.TipOptions
+}
+
 // SettingsCommands 按命令暴露配置选择和会话偏好操作。
 type SettingsCommands struct {
+	Selections
+	Preferences
 	SetAgent      func(context.Context, bool) (*pb.ProfileSummary, error)
 	SelectProfile func(context.Context, string) (personas.Choices, error)
-	SelectPersona func(*sdk.CommandContext, string) (personas.Choices, error)
-	SelectModel   func(*sdk.CommandContext, string) (personas.Choices, error)
-	ThinkingLevel func(*sdk.CommandContext, string) (conversation.ThinkingSelection, error)
-	ResetTips     func(*sdk.CommandContext) conversation.TipOptions
 }
 
 // selectionArgs 让选择命令在省略名称时展示可选项或当前配置。
@@ -86,7 +96,7 @@ func thinkingLevelMarkdown(c *sdk.CommandContext, level string) string {
 func (a SettingsCommands) selectPersona(c *sdk.CommandContext, args selectionArgs) error {
 	c.StopPropagation()
 	name := commandText(args.Name)
-	result, err := a.SelectPersona(c, name)
+	result, err := a.Persona(c, name)
 	if err != nil {
 		return profileError(c, err)
 	}
@@ -106,7 +116,7 @@ func (a SettingsCommands) selectPersona(c *sdk.CommandContext, args selectionArg
 func (a SettingsCommands) selectModel(c *sdk.CommandContext, args selectionArgs) error {
 	c.StopPropagation()
 	name := commandText(args.Name)
-	result, err := a.SelectModel(c, name)
+	result, err := a.ChatModel(c, name)
 	if err != nil {
 		return profileError(c, err)
 	}

@@ -13,6 +13,17 @@ env GOTOOLCHAIN=(go env GOVERSION) go -C (go list -m -f '{{.Dir}}' github.com/Al
 
 现有 GORM 依赖使用 `go.mod` 固定的上游正式版本。
 
+## 生成装配代码
+
+普通构建和 `alonabot run . --console` 直接使用 [wire_gen.go](../../internal/app/wire_gen.go)。调整[依赖图](../../internal/app/wire.go)、构造函数或注入字段后，在仓库根目录使用 `go.mod` 锁定的 Wire 重新生成并检查差异。
+
+```fish
+go tool wire gen ./internal/app
+go tool wire diff ./internal/app
+```
+
+将生成文件和对应源码一起提交。CI 检查生成结果是否同步。
+
 ## SDK 回调类型
 
 命令使用 `sdk.CommandContext`，`p.OnMessage()` 的新消息回调使用 `sdk.MessageContext`，调度任务使用 `sdk.TaskContext`，对话使用 `sdk.ContinuationContext`。用 `p.RPC` 或 `p.RPCStream` 登记模型服务，用 `p.BeforeAgentRequest()`、`p.AfterAgentRun()` 等按阶段拆分的独立方法登记 AI Hook。工具用 `p.Tool(name).Description(description).Handle(handler)` 登记，路由用 `p.HTTP(method, path).Handle(handler)` 登记。gopls 需使用 Go 1.27 或更新版本构建，以识别泛型方法。

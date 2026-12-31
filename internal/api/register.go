@@ -11,11 +11,11 @@ import (
 // RPC 限定插件与 Core 服务可调用的操作。
 type RPC struct {
 	Turns       Turns
-	Submissions turnSubmissions
+	Submissions TurnSubmissions
 	Runs        Runs
-	History     contextReader
-	Generate    generation
-	Models      modelServices
+	History     ContextReader
+	Generate    Generation
+	Models      ModelServices
 }
 
 // Administration 仅提供管理页及对应配置选项需要的能力。

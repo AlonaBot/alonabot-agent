@@ -4,6 +4,8 @@
 
 [`agent.New()`](../../agent.go) 创建插件，调用 [`app.Setup`](../../internal/app/setup.go) 装配每个实例共享的队列、轮次服务、任务登记表、模型目录和业务存储。下文的包名相对 `internal/`。
 
+[Wire 依赖图](../../internal/app/wire.go)为每次 `Setup` 生成独立的装配流程。[service.Scope](../../internal/service/scope.go) 保存实例内共享的接口。对话与定时任务通过 `ctx := a.Services.Bind(c)` 关联本次 SDK 调用，按配置用 `service.ChatModel(ctx)` 选择聊天模型，钩子改选后用 `service.Models(ctx).Model(name)` 查询。会话记忆和任务历史各自注入。
+
 ## 从注册入口定位
 
 | 入口 | 注册位置 | 处理职责 |
@@ -16,13 +18,13 @@
 | 36 个 HTTP 路由 | [api](../../internal/api/) 的 `Register…HTTP` 函数 | 绑定管理操作、权限和响应。页面脚本与部分成功处理见[开发管理页面](../development/pages.md) |
 | 迁移与生命周期 | [migration](../../internal/migration/)、[lifecycle](../../internal/lifecycle/) | 配置迁移、[按版本登记的 SQL 脚本](../../internal/migration/sql/)、[启动、激活和停止](lifecycle.md) |
 
-[api.Register](../../internal/api/register.go) 集中登记 RPC、HTTP 和配置选项。扩展已有命令或 API 组时，在对应组声明入口和权限。引入新的共享依赖或入口组时，再调整 `app.Setup`。
+[api.Register](../../internal/api/register.go) 集中登记 RPC、HTTP 和配置选项。扩展已有命令或 API 组时，在对应组声明入口和权限。共享依赖在 `internal/app` 中绑定，按[开发说明](../development/environment.md#生成装配代码)重新生成装配代码。增加入口组时在 `app.Setup` 中明确注册顺序。
 
 ## 从命令定位业务
 
 | 命令 | 业务入口 | 关键约束 |
 | --- | --- | --- |
-| `/ask`、`/queue`、`/steer`、`/interrupt` | [InteractiveInput](../../internal/conversation/input.go)、[turn.Service](../../internal/turn/control.go) | 空正文的 `/queue` 只查询。提交追补前复核目标，再在原调用中预留输入位置并申请延续 |
+| `/ask`、`/queue`、`/steer`、`/interrupt` | [conversation.Service](../../internal/conversation/input.go)、[turn.Service](../../internal/turn/control.go) | 空正文的 `/queue` 只查询。提交追补前复核目标，再在原调用中预留输入位置并申请延续 |
 | `/busy`、`/stop` | [BusyPolicy 和 StopCurrent](../../internal/turn/control.go) | 执行时按身份重新选择目标，停止后等待工具退出 |
 | `/compact` | [HistoryCommands.Compact](../../internal/conversation/compact.go) | 申请延续前复核权限，持锁读取历史与图片，解锁后压缩并交回命令回复 |
 | `/new`、`/reset`、`/status` | [HistoryCommands](../../internal/conversation/history_commands.go) | 重置时先持久化新代次再取消旧轮次。查询本人任务时优先使用实际请求快照 |

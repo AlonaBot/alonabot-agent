@@ -1,7 +1,6 @@
 package messaging
 
 import (
-	"context"
 	"encoding/json"
 	"maps"
 	"sort"
@@ -10,11 +9,11 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	turnapi "github.com/AlonaBot/AlonaBot/sdk/agent/turn"
-	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
+	"github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
@@ -23,9 +22,7 @@ const messageFormatPageSize = 20 // 格式发现按用途分页，每页最多 2
 
 // BackgroundCall 提供本轮调用上下文、翻译、配置与显式目标发送。
 type BackgroundCall interface {
-	context.Context
-	Config() config.Config
-	T(string, ...any) string
+	config.Call
 	SendTo(string, message.Content, ...sendapi.Options) (*message.SendResult, error)
 }
 

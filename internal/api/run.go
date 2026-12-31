@@ -12,12 +12,13 @@ type Runs interface {
 	RunStream(*sdk.RPCContext, agent.RunRequest, func(agent.RunEvent) error) (agent.RunResult, error)
 }
 
-type contextReader interface {
+// ContextReader 只读取调用方有权访问的会话上下文。
+type ContextReader interface {
 	Context(*sdk.RPCContext, agent.ContextRequest) (agent.Context, error)
 }
 
 // RegisterRuns 绑定独立任务及只读上下文查询。
-func RegisterRuns(p *sdk.Plugin, runs Runs, history contextReader) {
+func RegisterRuns(p *sdk.Plugin, runs Runs, history ContextReader) {
 	p.RPC(agent.RunService).Permission(caller.Any).Reentrant().Handle(runs.Run)
 	p.RPCStream(agent.RunStreamService).Permission(caller.Any).Reentrant().Handle(runs.RunStream)
 	p.RPC(agent.ContextService).Permission(caller.Any).Reentrant().Handle(history.Context)

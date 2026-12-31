@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/url"
@@ -10,6 +11,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
 )
+
+// Call 读取当前 SDK 调用的配置和翻译，并沿用本次调用的取消信号。
+type Call interface {
+	context.Context
+	Config() config.Config
+	T(string, ...any) string
+}
 
 // Configuration 保存启动时通过校验的 Provider、模型与全局配置，生命周期内由各领域只读使用。
 type Configuration struct {

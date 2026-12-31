@@ -10,6 +10,7 @@ import (
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 )
 
 // Context 读取会话的人格、近期历史与模型信息，不启动轮次也不写入历史。
@@ -59,7 +60,7 @@ func (a *Responses) Context(c *sdk.RPCContext, request agentapi.ContextRequest) 
 	}
 
 	persona := c.Config().String(agentconfig.DefaultPersonaKey)
-	prompt, err := a.Personas.PersonaPrompt(c, persona)
+	prompt, err := a.Services.Personas.PersonaPrompt(c, persona)
 	if err != nil {
 		return agentapi.Context{}, err
 	}
@@ -67,12 +68,12 @@ func (a *Responses) Context(c *sdk.RPCContext, request agentapi.ContextRequest) 
 
 	// 3. 自身会话复用压缩上下文选择下一轮模型可见的摘要与历史，图片以占位文本返回。
 	if inherited {
-		compressionContext, err := a.Window(c, db, key, settings.ResetGeneration, c.Config(), entries, nil)
+		compressionContext, err := a.Services.Compression.NewContext(c, db, key, settings.ResetGeneration, c.Config(), entries, nil)
 		if err != nil {
 			return agentapi.Context{}, err
 		}
 		contextWindow := 0
-		if selected := a.Models.Model(c.Config().String(agentconfig.ChatModelKey)); selected != nil && selected.ModelType == agentconfig.ModelChat {
+		if selected := service.ChatModel(a.Services.Bind(c)); selected != nil {
 			contextWindow = selected.ContextWindow
 			result.ReasoningEffort = selected.ReasoningLevel(settings.ReasoningLevels[selected.Name])
 		}

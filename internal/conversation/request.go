@@ -1,16 +1,14 @@
 package conversation
 
 import (
-	"context"
-
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
-	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
 )
 
@@ -22,7 +20,7 @@ type modelInput struct {
 }
 
 // prepareInput 每次模型尝试按实际能力恢复原图、转述或占位，重试时从原始输入重新构造。
-func (a *Responses) prepareInput(ctx context.Context, values sdkconfig.Config, run *turn.Run, h *agenthooks.Run, saved *turn.History, runInput llm.Request, plainText string, compression *agentcompression.Context) *modelInput {
+func (a *Responses) prepareInput(ctx service.Context, run *turn.Run, h *agenthooks.Run, saved *turn.History, runInput llm.Request, plainText string, compression *agentcompression.Context) *modelInput {
 	view := &modelInput{}
 	input, header := saved.Input, saved.Header
 	incoming := input.Images
@@ -47,9 +45,9 @@ func (a *Responses) prepareInput(ctx context.Context, values sdkconfig.Config, r
 		break
 	}
 
-	captionModel := a.Models.Model(values.String(agentconfig.ImageCaptionModelKey))
+	captionModel := service.Models(ctx).Model(ctx.Config().String(agentconfig.ImageCaptionModelKey))
 	h.ImagesRequired = len(incoming) > 0 && captionModel == nil
-	restore := a.Media.ImageRestorer(ctx, captionModel, values.String(agentconfig.ImageCaptionPromptKey), incoming, input.ImagePaths)
+	restore := a.Media.ImageRestorer(h.Records.Context(ctx.Call), captionModel, ctx.Config().String(agentconfig.ImageCaptionPromptKey), incoming, input.ImagePaths)
 
 	compression.Compressing = run.Compressing
 	h.Prepared = run.Prepared

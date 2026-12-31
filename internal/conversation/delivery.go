@@ -63,7 +63,7 @@ func (t *interactive) reportFailure(providerError error, limit int64) error {
 		return t.reply(flow.ToolStopNotice(c, providerError, limit))
 	case errors.Is(providerError, agentcompression.ErrCompression):
 		t.reported = providerError
-		reason := provider.SanitizeErrorSummary(a.Models.Sanitize(providerError.Error()))
+		reason := a.Services.ErrorSummary(providerError)
 		slog.Error(fmt.Sprintf("Agent [%s] run %s could not compress the conversation: %s", c.Instance(), id, reason), "error", reason)
 		return t.reply(models.FormatErrorSummary(c, "agent.compression_error", providerError))
 	case models.AttemptedModel(providerError):

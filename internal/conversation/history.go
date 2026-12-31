@@ -3,17 +3,18 @@ package conversation
 import (
 	"errors"
 	"fmt"
-	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	"log/slog"
 
+	"github.com/AlonaBot/AlonaBot/sdk"
 	agentapi "github.com/AlonaBot/AlonaBot/sdk/agent"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	agentcompression "github.com/AlonaBot/alonabot-agent/internal/compression"
+	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agenthooks "github.com/AlonaBot/alonabot-agent/internal/hooks"
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
-	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 	agentskills "github.com/AlonaBot/alonabot-agent/internal/skills"
 	agenttasks "github.com/AlonaBot/alonabot-agent/internal/tasks"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
@@ -53,7 +54,7 @@ func (t *interactive) history() (*historyWindow, error) {
 		return nil, err
 	}
 
-	compression, err := a.Window(t.events.Context(t.call), db, session, settings.ResetGeneration, c.Config(), history, images)
+	compression, err := a.Services.Compression.NewContext(t.events.Context(t.call), db, session, settings.ResetGeneration, c.Config(), history, images)
 	if err != nil {
 		t.reported, t.replied = err, true
 		return nil, CompressionFailure(c, err)
@@ -61,36 +62,37 @@ func (t *interactive) history() (*historyWindow, error) {
 	return &historyWindow{compression: compression, settings: settings, memory: memory, profile: profile}, nil
 }
 
+// interactiveActor 让手动压缩与真实轮次按相同身份筛选工具。
+func interactiveActor(c *sdk.ContinuationContext) agenttasks.Actor {
+	return agenttasks.Actor{
+		Creator: agenttasks.Creator{Instance: c.Instance(), User: c.User()},
+		Target:  agentmessaging.Target{SID: c.Session()},
+		Admin:   c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities,
+	}
+}
+
 // prepareTools 绑定目标会话的发送工具，按钩子选择收窄模型可见范围。
 func (t *interactive) prepareTools(skills []agentskills.Skill, selection *agentapi.ToolSelection, compression *agentcompression.Context, selected *models.Model) (*tools.Catalog, agentmemory.CapabilityScope, error) {
 	a, c, call, input := t.service, t.call.Parent, t.call, t.saved.Input
 	scope := agentmemory.CapabilityScope{Target: c.Session(), Profile: c.ProfileID(), Account: c.Event().AccountID}
-	catalog, err := a.ListTools(call, "", agenttasks.Actor{Creator: agenttasks.Creator{Instance: c.Instance(), User: c.User()}, Target: agentmessaging.Target{SID: c.Session()}, Admin: c.Has(permissionapi.Admin), Capabilities: c.Event().Capabilities}, skills)
+	catalog, err := a.Services.Tools.ListTools(call, "", interactiveActor(c), skills)
 	if err != nil {
 		if call.Err() != nil {
 			return nil, scope, call.Err()
 		}
-		reason := provider.SanitizeErrorSummary(a.Models.Sanitize(err.Error()))
+		reason := a.Services.ErrorSummary(err)
 		slog.Error(fmt.Sprintf("Agent [%s] run %s could not load the tool catalog: %s", c.Instance(), t.run.ID(), reason), "error", reason)
 		t.reported = err
 		return nil, scope, t.reply(models.FormatServiceError(c, "agent.tools_error", err))
 	}
 
-	round, err := a.NewMessageRound(call, agentmessaging.Target{SID: c.Session()}, c, input.Attachments)
+	round, err := a.Services.Messages.NewMessageRound(call, agentmessaging.Target{SID: c.Session()}, c, input.Attachments)
 	if err != nil {
 		return nil, scope, err
 	}
 
 	t.saved.Round = round
-	knownTools, knownFormats := agentmemory.RetainedCapabilities(compression.RetainedHistory(selected), scope)
-	if c.Config().Bool(agentconfig.ToolSearchKey) {
-		catalog.RestoreTools(knownTools)
-		compression.RetainTools = func(history []agentmemory.Entry, definitions []provider.Tool, working []provider.Message) ([]provider.Tool, []string, string) {
-			retained, _ := agentmemory.RetainedCapabilities(history, scope)
-			return catalog.RequestTools(retained, definitions, working)
-		}
-	}
-	round.RestoreFormats(knownFormats)
+	service.RestoreCapabilities(c.Config(), compression, selected, scope, &catalog, round)
 	round.RestoreMessages(compression.RetainedHistory(selected))
 	round.RememberMessages(input.MessageAccount, input.MessageRefs)
 	builtin.AddMessageTools(round, &catalog)

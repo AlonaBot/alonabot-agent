@@ -11,12 +11,17 @@ import (
 	"github.com/AlonaBot/alonabot-agent/internal/reply"
 )
 
+// History 限定命令可执行的历史操作。
+type History interface {
+	Status(*sdk.CommandContext) (conversation.TaskStatus, error)
+	Compact(*sdk.CommandContext, string, func(*sdk.ContinuationContext, conversation.Compaction) error) error
+	Reset(*sdk.CommandContext) error
+}
+
 // HistoryCommands 只接收当前会话的操作与可显示的结果。
 type HistoryCommands struct {
-	Usage   func(*sdk.CommandContext, string) (execution.UsageResponse, int, error)
-	Status  func(*sdk.CommandContext) (conversation.TaskStatus, error)
-	Compact func(*sdk.CommandContext, string, func(*sdk.ContinuationContext, conversation.Compaction) error) error
-	Reset   func(*sdk.CommandContext) error
+	History
+	Usage func(*sdk.CommandContext, string) (execution.UsageResponse, int, error)
 }
 
 func replyCompaction(c *sdk.ContinuationContext, result conversation.Compaction) error {

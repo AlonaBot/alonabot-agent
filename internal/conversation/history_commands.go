@@ -8,18 +8,29 @@ import (
 	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/models"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/service"
 	"github.com/AlonaBot/alonabot-agent/internal/turn"
 	"gorm.io/gorm"
 )
 
+// HistoryStore 供命令估算上下文、读取笔记或持久化重置代次。
+type HistoryStore interface {
+	History
+	MemoryText(agentmemory.ReadContext, *gorm.DB, string) (string, error)
+	ResetConversation(context.Context, string, func(context.Context, string, uint64)) error
+}
+
+// TaskControl 只允许查询本人任务和取消旧代次轮次。
+type TaskControl interface {
+	OwnTask(turn.ControlActor) (turn.TaskState, string, int, error)
+	ResetRuns(context.Context, string, uint64)
+}
+
 // HistoryCommands 在同一历史键上处理手动压缩、重置和用量估算。
 type HistoryCommands struct {
-	*Responses
-	MemoryText        func(agentmemory.ReadContext, *gorm.DB, string) (string, error)
-	Estimate          func(*models.Model, provider.Request) int
-	OwnTask           func(turn.ControlActor) (turn.TaskState, string, int, error)
-	ResetConversation func(context.Context, string, func(context.Context, string, uint64)) error
-	ResetRuns         func(context.Context, string, uint64)
+	Services *service.Scope
+	Memory   HistoryStore
+	Tasks    TaskControl
 }
 
 // Reset 在调用时复核共享会话权限，持久化新代次后取消旧轮次并清空历史。
@@ -31,7 +42,7 @@ func (a HistoryCommands) Reset(c *sdk.CommandContext) error {
 	if err != nil {
 		return err
 	}
-	return a.ResetConversation(c, key, a.ResetRuns)
+	return a.Memory.ResetConversation(c, key, a.Tasks.ResetRuns)
 }
 
 // TaskStatus 补充本人任务的等待数量与历史估算来源。
@@ -43,12 +54,12 @@ type TaskStatus struct {
 
 // Status 优先返回本人请求快照，首个请求就绪前按目标模型估算历史。
 func (a HistoryCommands) Status(c *sdk.CommandContext) (TaskStatus, error) {
-	state, key, count, err := a.OwnTask(c)
+	state, key, count, err := a.Tasks.OwnTask(c)
 	result := TaskStatus{TaskState: state, Queued: count}
 	if err != nil || state.Task.RunID == "" || state.Task.Model != "" {
 		return result, err
 	}
-	target := a.Models.Model(state.Task.TargetModel)
+	target := service.Models(a.Services.Bind(c)).Model(state.Task.TargetModel)
 	if target == nil {
 		return result, nil
 	}
@@ -72,11 +83,11 @@ func (a HistoryCommands) estimateHistory(c *sdk.CommandContext, key string, targ
 	if err != nil {
 		return 0, "", err
 	}
-	history, err := a.Window(c, db, key, settings.ResetGeneration, c.Config(), entries, nil)
+	history, err := a.Services.Compression.NewContext(c, db, key, settings.ResetGeneration, c.Config(), entries, nil)
 	if err != nil {
 		return 0, "", err
 	}
 	level := target.ReasoningLevel(settings.ReasoningLevels[target.Name])
 	request := history.Build(target, nil, nil, provider.Request{}, target.ContextWindow == 0)
-	return a.Estimate(target, request), level, nil
+	return a.Services.Compression.Estimate(target, request), level, nil
 }

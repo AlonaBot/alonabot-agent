@@ -12,18 +12,20 @@ import (
 	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
 	agentconfig "github.com/AlonaBot/alonabot-agent/internal/config"
 	agentmessaging "github.com/AlonaBot/alonabot-agent/internal/messaging"
-	"github.com/AlonaBot/alonabot-agent/internal/models"
 )
 
 // Messages 只接收已通过路由过滤的消息和按钮。
 type Messages interface {
+	HasChatModel(*sdk.MessageContext) bool
 	Message(*sdk.MessageContext) error
 	FollowUp(*sdk.MessageContext) error
 	Choose(*sdk.ContinuationContext, string) error
 }
 
+const followUpRoute = "follow-up"
+
 // Register 仅在普通消息成功申请延续后停止传播，群内追补允许其他路由继续处理。
-func Register(p *sdk.Plugin, messages Messages, model func(string) *models.Model) {
+func Register(p *sdk.Plugin, messages Messages) {
 	p.OnButton(agentmessaging.AgentChoice).Permission(permissionapi.User).Continue().Handle(messages.Choose)
 	var missingChatModel sync.Once // 同一 Agent 实例只提示一次，避免未配置模型时逐条刷屏。
 	p.OnMessage().Filter(eventapi.MessageFilter{TriggersConfig: agentconfig.TriggersKey, WakeWordsConfig: agentconfig.WakeWordsKey}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
@@ -33,8 +35,7 @@ func Register(p *sdk.Plugin, messages Messages, model func(string) *models.Model
 		if !agentmessaging.AcceptMessage(c.Event(), c.Config().Bool(agentconfig.RespondToBareMentionKey) || c.Config().Bool(agentconfig.MergeMessagesKey)) {
 			return nil
 		}
-		selected := model(c.Config().String(agentconfig.ChatModelKey))
-		if selected == nil || selected.ModelType != agentconfig.ModelChat {
+		if !messages.HasChatModel(c) {
 			missingChatModel.Do(func() {
 				slog.Warn("Agent skipped a triggered conversation because no default chat model is available; set a default chat model on the WebUI Models page")
 			})
@@ -47,7 +48,7 @@ func Register(p *sdk.Plugin, messages Messages, model func(string) *models.Model
 		return nil
 	})
 	// 未点名的消息只旁听本人的有效窗口，其他路由仍可处理。
-	p.OnMessage().ID("follow-up").Filter(eventapi.MessageFilter{ChatTypes: []message.ChatType{message.ChatGroup}}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+	p.OnMessage().ID(followUpRoute).Filter(eventapi.MessageFilter{ChatTypes: []message.ChatType{message.ChatGroup}}).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext) error {
 		if !c.Config().Bool(agentconfig.ConversationEnabledKey) {
 			return nil
 		}

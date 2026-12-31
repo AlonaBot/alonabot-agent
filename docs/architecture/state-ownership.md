@@ -2,9 +2,15 @@
 
 [架构](README.md) · [模块地图](modules.md) · [对话轮次](../concepts/conversation.md)
 
+## 实例与调用
+
+[装配函数](../../internal/app/wire_gen.go)每次创建一套实例状态。`OnStart` 原位更新配置和模型目录，各入口持有的接口继续指向同一实例。MCP 连接只通知本实例的工具上报器。
+
+[service.Context](../../internal/service/context.go) 随调用创建。进入 `Continue` 回调后使用回调收到的上下文绑定服务，让取消、翻译和配置跟随本次延续。队列与执行器仍使用 `context.Context`。
+
 ## 执行与收尾
 
-- `dispatch.Queues` 分开维护两种顺序。[InteractiveInput](../../internal/conversation/input.go) 在原调用中通过 `ContinueInput` 预留位置，延续申请失败时释放位置。先按会话与发起人接纳输入，再按历史键分配执行槽。后续轮次先等前驱结束，独立 Run 跳过历史排队。
+- `dispatch.Queues` 分开维护两种顺序。[conversation.Service](../../internal/conversation/input.go) 在原调用中通过 `ContinueInput` 预留位置，延续申请失败时释放位置。先按会话与发起人接纳输入，再按历史键分配执行槽。后续轮次先等前驱结束，独立 Run 跳过历史排队。
 - `turn.Service` 持有轮次登记表、订阅者和保留结果。`selectTargetAndCountQueued` 在同一登记锁内选择控制目标并统计本人排队数。可控轮次的 `execution.State` 与登记表共用锁，在锁内处理追补、取消、操作认领和阶段转换。模型调用、确认和投递在锁外执行。
 - `execution.Round` 保存本轮请求、工具预算、重复与失败计数。追补沿用本轮状态。每次生成有独立的取消上下文，追补触发的重新生成与供应商故障重试分别计数。工具执行期间收到追补时，用原父调用撤销待处理的确认，等撤销结束再开始下一次授权。
 - `messaging.Round` 记录投递和历史片段。插件轮次在分段间收到 `Steer` 时，[投递逻辑](../../internal/conversation/plugin_delivery.go)从汇总正文移除尚未尝试发送的后缀。完整模型步骤保留，实际送达情况看 `Deliveries`。
