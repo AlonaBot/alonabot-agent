@@ -101,7 +101,7 @@ exit 3`,
 			}
 		}
 		latest.Store(seen)
-		if strings.Contains(seen.system, "beta: Beta skill.") && seen.hasSkill && len(seen.results) < len(calls) {
+		if strings.Contains(seen.system, "| `beta` | Beta skill.") && seen.hasSkill && len(seen.results) < len(calls) {
 			call := calls[len(seen.results)]
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":"Skill","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", call.id, call.arguments)
@@ -111,7 +111,7 @@ exit 3`,
 	})
 	t.Cleanup(upstream.Close)
 
-	config := strings.TrimSuffix(chatConfig(upstream.URL), "}") + `,"skills":{"alpha":false}}`
+	config := strings.TrimSuffix(chatConfig(upstream.URL), "}") + `,"skills":{"alpha":false,"alonabot-agent-official:message-composition":false,"alonabot-agent-official:tool-discovery":false,"alonabot-agent-official:skill-install":false,"alonabot-agent-official:skill-creator":false}}`
 	h := startAgent(t, config)
 	chat := h.group("skills", "member")
 	call := h.manage
@@ -121,7 +121,7 @@ exit 3`,
 	// 2. 默认配置文件停用 alpha，普通成员仍能完整使用 beta。
 	chat.say("/ask use the skill").RequireReply(t, "done")
 	seen := latest.Load()
-	if strings.Contains(seen.system, "alpha: ") || !strings.Contains(seen.system, "beta: Beta skill.") {
+	if strings.Contains(seen.system, "| `alpha` | ") || !strings.Contains(seen.system, "| `beta` | Beta skill.") {
 		t.Fatalf("system prompt = %s", seen.system)
 	}
 	for _, call := range calls {
@@ -163,14 +163,14 @@ exit 3`,
 	}
 	call(http.MethodPut, "/api/v1/profiles/assignments/sessions", map[string]any{"session": directory.Chats[0].Session, "profile": profile.ID})
 	chat.say("/ask again").RequireReply(t, "done")
-	if seen := latest.Load(); seen.hasSkill || strings.Contains(seen.system, "beta: ") {
+	if seen := latest.Load(); seen.hasSkill || strings.Contains(seen.system, "| `beta` | ") {
 		t.Fatalf("skills remain available: tool=%t system=%s", seen.hasSkill, seen.system)
 	}
 
 	// 4. 配置文件重新启用 alpha 后，技能页的停用仍然优先。
 	call(http.MethodPatch, "/api/v1/profiles/"+profile.ID+"/plugins/alonabot-agent-official", map[string]any{"overrides": map[string]any{"skills": map[string]any{"alpha": true, "beta": false}}})
 	chat.say("/ask alpha").RequireReply(t, "done")
-	if seen := latest.Load(); !seen.hasSkill || !strings.Contains(seen.system, "alpha: Alpha skill.") {
+	if seen := latest.Load(); !seen.hasSkill || !strings.Contains(seen.system, "| `alpha` | Alpha skill.") {
 		t.Fatalf("alpha is unavailable: %s", seen.system)
 	}
 	call(http.MethodPut, pageAPI+"skills/enabled", map[string]any{"name": "alpha", "enabled": false})
@@ -258,14 +258,20 @@ func requireSkillDirectory(t *testing.T, h management, name string, enabled, dam
 	t.Helper()
 	var page struct {
 		Skills []struct {
-			Name    string
-			Enabled bool
+			Name, Source string
+			Enabled      bool
 		}
 		Problems []struct{ Path, Message string }
 	}
 	if err := json.Unmarshal(h.manage(http.MethodGet, pageAPI+"skills", nil), &page); err != nil {
 		t.Fatal(err)
 	}
+	page.Skills = slices.DeleteFunc(page.Skills, func(item struct {
+		Name, Source string
+		Enabled      bool
+	}) bool {
+		return item.Source != ""
+	})
 	if name == "" {
 		if len(page.Skills) != 0 {
 			t.Fatalf("unexpected skills=%+v", page.Skills)

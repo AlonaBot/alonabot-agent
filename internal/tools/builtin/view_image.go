@@ -33,7 +33,7 @@ type imageAccess struct {
 }
 
 func bindViewImage(spec toolapi.OperationSpec, r MessageRound, catalog *tools.Catalog) tools.Tool {
-	description := "Inspect one authorized image from this round. Images follow tool results in call order and consume vision tokens."
+	description := "Inspect one authorized image from this round. Images follow tool results in call order and consume vision tokens. Example: ViewImage({\"attachment\":\"message[0]\"})."
 	const field = `{"type":"string","minLength":1}`
 	properties := `"attachment":` + field
 	required := `,"required":["attachment"]`

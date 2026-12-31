@@ -3,29 +3,26 @@ package builtin
 import (
 	"context"
 	"encoding/json"
-	"os/exec"
-	"strings"
+	"errors"
+	"fmt"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
+	"github.com/AlonaBot/alonabot-agent/internal/skills"
 	"github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
+// SkillOperation 用于按过滤后的工具目录选择对应指引。
+const SkillOperation = "agent/load_skill"
+
 var skillTool = declaration[skillBinding]{
-	spec: toolapi.OperationSpec{Name: "agent/load_skill", Description: "Read installed skills and run their scripts", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
+	spec: toolapi.OperationSpec{Name: SkillOperation, Description: "Read installed skills and run their scripts", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Destructive},
 	bind: bindSkill,
 }
 
-// skillFiles 仅访问本轮已选技能，脚本由共享的命令入口启动。
-type skillFiles interface {
-	Command(context.Context, string, []string) (*exec.Cmd, error)
-	ReadFile(string) (string, error)
-	Instructions(bool) (string, error)
-}
-
 type skillBinding struct {
-	find    func(string) (skillFiles, error)
+	find    func(string) (skills.Skill, error)
 	shell   bool
 	seconds int64
 }
@@ -33,7 +30,7 @@ type skillBinding struct {
 func bindSkill(spec toolapi.OperationSpec, b skillBinding) tools.Tool {
 	return tools.NewLocal(spec.Name, provider.Tool{
 		Name:        "Skill",
-		Description: "Use an available skill. With only name, read its full instructions and file list; do this before following its workflow. With path, read one of its text files. With path and run, execute that script in the skill directory and return stdout, stderr, and the exit code.",
+		Description: "Use an available skill. With only name, read its full instructions and file list; skip this when the summary is sufficient. With path, read one of its text files. With path and run, execute that script in the skill directory and return stdout, stderr, and the exit code.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Skill name from the skills list."},"path":{"type":"string","description":"File path relative to the skill directory."},"run":{"type":"boolean","description":"Execute the file at path instead of reading it."},"args":{"type":"array","items":{"type":"string"},"description":"Arguments for the script, passed as is without shell expansion."}},"required":["name"],"additionalProperties":false}`),
 	}, func(ctx context.Context, approve tools.Approval, arguments json.RawMessage) (string, error) {
 		return b.execute(ctx, approve, arguments, spec.Effect)
@@ -41,7 +38,7 @@ func bindSkill(spec toolapi.OperationSpec, b skillBinding) tools.Tool {
 }
 
 // execute 仅允许访问本轮快照中的技能，交互管理员可在正文中看到技能目录。
-func (b skillBinding) execute(ctx context.Context, approve tools.Approval, arguments json.RawMessage, effect toolapi.Effect) (string, error) {
+func (b skillBinding) execute(ctx context.Context, approve tools.Approval, arguments json.RawMessage, effect toolapi.Effect) (result string, failure error) {
 	// 1. 解析请求并匹配本轮可用技能。
 	var input struct {
 		Name *string  `json:"name"`
@@ -65,18 +62,26 @@ func (b skillBinding) execute(ctx context.Context, approve tools.Approval, argum
 		if input.Path == "" {
 			return "", errcode.InvalidArgument.New("path is required to run a script")
 		}
+		summary := fmt.Sprintf("%s/%s %q", skill.ApprovalName(), input.Path, input.Args)
+		if err := approve(tools.ConfirmSummary(summary), effect, false); err != nil {
+			return "", err
+		}
+	} else if err := approve(skill.ApprovalName(), toolapi.ReadOnly, false); err != nil {
+		return "", err
+	}
+	skill, cleanup, err := skill.Materialize(ctx)
+	if err != nil {
+		return "", err
+	}
+	if cleanup != nil {
+		defer func() { failure = errors.Join(failure, cleanup()) }()
+	}
+	if input.Run {
 		command, err := skill.Command(ctx, input.Path, input.Args)
 		if err != nil {
 			return "", err
 		}
-		summary := strings.Join(append([]string{*input.Name + "/" + input.Path}, input.Args...), " ")
-		if err := approve(tools.ConfirmSummary(summary), effect, false); err != nil {
-			return "", err
-		}
 		return runCommand(ctx, command, b.seconds)
-	}
-	if err := approve(*input.Name, toolapi.ReadOnly, false); err != nil {
-		return "", err
 	}
 	if input.Path != "" {
 		return skill.ReadFile(input.Path)

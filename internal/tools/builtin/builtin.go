@@ -73,12 +73,7 @@ func (d Discovery) ListTools(c tools.DiscoveryContext, target string, actor task
 	}
 
 	// 2. 绑定已发布的技能快照和本轮任务目标。
-	if len(available) != 0 {
-		catalog.AddLocal(skillTool.bind(skillTool.spec, skillBinding{
-			find:  func(name string) (skillFiles, error) { return skills.Find(available, name) },
-			shell: allowShell, seconds: seconds,
-		}))
-	}
+	AddSkillTool(&catalog, available, allowShell, seconds)
 	binding := taskBinding{
 		admin: actor.Admin, session: actor.Target.SID,
 		timezone: func() string { return c.Config().String(config.TimezoneKey) },
@@ -166,5 +161,15 @@ func PrepareHistory(calls []memory.ToolCallRecord) {
 				break
 			}
 		}
+	}
+}
+
+// AddSkillTool 绑定当前目标筛选后的同一份技能快照。
+func AddSkillTool(catalog *tools.Catalog, available []skills.Skill, allowShell bool, seconds int64) {
+	if len(available) != 0 {
+		catalog.AddLocal(skillTool.bind(skillTool.spec, skillBinding{
+			find:  func(name string) (skills.Skill, error) { return skills.Find(available, name) },
+			shell: allowShell, seconds: seconds,
+		}))
 	}
 }

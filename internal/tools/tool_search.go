@@ -69,9 +69,8 @@ func (c *Catalog) DeferredDirectory() string {
 	}
 	sort.Strings(names)
 	var text strings.Builder
-	text.WriteString(`The tools below start unloaded. For a listed tool named X:
-1. Call ToolSearch({"query":"select:X"}) and wait for its result. Skip this step if X's input_schema is already in a ToolSearch result or the loaded tools list.
-2. Call CallDeferred with the returned name and arguments matching input_schema.
+	text.WriteString(`## Deferred tools
+Call directly exposed functions by name. For a deferred action, reuse its loaded schema. Only search when the schema is missing, for example ToolSearch({"query":"select:` + names[0] + `"}). Wait for the result, then use CallDeferred with the returned name and a JSON-encoded arguments string. Check the result before continuing. Stop once the request is satisfied.
 `)
 	text.WriteString("<available-deferred-tools>\n")
 	for _, name := range names {

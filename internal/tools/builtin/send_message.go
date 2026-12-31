@@ -18,8 +18,11 @@ import (
 // SendMessageToolName 固定模型可见的富消息发送工具名称。
 const SendMessageToolName = "SendMessage"
 
+// SendOperation 用于按过滤后的工具目录选择对应指引。
+const SendOperation = "agent/send_message"
+
 var sendMessageTool = messageTool{
-	spec:         toolapi.OperationSpec{Name: "agent/send_message", Description: "Send a message through the active adapter", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
+	spec:         toolapi.OperationSpec{Name: SendOperation, Description: "Send a message through the active adapter", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},
 	bind:         bindSendMessage,
 	bodyToolName: SendMessageToolName,
 }
@@ -52,9 +55,12 @@ func sendMessage(r messageSender, approve tools.Approval, arguments json.RawMess
 func sendDefinition(r messageSender) provider.Tool {
 	var allSources []string
 	var out strings.Builder
-	out.WriteString("Use SendMessage only for rich messages such as media, mentions, buttons, quotes or forwards. The response body is your reply and is sent automatically to the current chat. Write ordinary text there using actual newline characters (\\n). Adjacent text parts concatenate inline on the platform; put any needed newline inside one text part. Use text or markdown parts only alongside rich content. When this message completes the reply, call SendMessage alone with terminate=true and no separate body. Do not repeat sent content in the response body. Call GetMessageFormat to check fields and combinations. Resend only parts marked resend_safe; if delivery status is unknown, tell the user and stop resending. Standard format status for this target:")
+	out.WriteString("Send rich parts in order. Use the final body for plain text. Retry only resend_safe parts. Report uncertain delivery without resending. Target capabilities:")
 	for _, format := range r.Formats() {
 		fmt.Fprintf(&out, " %s=%s", format.Name, format.Status)
+		if format.Name == string(message.StandardMention) && format.Status == message.SupportSupported {
+			out.WriteString(` Example with a verified speaker ID: SendMessage({"parts":[{"type":"mention","user_id":"12345"},{"type":"text","text":" Ready."}],"terminate":true})`)
+		}
 		if messaging.IsMediaFormat(format.Name) {
 			sources, unknown := r.SupportedSources(format)
 			for _, source := range sources {
@@ -70,7 +76,7 @@ func sendDefinition(r messageSender) provider.Tool {
 		}
 		out.WriteByte(';')
 	}
-	out.WriteString(" Request recursive forward fields, combination details and platform extension formats through GetMessageFormat. Choose exactly one source listed for the format. Use attachment only with an input path or generated image reference already supplied in this round. local_path uploads as media_ref, requires an interactive Core Admin and confirmation of the absolute path before reading; unknown media_ref support remains an attempt. The tool returns all physical delivery statuses and confirmed message_refs.")
+	out.WriteString(" Look up only missing fields or combination rules. Choose exactly one source listed for the format. Use attachment only with an input path or generated image reference already supplied in this round. local_path uploads as media_ref, requires an interactive Core Admin and confirmation of the absolute path before reading; unknown media_ref support remains an attempt. The tool returns all physical delivery statuses and confirmed message_refs.")
 	return provider.Tool{Name: SendMessageToolName, Description: out.String(), InputSchema: sendSchema(allSources)}
 }
 

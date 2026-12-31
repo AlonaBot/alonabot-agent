@@ -27,7 +27,7 @@ type messageEditor interface {
 func bindEditMessage(spec toolapi.OperationSpec, r MessageRound, _ *tools.Catalog) tools.Tool {
 	return tools.NewLocalResult(spec.Name, provider.Tool{
 		Name:        EditMessageToolName,
-		Description: "Edit the text of one message in place. Never delete and resend when editing is unavailable." + targetInstructions,
+		Description: "Edit the text of one message in place. Never delete and resend when editing is unavailable. Example: EditMessage({\"message_ref\":\"<verified ref>\",\"text\":\"Updated time: 10 AM\"})." + targetInstructions,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"message_ref":{"type":"string"},"text":{"type":"string","minLength":1}},"required":["message_ref","text"],"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (tools.AgentToolResult, error) {
 		return editMessage(r, approve, args)

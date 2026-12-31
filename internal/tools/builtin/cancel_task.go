@@ -18,7 +18,7 @@ var cancelTaskTool = declaration[taskBinding]{
 func bindCancelTask(spec toolapi.OperationSpec, binding taskBinding) tools.Tool {
 	return tools.NewLocal(spec.Name, provider.Tool{
 		Name:        "CancelTask",
-		Description: "Cancel a scheduled task in this chat by its id. Requires an interactive Core Admin; use ListTasks to find the id.",
+		Description: "Cancel a scheduled task in this chat by its id. Requires an interactive Core Admin; use a verified task id. Example: CancelTask({\"id\":\"<listed id>\"}).",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (string, error) {
 		return cancelTask(approve, binding, spec.Effect, args)
