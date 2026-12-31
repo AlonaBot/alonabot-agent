@@ -8,7 +8,7 @@ tool (
 )
 
 require (
-	github.com/AlonaBot/AlonaBot v0.8.1-0.20261230134410-af5e6e78ab74
+	github.com/AlonaBot/AlonaBot v0.8.1-0.20261231005010-5243d1d01d15
 	github.com/anthropics/anthropic-sdk-go/v2 v2.9.0
 	github.com/goforj/wire v1.5.0
 	github.com/modelcontextprotocol/go-sdk v1.4.1
