@@ -42,7 +42,7 @@ func bindShell(spec toolapi.OperationSpec, b shellBinding) tools.Tool {
 		platform += " Commands run in Windows PowerShell 5.1. Use ; or if ($?) instead of && or ||."
 	}
 	return tools.NewLocal(spec.Name, provider.Tool{
-		Name:        "Shell",
+		Name:        "execute_shell",
 		Description: "Run a shell command on the Core host." + platform + " Requires an interactive Core Admin and the current operation policy. Return stdout, stderr, and the exit code. Attachments in messages show their local path. For formats you cannot read directly, such as documents, archives, audio or video, use programs or scripting languages on the host. Check what is installed before telling the user that a file cannot be read. The working directory is temporary: files unchanged for 24 hours are deleted, so save files the user wants to keep elsewhere.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`),
 	}, func(ctx context.Context, approve tools.Approval, arguments json.RawMessage) (string, error) {

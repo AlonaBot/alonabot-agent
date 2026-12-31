@@ -115,16 +115,16 @@ func TestToolSearch(t *testing.T) {
 				} else if prefix.Load() != current {
 					t.Errorf("tool or system prefix changed at step %s", step)
 				}
-				for _, name := range []string{"Shell", "SendMessage", "GetMessageFormat", "Skill", "ScheduleTask", "ListTasks", "CancelTask"} {
+				for _, name := range []string{"execute_shell", "read_file", "apply_patch", "send_message", "get_message_format", "list_skill", "load_skill", "schedule_task", "list_tasks", "cancel_task"} {
 					if _, ok := definitions[name]; !ok {
 						t.Errorf("builtin %s is missing at step %s", name, step)
 					}
 				}
-				if _, ok := definitions["Memory"]; ok {
+				if _, ok := definitions["write_memory"]; ok {
 					t.Errorf("builtin Memory should be hidden at step %s", step)
 				}
 				if search {
-					if _, ok := definitions["ToolSearch"]; !ok {
+					if _, ok := definitions["search_tool"]; !ok {
 						t.Error("ToolSearch is missing")
 					}
 					if step == "initial" && (!strings.Contains(system.String(), "<available-deferred-tools>") || !strings.Contains(system.String(), echo) || !strings.Contains(system.String(), external)) {
@@ -133,7 +133,7 @@ func TestToolSearch(t *testing.T) {
 					if strings.Contains(system.String(), "external_schema_marker") {
 						t.Error("deferred schema leaked into the system prompt")
 					}
-					if definitions["CallDeferred"] == nil {
+					if definitions["call_tool"] == nil {
 						t.Error("CallDeferred is missing")
 					}
 					for _, name := range []string{echo, weather, external} {
@@ -142,7 +142,7 @@ func TestToolSearch(t *testing.T) {
 						}
 					}
 				} else {
-					if definitions["ToolSearch"] != nil || strings.Contains(system.String(), "<available-deferred-tools>") {
+					if definitions["search_tool"] != nil || strings.Contains(system.String(), "<available-deferred-tools>") {
 						t.Error("search disabled but search metadata was injected")
 					}
 					for _, name := range []string{echo, weather, external} {
@@ -154,7 +154,7 @@ func TestToolSearch(t *testing.T) {
 				call := func(index int, id, name, args string) map[string]any {
 					operation := toolOperation{Name: name, Status: "ok"}
 					switch name {
-					case "CallDeferred":
+					case "call_tool":
 						var target struct{ Name, Arguments string }
 						if err := json.Unmarshal([]byte(args), &target); err != nil {
 							t.Error(err)
@@ -204,23 +204,23 @@ func TestToolSearch(t *testing.T) {
 					switch step {
 					case "initial":
 						delta["content"] = "before"
-						calls = []any{call(0, "select", "ToolSearch", `{"query":"select:mcp__echo__echo"}`)}
+						calls = []any{call(0, "select", "search_tool", `{"query":"select:mcp__echo__echo"}`)}
 					case "select":
 						if !strings.Contains(string(loaded[echo]), "external_schema_marker") {
 							t.Error("exact readable selection did not load echo")
 						}
 						delta["content"] = "between"
-						calls = []any{call(0, "chinese", "ToolSearch", `{"query":"+查询天气 +"}`)}
+						calls = []any{call(0, "chinese", "search_tool", `{"query":"+查询天气 +"}`)}
 					case "chinese":
 						if loaded[weather] == nil {
 							t.Error("Chinese fragment query did not load weather")
 						}
-						calls = []any{call(0, "english", "ToolSearch", `{"query":"+weather forecast"}`)}
+						calls = []any{call(0, "english", "search_tool", `{"query":"+weather forecast"}`)}
 					case "english":
 						if loaded[weather] == nil {
 							t.Error("English query did not load weather")
 						}
-						calls = []any{call(0, "browse", "ToolSearch", `{"query":"*","max_results":1}`)}
+						calls = []any{call(0, "browse", "search_tool", `{"query":"*","max_results":1}`)}
 					case "browse":
 						var page struct {
 							Tools []json.RawMessage `json:"tools"`
@@ -236,24 +236,29 @@ func TestToolSearch(t *testing.T) {
 						if len(page.Tools) != 1 || page.Next != "1" {
 							t.Errorf("browse page = %+v", page)
 						}
-						calls = []any{call(0, "next", "ToolSearch", `{"query":"*","cursor":"1","max_results":1}`)}
+						calls = []any{call(0, "next", "search_tool", `{"query":"*","cursor":"1","max_results":1}`)}
 					case "next":
 						if len(loaded) != 1 {
 							t.Errorf("next page tools=%v", loaded)
 						}
-						calls = []any{call(0, "original", "ToolSearch", `{"query":"select:model-service-caller/inspect,mcp/echo/echo"}`)}
+						calls = []any{call(0, "original", "search_tool", `{"query":"select:model-service-caller/inspect,mcp/echo/echo"}`)}
 					case "original":
 						if loaded[external] == nil || loaded[echo] == nil {
 							t.Error("selection by original name did not load both definitions")
 						}
 						delta["content"] = "running"
-						calls = []any{call(0, "echo", "CallDeferred", `{"name":"mcp__echo__echo","arguments":"{\"external_schema_marker\":\"`+secret+`\"}"}`), call(1, "failure", external, `{}`)}
+						calls = []any{call(0, "echo", "call_tool", `{"name":"mcp__echo__echo","arguments":"{\"external_schema_marker\":\"`+secret+`\"}"}`), call(1, "failure", external, `{}`)}
 					case "failure":
 						if strings.Contains(restored.String(), "[Saved notes of this chat") || strings.Contains(restored.String(), "[Saved profile of the current speaker") {
 							t.Error("memory changed during the tool loop")
 						}
-					case "replay":
-						replayed.Store(true)
+					case "replay", "rediscover":
+						// 重新搜索历史工具时，工具调用前的定义仍须保留。
+						if step == "replay" {
+							calls = []any{call(0, "rediscover", "search_tool", `{"query":"select:mcp__echo__echo"}`)}
+						} else {
+							replayed.Store(true)
+						}
 						for _, name := range []string{echo, weather, external} {
 							if !strings.Contains(restored.String(), name+": ") {
 								t.Errorf("retained tool %s was not restored", name)
@@ -502,4 +507,77 @@ func testToolApproval(t *testing.T, platform string) {
 		t.Fatalf("unreadable image: reply=%q calls=%d executed=%d", reply, calls.Load(), executed.Load())
 	}
 
+}
+
+// TestFileAccess 通过 Core 策略和真实文件验证管理员读写、拒绝和非管理员目录。
+func TestFileAccess(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sample.txt")
+	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var step atomic.Int32
+	upstream := scriptedProvider(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Tools    []struct{ Function struct{ Name string } }
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			return
+		}
+		names := map[string]bool{}
+		for _, tool := range request.Tools {
+			names[tool.Function.Name] = true
+		}
+		n := step.Add(1)
+		if names["read_file"] != (n <= 4) || names["apply_patch"] != (n <= 3) {
+			t.Errorf("step %d: %v", n, names)
+		}
+		if n == 2 {
+			found := false
+			for _, m := range request.Messages {
+				if m.Role == "tool" && m.Content == "before" {
+					found = true
+				}
+			}
+			if !found {
+				t.Error("file contents missing")
+			}
+		}
+		if n > 2 {
+			answer(w, "done")
+			return
+		}
+		name := "read_file"
+		args := map[string]string{"path": path}
+		if n == 2 {
+			name = "apply_patch"
+			args["old_string"] = "before"
+			args["new_string"] = "after"
+		}
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call%d","type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", n, name, raw)
+	})
+	t.Cleanup(upstream.Close)
+	h := startAgent(t, chatConfig(upstream.URL))
+	policy := func(value string) {
+		h.manage("PUT", "/api/v1/tools/policies", map[string]any{"plugin_id": "alonabot-agent-official", "service": "agent/apply_patch", "policy": value})
+	}
+	policy("allow")
+	owner := h.private("owner")
+	owner.say("/ask change file")
+	if got, err := os.ReadFile(path); err != nil || string(got) != "after" {
+		t.Fatalf("file %q: %v", got, err)
+	}
+	policy("deny")
+	owner.say("/ask check policy")
+	h.private("guest").say("/ask check access")
+	if step.Load() != 5 {
+		t.Fatalf("requests = %d", step.Load())
+	}
 }

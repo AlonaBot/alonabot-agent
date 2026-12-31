@@ -14,10 +14,10 @@
 
 ## 附属文件和脚本
 
-技能目录中的其他文件可放在任意位置，正文用相对技能目录的路径引用。模型先用 `Skill({"name":"handover"})` 读取正文和文件清单，再按需调用：
+技能目录中的其他文件可放在任意位置，正文用相对技能目录的路径引用。模型先用 `load_skill({"name":"handover"})` 读取正文和文件清单，再按需调用：
 
-- 读取文本文件：`Skill({"name":"handover","path":"guides/usage.md"})`。单个文件上限 256 KiB，超过时报错；非 UTF-8 文本只出现在清单中。
-- 执行脚本：`Skill({"name":"handover","path":"scripts/report.py","run":true,"args":["--today"]})`，返回完整 stdout、stderr 和退出码。
+- 读取文本文件：`load_skill({"name":"handover","path":"guides/usage.md"})`。单个文件上限 256 KiB，超过时报错；非 UTF-8 文本只出现在清单中。
+- 执行脚本：`load_skill({"name":"handover","path":"scripts/report.py","run":true,"args":["--today"]})`，返回完整 stdout、stderr 和退出码。
 
 以 `.` 开头的文件和目录、`node_modules`，以及指向技能目录外的符号链接，都不能读取或执行。
 

@@ -52,6 +52,7 @@ exit 3`,
 
 	// 1. 上游依次请求正文、附属文件和脚本，结果原样回到下一次请求；没有技能工具时直接结束。
 	calls := []struct{ id, arguments, want string }{
+		{"list", `{}`, "beta: Beta skill."},
 		{"instructions", `{"name":"beta"}`, "Read guides/deep/usage.md."},
 		{"guide", `{"name":"beta","path":"./guides/deep/usage.md"}`, "Usage text."},
 		{"script", `{"name":"beta","path":"scripts/report.sh","run":true,"args":["a b","$(id)",";"]}`, "report:a b|$(id)|;|[]"},
@@ -86,7 +87,7 @@ exit 3`,
 		}
 		seen := &observation{results: map[string]string{}}
 		for _, tool := range request.Tools {
-			seen.hasSkill = seen.hasSkill || tool.Function.Name == "Skill"
+			seen.hasSkill = seen.hasSkill || tool.Function.Name == "load_skill"
 		}
 		for _, m := range request.Messages {
 			switch m.Role {
@@ -103,8 +104,12 @@ exit 3`,
 		latest.Store(seen)
 		if strings.Contains(seen.system, "beta: Beta skill.") && seen.hasSkill && len(seen.results) < len(calls) {
 			call := calls[len(seen.results)]
+			name := "load_skill"
+			if call.id == "list" {
+				name = "list_skill"
+			}
 			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":"Skill","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", call.id, call.arguments)
+			_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", call.id, name, call.arguments)
 			return
 		}
 		answer(w, "done")
@@ -123,6 +128,9 @@ exit 3`,
 	seen := latest.Load()
 	if strings.Contains(seen.system, "alpha: ") || !strings.Contains(seen.system, "beta: Beta skill.") {
 		t.Fatalf("system prompt = %s", seen.system)
+	}
+	if strings.Contains(seen.results["list"], "alpha:") {
+		t.Fatal("disabled skill listed")
 	}
 	for _, call := range calls {
 		if result := seen.results[call.id]; !strings.Contains(result, call.want) || strings.Contains(result, "outside-marker") {

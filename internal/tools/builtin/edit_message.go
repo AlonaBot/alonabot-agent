@@ -11,7 +11,7 @@ import (
 )
 
 // EditMessageToolName 固定原地编辑的模型名称。
-const EditMessageToolName = "EditMessage"
+const EditMessageToolName = "edit_message"
 
 var editMessageTool = messageTool{
 	spec:         toolapi.OperationSpec{Name: "agent/edit_message", Description: "Edit a message", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.Write},

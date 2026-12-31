@@ -75,7 +75,7 @@ func (s *Context) Build(model *models.Model, prefix, suffix []provider.Message, 
 	}
 	messages = s.appendInput(messages, suffix)
 	if restored != "" {
-		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Loaded tools for CallDeferred]" + restored})
+		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Loaded tools for call_tool]" + restored})
 	}
 	if s.WorkingSummary != "" {
 		messages = append(messages, provider.Message{Role: provider.RoleUser, Content: "[Earlier tool activity]\n" + s.WorkingSummary})

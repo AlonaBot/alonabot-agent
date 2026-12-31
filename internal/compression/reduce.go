@@ -167,7 +167,7 @@ func (s *Context) fitToolImages(model *models.Model, current provider.Request, b
 		}
 		for keep := len(batch.Images) - 1; keep >= 0; keep-- {
 			working[i].Images = batch.Images[:keep]
-			working[i].Content = text + fmt.Sprintf("Sent first %d of %d images in successful ViewImage order. Remaining images unseen. Request fewer or smaller images.", keep, len(batch.Images))
+			working[i].Content = text + fmt.Sprintf("Sent first %d of %d images in successful view_image order. Remaining images unseen. Request fewer or smaller images.", keep, len(batch.Images))
 			if s.agent.Estimate(model, current) <= budget {
 				return true
 			}

@@ -15,7 +15,7 @@ const toolSearchPageSize = 5
 
 // EnableSearch 在有延迟工具时登记搜索和转发入口，目录负责跟踪本轮加载状态。
 func EnableSearch(c *tools.Catalog) {
-	search := tools.NewLocal(tools.SearchToolsName, provider.Tool{
+	search := tools.NewLocal(tools.SearchOperation, provider.Tool{
 		Name:        tools.SearchToolsName,
 		Description: "First step for unloaded tools. Load definitions without executing them. Use select:Name1,Name2 for exact names or original_name, keywords (English or Chinese) to search, and +term to require a match. Use * or an empty query to browse. Follow next_cursor with the same query; max_results controls page size. Reuse loaded definitions while retained in history and still permitted.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"cursor":{"type":"string"},"max_results":{"type":"integer","minimum":1}},"required":["query"],"additionalProperties":false}`),
@@ -42,7 +42,7 @@ func EnableSearch(c *tools.Catalog) {
 	})
 	invoke := tools.Tool{Definition: provider.Tool{
 		Name:        tools.CallDeferredName,
-		Description: `Execute a previously loaded tool. A directory entry alone will fail. You MUST first obtain its input_schema from ToolSearch or the loaded tools list. Pass the returned name and encode the matching JSON object as a string in arguments.`,
+		Description: `Execute a previously loaded tool. A directory entry alone will fail. You MUST first obtain its input_schema from search_tool or the loaded tools list. Pass the returned name and encode the matching JSON object as a string in arguments.`,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"string"}},"required":["name","arguments"],"additionalProperties":false}`),
 	}, Forward: decodeDeferred}
 	c.EnableSearch(search, invoke)

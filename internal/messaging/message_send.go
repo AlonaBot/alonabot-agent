@@ -225,7 +225,7 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 	}
 	for _, format := range r.description.Formats {
 		if format.Name == part.Type && format.Status == message.SupportUnsupported {
-			return nil, "", errcode.InvalidArgument.Errorf("format %s is unsupported; consult GetMessageFormat", part.Type)
+			return nil, "", errcode.InvalidArgument.Errorf("format %s is unsupported; consult get_message_format", part.Type)
 		}
 	}
 
@@ -358,7 +358,7 @@ func (r *Round) messageSegment(part messagePart, raw json.RawMessage, uploads ma
 				return contractmessage.Extension(format.AdapterID, format.Name, part.Version, part.Payload), format.Description, nil
 			}
 		}
-		return nil, "", errcode.InvalidArgument.New("unknown format/version; use GetMessageFormat to discover declared formats")
+		return nil, "", errcode.InvalidArgument.New("unknown format/version; use get_message_format to discover declared formats")
 	}
 }
 

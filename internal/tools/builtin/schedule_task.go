@@ -21,7 +21,7 @@ var scheduleTaskTool = declaration[taskBinding]{
 
 func bindScheduleTask(spec toolapi.OperationSpec, binding taskBinding) tools.Tool {
 	return tools.NewLocal(spec.Name, provider.Tool{
-		Name:        "ScheduleTask",
+		Name:        "schedule_task",
 		Description: fmt.Sprintf("Schedule a future agent turn for this chat. Requires an interactive Core Admin. Provide prompt and exactly one trigger: at (RFC 3339), interval_seconds (at least %d), or cron (five fields). Set timezone only with cron.", tasks.MinimumIntervalSeconds),
 		InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"name":{"type":"string","description":"Short title shown in the task list, in the user's language."},"prompt":{"type":"string"},"at":{"type":"string","description":"RFC 3339 time; omit or use an empty string when unused."},"interval_seconds":{"type":"integer","description":"At least %[1]d seconds when used; omit or use 0 when unused.","anyOf":[{"const":0},{"minimum":%[1]d}]},"cron":{"type":"string","description":"Five-field cron expression; omit or use an empty string when unused."},"timezone":{"type":"string","description":"IANA timezone for cron only; omit or use an empty string for the configured Agent timezone, or UTC when none is configured."}},"required":["prompt"],"additionalProperties":false}`, tasks.MinimumIntervalSeconds)),
 	}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (string, error) {

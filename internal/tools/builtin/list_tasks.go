@@ -16,7 +16,7 @@ var listTasksTool = declaration[taskBinding]{
 
 func bindListTasks(spec toolapi.OperationSpec, binding taskBinding) tools.Tool {
 	return tools.NewLocal(spec.Name, provider.Tool{
-		Name:        "ListTasks",
+		Name:        "list_tasks",
 		Description: "List scheduled agent tasks for this chat, including their next run time and trigger.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (string, error) {
