@@ -124,13 +124,6 @@ func (s *Service) FollowUpTarget(c *sdk.CommandContext, action string) (*Run, er
 
 // CommandAvailable 保留直接输入时的空状态回复，菜单只展示当前可用的操作。
 func (s *Service) CommandAvailable(c *sdk.CheckContext, action string) (bool, error) {
-	if action == StatusCommand {
-		if c.Caller() == "" {
-			return true, nil
-		}
-		state, _, _, err := s.OwnTask(c)
-		return state.Task.RunID != "", err
-	}
 	target, queued, ok, err := s.resolveControl(c, action)
 	if target == nil && (action == StopCommand || action == QueueCommand || action == BusyCommand && queued == 0) {
 		return c.Caller() == "", err

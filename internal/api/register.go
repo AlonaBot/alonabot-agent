@@ -22,6 +22,7 @@ type RPC struct {
 type Administration struct {
 	Models interface {
 		modelAdministration
+		ProviderOptions(context.Context, options.Query) (options.Page, error)
 		Models(context.Context, options.Query) (options.Page, error)
 	}
 	Personas interface {
@@ -41,6 +42,7 @@ func Register(p *sdk.Plugin, services RPC, pages Administration) {
 	RegisterRuns(p, services.Runs, services.History)
 	RegisterModels(p, services.Generate, services.Models)
 	RegisterModelHTTP(p, pages.Models)
+	p.ConfigOptions(models.ProvidersServiceName, pages.Models.ProviderOptions)
 	p.ConfigOptions(models.ModelsServiceName, pages.Models.Models)
 	const personaOptions = "personas"
 	p.ConfigOptions(personaOptions, pages.Personas.PersonaOptions)

@@ -165,7 +165,7 @@ func (s *Service) OwnTask(c ControlActor) (TaskState, string, int, error) {
 	defer s.mutex.Unlock()
 	r, n := s.selectTargetAndCountQueued(c, key, StatusCommand)
 	if r == nil {
-		return TaskState{}, "", 0, nil
+		return TaskState{}, key, 0, nil
 	}
 	if r.Stage() == flow.Queued {
 		n--

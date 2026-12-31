@@ -14,7 +14,10 @@ import (
 // TestIdleCommands 经 Core 派发验证缺失默认人格时仍可启动并回复空闲命令。
 func TestIdleCommands(t *testing.T) {
 	chat := startAgent(t, `{"default_persona":"missing"}`, "message.send").group("idle", "member")
-	for _, command := range []string{"/status", "/stop", "/queue", "/busy"} {
+	if reply := singleText(t, chat.say("/status")); !strings.Contains(reply, "Status: Idle") || !strings.Contains(reply, "History messages: 0") || !strings.Contains(reply, "estimate unavailable") {
+		t.Fatalf("idle status=%q", reply)
+	}
+	for _, command := range []string{"/stop", "/queue", "/busy"} {
 		t.Run(command[1:], func(t *testing.T) {
 			if reply := singleText(t, chat.say(command)); !strings.Contains(reply, "no running") {
 				t.Errorf("idle reply=%q", reply)

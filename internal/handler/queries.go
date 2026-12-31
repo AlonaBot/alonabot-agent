@@ -38,24 +38,22 @@ func replyCompaction(c *sdk.ContinuationContext, result conversation.Compaction)
 func (a HistoryCommands) status(c *sdk.CommandContext) error {
 	c.StopPropagation()
 
-	// 1. 没有本人任务时只展示空状态。
+	// 1. 读取会话历史及本人任务快照。
 	state, err := a.Status(c)
 	if err != nil {
 		return err
 	}
 	task := state.Task
-	if task.RunID == "" {
-		return reply.Markdown(c, c.T("agent.status.none"))
-	}
 
 	// 2. 标注用量来源和模型回退。
 	model := reply.InlineCode(state.ActualProvider + "/" + task.Model)
 	contextLabel := "agent.status.input"
 	levelText := thinkingLevelMarkdown(c, state.Level)
 	if task.Model == "" {
-		model = reply.Escape(c.T("agent.status.pending"))
+		model = reply.InlineCode(task.TargetProvider + "/" + task.TargetModel)
 		contextLabel = "agent.status.history"
 		if !state.HistoryEstimated {
+			model = reply.Escape(c.T("agent.status.pending"))
 			levelText = reply.Escape(c.T("agent.status.pending"))
 			contextLabel = ""
 		}
@@ -76,9 +74,19 @@ func (a HistoryCommands) status(c *sdk.CommandContext) error {
 	} else {
 		contextText = c.T(contextLabel, "used", compactTokens(c.T, state.Estimated), "limit", limit, "percentage", percentage)
 	}
-	return reply.Markdown(c, c.T("agent.status.current",
-		"run", reply.InlineCode(task.RunID), "phase", reply.Escape(c.T("agent.phase."+task.Stage)), "model", model,
-		"count", strconv.Itoa(state.Queued), "level", levelText, "context", contextText))
+	phase := c.T("agent.status.idle")
+	persona := c.Config().String(config.DefaultPersonaKey)
+	if persona == "" {
+		persona = c.T("agent.status.unset")
+	}
+	if task.RunID != "" {
+		phase = c.T("agent.phase." + task.Stage)
+	}
+	overview := c.T("agent.status.current", "phase", reply.Escape(phase), "model", model, "persona", reply.InlineCode(persona), "messages", strconv.Itoa(state.Messages), "level", levelText, "context", contextText)
+	if task.RunID != "" {
+		overview += "\n\n" + c.T("agent.status.task", "run", reply.InlineCode(task.RunID), "count", strconv.Itoa(state.Queued))
+	}
+	return reply.Markdown(c, overview)
 }
 
 // compactTokens 按当前翻译选择计数单位，百分比另用原始估算量计算。
