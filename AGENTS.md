@@ -17,10 +17,11 @@
 7. 有含义的数值和字符串写成命名常量，同一个值只定义一次。
 8. 每包保留一份包文档，多文件包列“包的组成”。导出声明必写文档注释。私有函数和方法须写明名称与签名未表达的调用责任、状态归属、并发、顺序、错误语义或业务约束，简单且无额外约束时可省略。声明注释以标识符开头，多阶段流程用平铺编号说明目的，分支原因写在对应代码旁。
 9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](https://github.com/AlonaBot/AlonaBot/blob/main/docs/standards/compatibility.md#版本与兼容性)维护。
-10. 主路径集成测试及专用设施放在同一模块的 `tests/`，包内测试留在所属包。只提交覆盖主路径的集成测试，单元与回归测试写在 `*_local_test.go`，不提交。
+10. 只提交覆盖主路径的集成测试。`tests/` 通过公开入口验证行为，单元与局部回归验证放 `*_local_test.go`，见[测试规范](docs/standards/tests.md)。
 11. 工具可见性使用 `VisibilityAlways` / `VisibilityDeferred`；模型名称采用共享契约规定的可读形式，Core 操作策略键保持原值。
 12. 所有工具通过统一执行入口记录安全摘要与实际状态；参数摘要最多 200 rune，结果摘要最多 300 rune；协议私有重放载荷只保留在当前轮次。
 13. 审查受影响的完整函数和文件。主流程保持同一抽象层级，分开长期依赖、本轮状态与单次输入。按状态归属和决策职责处理过多参数、重复判断与多层转发，复杂度指标只用于定位问题。
+14. 交互对话、插件轮次、定时任务和独立 Run 共用 `execution.Executor`。入口提供本次执行所需的操作，阶段转换由 `execution.State` 决定。跨模块业务通过消费方定义的窄接口或函数注入，纯函数和契约值可直接使用。
 
 ## 先读什么
 
@@ -28,14 +29,14 @@
 | --- | --- | --- |
 | 开发或修改 Agent 组件 | [alonabot-agent-develop](.agents/skills/alonabot-agent-develop/SKILL.md) | 核对状态所有者、依赖边及受影响入口的运行结果 |
 | 选择验证范围或复现故障 | [alonabot-agent-test](.agents/skills/alonabot-agent-test/SKILL.md) | 列出已运行命令、平台和未覆盖的外部行为 |
-| 审查 Agent 分支或 PR | [alonabot-agent-review](.agents/skills/alonabot-agent-review/SKILL.md) | 按严重性给出文件位置、触发条件、影响和修复建议 |
+| 审查 Agent 分支或 PR | [审查重点](REVIEW.md)、[alonabot-agent-review](.agents/skills/alonabot-agent-review/SKILL.md) | 按严重性给出文件位置、触发条件、影响和修复建议 |
 | 维护双语文档和项目技能 | [alonabot-agent-docs](.agents/skills/alonabot-agent-docs/SKILL.md) | 检查双语对应、相对链接、锚点、图片及技能入口 |
 | 准备提交、PR 或发行检查 | [alonabot-agent-pr](.agents/skills/alonabot-agent-pr/SKILL.md) | 记录检查结果和未运行项，按明确授权执行远程操作 |
 | 了解项目与状态所有者 | [按任务定位](docs/development/README.md#按任务定位)、[模块地图](docs/architecture/modules.md) | 改动归属明确，锁与连接有唯一所有者 |
 | 新增或调整跨包调用 | [依赖方向](docs/architecture/dependencies.md) | 依赖表与实际 import 一致，无循环依赖 |
 | 工具、提示词与历史 | [术语表](CONTEXT.md) | 常驻可见性、操作键及序列化兼容 |
 | 编码与注释 | [编码规范](docs/standards/README.md)、[Core 注释规范](https://github.com/AlonaBot/AlonaBot/blob/main/docs/standards/comments.md) | 对照实现与调用方核实注释中的保证，commentcheck 零错误 |
-| 修改测试与构建 | [开发指南](docs/development/verification.md) | 集成主路径及所需平台验证有实际结果 |
+| 修改测试与构建 | [测试规范](docs/standards/tests.md)、[验证改动](docs/development/verification.md) | 集成主路径及所需平台验证有实际结果 |
 | 修改公开文档 | [使用指南](docs/README.zh-CN.md)及英文对应页 | 中英行为同步，维护知识单一来源 |
 
 ## 开发入口

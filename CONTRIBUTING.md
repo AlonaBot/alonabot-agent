@@ -6,7 +6,7 @@ Follow the current [Core contribution process and coding rules](https://github.c
 
 Use Simplified Chinese for code comments, internal maintenance notes, and commit messages; keep logs, errors, identifiers, and CLI output in English. Provide public usage and developer guides in English and Simplified Chinese.
 
-The Core rules also govern naming, boundary validation, errors, compatibility, and test submission. Commit integration tests for real entry points; keep temporary unit and SDK boundary checks local. State added test lines and local results in the PR. Redact credentials and real user data; use the [private security channel](https://github.com/AlonaBot/AlonaBot/security/advisories/new) for vulnerabilities and [Discussions](https://github.com/AlonaBot/AlonaBot/discussions) for usage questions.
+Follow Core rules for naming, boundary validation, errors and compatibility. Follow the Agent [testing rules](docs/standards/tests.md) for submissions. Commit integration tests for main flows and keep unit and focused regression checks local. State added test lines and local results in the PR. Redact credentials and real user data; use the [private security channel](https://github.com/AlonaBot/AlonaBot/security/advisories/new) for vulnerabilities and [Discussions](https://github.com/AlonaBot/AlonaBot/discussions) for usage questions.
 
 ## Submit a PR
 
@@ -22,7 +22,7 @@ Run `git config --local core.hooksPath .githooks` at the repository root to enab
 
 ## Component differences
 
-The public entry is `agent.go`; implementation lives in `internal/agent/`. Preserve public import paths and update the generator source before regenerating resources.
+Preserve the public import path for [agent.New()](agent.go). Start at [app.Setup](internal/app/setup.go) and use the [module map](docs/architecture/modules.md) to locate the domain packages under `internal/`. Check the affected entry points against the [review checklist](REVIEW.md).
 
 The SDK version is pinned in `go.mod`; Dependabot checks daily and opens `build(deps): 升级 AlonaBot SDK` PRs to upgrade it.
 
@@ -48,18 +48,18 @@ The existing GORM dependency uses upstream releases pinned in `go.mod`.
 ## Run in a terminal
 
 ```fish
-go run ./cmd/alonabot-agent
+alonabot run . --console
 ```
 
 Type `/new` to see `Conversation cleared.` in the terminal. Press Ctrl-C to stop. Core stores local state in `data/` under the working directory. To use `/ask hello`, create `data/plugins/alonabot-agent-official/config.json` before startup. Use [the Agent schema](plugin_config_schema.json) to configure a Provider in `providers`, add a chat model in `models`, and set its name as `chat_model`.
 
-The command starts Core and the Agent in one process with `embedded.New().Plugin(agent.New()).Console().Run()`. A Go host can register the same `agent.New()` with `embedded.New().Plugin(agent.New()).Start(ctx)`. Both load the embedded manifest, configuration schema, translations, and assets through `component.FromFS`. For release packages, `alonabot pack` generates a component entry point and gives CLI-injected project resources precedence.
+The CLI builds the Agent from the project manifest and starts Core with the console enabled. Run `alonabot check .` to validate resources or `alonabot test .` to check startup and shutdown offline. Use `alonabot build ./cmd/alonabot-agent` to build the embedded terminal application with its assets and extension pages.
 
 ## SDK callback types
 
-Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext` via `p.OnMessage()`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Register model RPCs with `p.RPC` or `p.RPCStream` and AI hooks with the phase-specific methods such as `p.BeforeAgentRequest()` and `p.AfterAgentRun()`. Register tools with `p.Tool(name).Description(description).Handle(handler)` and routes with `p.HTTP(method, path).Handle(handler)`. The memory tool and private RPC share trusted identity checks and transaction handling. Build gopls with Go 1.27 or newer so it recognizes generic methods.
+Commands use `sdk.CommandContext`, new-message handlers use `sdk.MessageContext` via `p.OnMessage()`, scheduled tasks use `sdk.TaskContext`, and conversations use `sdk.ContinuationContext`. Register model RPCs with `p.RPC` or `p.RPCStream` and AI hooks with the phase-specific methods such as `p.BeforeAgentRequest()` and `p.AfterAgentRun()`. Register tools with `p.Tool(name).Description(description).Handle(handler)` and routes with `p.HTTP(method, path).Handle(handler)`. Build gopls with Go 1.27 or newer so it recognizes generic methods.
 
-In integration tests, register the plugin and its configuration with `plugintest.New(t).Plugin(p).Config(p, configuration).Start()`. In a command argument struct, use a pointer for an optional value and an `arg` tag for its usage name, such as `arg:"name"` on `Name *string`.
+Use the [shared test harness](tests/harness_test.go) to drive `agent.New()` through Core and the SDK Session. Keep `tests/` independent of Agent internal packages. In a command argument struct, use a pointer for an optional value and an `arg` tag for its usage name, such as `arg:"name"` on `Name *string`.
 
 ## Verify a change
 
@@ -82,7 +82,7 @@ end
 alonabot check .
 ```
 
-Core serves the static entries declared in `plugin.yaml` from `internal/pages/assets`. WebUI passes the selected page ID to `pages.js` through `data-page`. Check relative assets and `window.AlonaBot` requests in the WebUI sandbox.
+Core serves the static entries declared in `plugin.yaml` from `internal/pages/assets`. Check HTTP routes and permissions in the [API package](internal/api/). WebUI passes the selected page ID to `pages.js` through `data-page`. Check relative assets and `window.AlonaBot` requests in the WebUI sandbox.
 
 This repository has no `go:generate` entry; edit the owned resources directly.
 
@@ -91,7 +91,7 @@ For documentation and GitHub metadata, check the changed links, YAML and scripts
 ## Source map
 
 - `agent.go`: public construction entry
-- `internal/handler/`: component assembly; see the [module map](docs/architecture/modules.md) for domain packages
+- `internal/app/` wires each instance. `internal/handler/` registers commands and `internal/event/` handles messages and buttons. See the [module map](docs/architecture/modules.md).
 - `CONTEXT.md` and `docs/`: glossary, architecture, concepts, development guide and coding standards (in Chinese)
 - `plugin.yaml`: component identity and packaging
 - `internal/provider/`: provider interfaces, protocol strategies, and shared HTTP transport

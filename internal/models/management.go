@@ -10,13 +10,12 @@ import (
 	"image/color"
 	"image/png"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
-	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -33,47 +32,55 @@ const (
 //go:embed testdata/model_test.wav
 var modelTestWAV []byte
 
-type modelDiscoveryRequest struct {
+// DiscoveryInput 指定已配置供应商或本次发现所用的显式连接。
+type DiscoveryInput struct {
 	Provider string            `json:"provider"`
 	Protocol provider.Protocol `json:"protocol"`
 	BaseURL  string            `json:"base_url"`
 	APIKey   string            `json:"api_key"`
 }
 
-type discoveredModel struct {
+// DiscoveredModel 保留远端模型标识及推断出的类型。
+type DiscoveredModel struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 }
 
-type modelDiscoveryResponse struct {
+// Discovery 包含上游返回的模型及目录下载状态。
+type Discovery struct {
 	CatalogPending bool              `json:"catalog_pending"`
-	Models         []discoveredModel `json:"models"`
+	Models         []DiscoveredModel `json:"models"`
 	Description    string            `json:"description,omitempty"`
 }
 
-type modelTestResponse struct {
+// ProbeResult 记录单次探测耗时与可公开的失败说明。
+type ProbeResult struct {
 	OK          bool   `json:"ok"`
 	DurationMS  int64  `json:"duration_ms"`
 	Description string `json:"description,omitempty"`
 }
 
+// discoveryFailure 保留探测原错，向管理端仅提供可公开的分类说明。
+type discoveryFailure struct{ cause error }
+
+// Error 返回探测失败的可公开说明。
+func (e discoveryFailure) Error() string { return modelProbeError(e.cause, "Model discovery") }
+
+// Unwrap 保留探测请求的错误链。
+func (e discoveryFailure) Unwrap() error { return e.cause }
+
 // DiscoverModels 按配置名或显式连接返回上游模型及建议类别。后台复用上游列表同步能力。
-func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
-	var request modelDiscoveryRequest
-	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
-		return
-	}
+func (a *Registry) DiscoverModels(ctx context.Context, request DiscoveryInput) (Discovery, error) {
+	// 1. 已配置的供应商复用连接，显式连接由本次探测释放。
 	var strategy provider.Provider
 	var selected *Provider
 	if request.Provider != "" {
 		if request.Protocol != "" || request.BaseURL != "" || request.APIKey != "" {
-			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Specify a provider name or a connection, not both.")
-			return
+			return Discovery{}, errcode.InvalidArgument.New("Specify a provider name or a connection, not both.")
 		}
 		selected = a.provider(request.Provider)
 		if selected == nil {
-			agenthttpapi.WriteModelError(w, http.StatusNotFound, "Unknown configured provider.")
-			return
+			return Discovery{}, errcode.NotFound.New("Unknown configured provider.")
 		}
 		strategy = selected.strategy
 	} else {
@@ -83,24 +90,23 @@ func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 		defer client.CloseIdleConnections()
 		strategy, err = newProviderStrategy(request.Protocol, connection, client)
 		if errors.Is(err, errUnsupportedProtocol) {
-			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Provide a supported provider protocol.")
-			return
+			return Discovery{}, errcode.InvalidArgument.New("Provide a supported provider protocol.")
 		}
 		if err != nil {
-			agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Provide an HTTP(S) base URL without credentials, query or fragment.")
-			return
+			return Discovery{}, errcode.InvalidArgument.New("Provide an HTTP(S) base URL without credentials, query or fragment.")
 		}
 	}
+
+	// 2. 复用本次上游列表同步能力，不等待后台目录下载。
 	<-a.capabilities.ready
 	order := a.capabilities.sequence.Add(1)
 	file := a.capabilities.readCatalog()
 	d := a.updateCatalog(file)
-	ids, description, err := strategy.ListModels(r.Context())
+	ids, description, err := strategy.ListModels(ctx)
 	if err != nil {
-		agenthttpapi.WriteModelError(w, http.StatusBadGateway, modelProbeError(err, "Model discovery"))
-		return
+		return Discovery{}, discoveryFailure{cause: err}
 	}
-	response := modelDiscoveryResponse{Models: make([]discoveredModel, 0, len(ids)), Description: description}
+	response := Discovery{Models: make([]DiscoveredModel, 0, len(ids)), Description: description}
 	if selected != nil {
 		for _, m := range a.catalog {
 			if m.Provider == selected {
@@ -117,6 +123,8 @@ func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 			response.CatalogPending = true
 		}
 	}
+
+	// 3. 根据现有目录与模型名推断模型类别。
 	types := map[string]string{}
 	if file != nil {
 		if err := file.scan(func(v catalogVendor) bool { collectTypes(types, v); return true }); err != nil {
@@ -125,9 +133,9 @@ func (a *Registry) DiscoverModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, entry := range ids {
-		response.Models = append(response.Models, discoveredModel{ID: entry.ID, Type: discoveryType(types, entry.ID)})
+		response.Models = append(response.Models, DiscoveredModel{ID: entry.ID, Type: discoveryType(types, entry.ID)})
 	}
-	agenthttpapi.WriteModelJSON(w, http.StatusOK, response)
+	return response, nil
 }
 
 // inferModelType 根据远端模型标识判断发现列表中的建议类别。
@@ -150,82 +158,68 @@ func inferModelType(id string) string {
 }
 
 // TestModel 对配置模型发起一次协议探测并返回耗时与安全结果。
-func (a *Registry) TestModel(w http.ResponseWriter, r *http.Request) {
-	var request struct {
-		Model string `json:"model"`
-	}
-	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
-		return
-	}
-	if request.Model == "" {
-		agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Provide a configured model name.")
-		return
-	}
-	selected := a.Model(request.Model)
+func (a *Registry) TestModel(ctx context.Context, name string) (ProbeResult, error) {
+	selected := a.Model(name)
 	if selected == nil {
-		agenthttpapi.WriteModelError(w, http.StatusNotFound, "Unknown configured model.")
-		return
+		return ProbeResult{}, errcode.NotFound.New("Unknown configured model.")
 	}
 	started := time.Now()
-	err := probeModel(r.Context(), selected, selected.Provider.strategy)
-	response := modelTestResponse{OK: err == nil, DurationMS: time.Since(started).Milliseconds()}
+	err := probeModel(ctx, selected, selected.Provider.strategy)
+	response := ProbeResult{OK: err == nil, DurationMS: time.Since(started).Milliseconds()}
 	if err != nil {
 		response.Description = modelProbeError(err, "Model test")
 	}
-	agenthttpapi.WriteModelJSON(w, http.StatusOK, response)
+	return response, nil
+}
+
+// KeyProbe 标明被探测密钥的序号，不携带密钥值。
+type KeyProbe struct {
+	KeyIndex int `json:"key_index"`
+	ProbeResult
+}
+
+// ProviderProbes 保留实际选用的模型和每个密钥的独立结果。
+type ProviderProbes struct {
+	Model   string     `json:"model"`
+	Results []KeyProbe `json:"results"`
 }
 
 // TestProviderKeys 按配置顺序独立探测指定密钥或全部密钥，序号从 1 开始。
-func (a *Registry) TestProviderKeys(w http.ResponseWriter, r *http.Request) {
-	// 1. 显式指定时按名称选择，否则优先对话模型，再用首个模型。
-	var request struct {
-		Provider string `json:"provider"`
-		Model    string `json:"model"`
-		KeyIndex *int   `json:"key_index"`
-	}
-	if !agenthttpapi.DecodeModelRequest(w, r, &request) {
-		return
-	}
-	p := a.provider(request.Provider)
+func (a *Registry) TestProviderKeys(ctx context.Context, providerName, model string, index *int) (ProviderProbes, error) {
+	// 1. 未指定模型时优先对话模型，其次选用首个模型。
+	p := a.provider(providerName)
 	if p == nil {
-		agenthttpapi.WriteModelError(w, http.StatusNotFound, "Unknown configured provider.")
-		return
+		return ProviderProbes{}, errcode.NotFound.New("Unknown configured provider.")
 	}
-	if request.KeyIndex != nil && (*request.KeyIndex < 1 || *request.KeyIndex > len(p.keys)) {
-		agenthttpapi.WriteModelError(w, http.StatusBadRequest, "Invalid key index.")
-		return
+	if index != nil && (*index < 1 || *index > len(p.keys)) {
+		return ProviderProbes{}, errcode.InvalidArgument.New("Invalid key index.")
 	}
 	var selected *Model
 	for i := range a.catalog {
 		m := &a.catalog[i]
-		if m.Provider != p || request.Model != "" && request.Model != m.Name {
+		if m.Provider != p || model != "" && model != m.Name {
 			continue
 		}
 		if selected == nil || m.ModelType == config.ModelChat {
 			selected = a.Model(m.Name)
 		}
-		if request.Model != "" || m.ModelType == config.ModelChat {
+		if model != "" || m.ModelType == config.ModelChat {
 			break
 		}
 	}
 	if selected == nil {
-		agenthttpapi.WriteModelError(w, http.StatusNotFound, "No matching model for this provider.")
-		return
+		return ProviderProbes{}, errcode.NotFound.New("No matching model for this provider.")
 	}
 
 	// 2. 每个选中的密钥探测一次，返回模型名及各密钥的序号、成功状态和耗时。失败说明只含分类和可选的 HTTP 状态码。
-	type keyResult struct {
-		KeyIndex int `json:"key_index"`
-		modelTestResponse
-	}
-	var results []keyResult
+	var results []KeyProbe
 	for i, key := range p.keys {
-		if request.KeyIndex != nil && *request.KeyIndex != i+1 {
+		if index != nil && *index != i+1 {
 			continue
 		}
 		started := time.Now()
-		err := probeModel(r.Context(), selected, key.strategy)
-		result := keyResult{KeyIndex: i + 1, modelTestResponse: modelTestResponse{OK: err == nil, DurationMS: time.Since(started).Milliseconds()}}
+		err := probeModel(ctx, selected, key.strategy)
+		result := KeyProbe{KeyIndex: i + 1, ProbeResult: ProbeResult{OK: err == nil, DurationMS: time.Since(started).Milliseconds()}}
 		if err != nil {
 			report := provider.ClassifyError(err)
 			result.Description = string(report.Category)
@@ -235,10 +229,7 @@ func (a *Registry) TestProviderKeys(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, result)
 	}
-	agenthttpapi.WriteModelJSON(w, http.StatusOK, struct {
-		Model   string      `json:"model"`
-		Results []keyResult `json:"results"`
-	}{selected.Name, results})
+	return ProviderProbes{Model: selected.Name, Results: results}, nil
 }
 
 // probeModel 使用指定连接执行一次探测。目录构造时已核对各协议的模型能力。

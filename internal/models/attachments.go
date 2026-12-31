@@ -28,6 +28,11 @@ func (m *Model) AcceptsModality(modality string) bool {
 		modality == "audio" && (protocol == provider.OpenAI || protocol == provider.OpenAICompatible))
 }
 
+// AcceptsInline 判断候选模型能否按实际 MIME 直接发送非图片附件。
+func (m *Model) AcceptsInline(part provider.InlineAttachment) bool {
+	return m.AcceptsModality(part.Modality()) && (m.Provider.Protocol == provider.GeminiGenerateContent || part.ChatAudioFormat() != "")
+}
+
 // fitAttachments 只改本次尝试的副本，保留工具循环和下一候选所需的原件与占位。
 func (m *Model) fitAttachments(messages []provider.Message) ([]provider.Message, error) {
 	first := slices.IndexFunc(messages, func(msg provider.Message) bool { return len(msg.Inline) > 0 })
@@ -45,7 +50,7 @@ func (m *Model) fitAttachments(messages []provider.Message) ([]provider.Message,
 		target := &out[i]
 		if target.Ordered != nil {
 			for _, part := range target.Inline {
-				if !m.AcceptsModality(part.Modality()) || m.Provider.Protocol != provider.GeminiGenerateContent && part.ChatAudioFormat() == "" {
+				if !m.AcceptsInline(part) {
 					return nil, fmt.Errorf("%w: %s cannot encode %s", ErrUnsupportedInput, m.Name, part.MediaType)
 				}
 				remaining -= len(part.Bytes)
@@ -59,7 +64,7 @@ func (m *Model) fitAttachments(messages []provider.Message) ([]provider.Message,
 		for _, part := range messages[i].Inline {
 			marker := part.Marker
 			switch {
-			case !m.AcceptsModality(part.Modality()) || m.Provider.Protocol != provider.GeminiGenerateContent && part.ChatAudioFormat() == "":
+			case !m.AcceptsInline(part):
 				marker += " (model unsupported)"
 			case len(part.Bytes) > remaining:
 				marker += " (too large)"

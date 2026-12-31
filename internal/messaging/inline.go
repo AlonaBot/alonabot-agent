@@ -26,13 +26,7 @@ func (input *conversationInput) inlineMarker(ctx context.Context, at, segment st
 	if source.Incoming == nil || source.Incoming.Readability != message.Readable {
 		return marker + " (read failed)"
 	}
-	reader, err := media.Open(ctx, source)
-	part := provider.InlineAttachment{Marker: marker}
-	var reason string
-	if err == nil {
-		reason, err = input.readInline(reader, &part)
-		err = errors.Join(err, reader.Close())
-	}
+	reason, err := input.retainInline(ctx, source, marker)
 	if err != nil {
 		slog.Warn("Agent could not read an inline attachment", "path", at, "error", turnImageError(source, err))
 		return marker + " (read failed)"
@@ -40,9 +34,23 @@ func (input *conversationInput) inlineMarker(ctx context.Context, at, segment st
 	if reason != "" {
 		return marker + " (" + reason + ")"
 	}
+	return marker
+}
+
+// retainInline 读完并关闭媒体流后才计入额度。格式或额度限制交给各输入入口决定如何展示。
+func (input *conversationInput) retainInline(ctx context.Context, source message.MediaSource, marker string) (string, error) {
+	reader, err := media.Open(ctx, source)
+	if err != nil {
+		return "", err
+	}
+	part := provider.InlineAttachment{Marker: marker}
+	reason, err := input.readInline(reader, &part)
+	if err = errors.Join(err, reader.Close()); err != nil || reason != "" {
+		return reason, err
+	}
 	input.inlineUsed += len(part.Bytes)
 	input.Inline = append(input.Inline, part)
-	return marker
+	return "", nil
 }
 
 // http.DetectContentType 只看前 512 字节，Ogg 和 WebM 的编码标识可能更靠后，探测窗口取 8 KiB。

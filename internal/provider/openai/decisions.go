@@ -2,7 +2,6 @@ package openai
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,12 +14,6 @@ import (
 )
 
 const predicate = "predicate"
-
-// singleUsage 保留转写、重排和决策响应中的可选计数。
-type singleUsage struct {
-	Input  *int `json:"input_tokens"`
-	Output *int `json:"output_tokens"`
-}
 
 type namedAnswer struct {
 	decision.Answer
@@ -48,24 +41,14 @@ func (c *singleCalls) Decide(ctx context.Context, model string, input provider.M
 	return answers, usage.tokens(), err
 }
 
-func (usage singleUsage) tokens() *provider.Usage {
-	if usage.Input == nil && usage.Output == nil {
-		return nil
-	}
-	return &provider.Usage{InputTokens: usage.Input, OutputTokens: usage.Output}
-}
-
 // systemOne 保留问题名，缺少说明的选项在 criteria 里编码为 null。
 func (c *singleCalls) systemOne(ctx context.Context, model string, input provider.Message, questions map[string]decide.Question, usage *singleUsage) (map[string]decide.Answer, error) {
-	var state any = input.Content
-	if input.State != nil {
-		state = input.State
-	}
+	state := input.DecisionInput()
 	if len(input.Images) > 0 {
 		var parts []map[string]any
 		for _, b := range input.Blocks() {
 			if part := b.Media; part != nil {
-				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:" + part.MediaType + ";base64," + base64.StdEncoding.EncodeToString(part.Bytes)}})
+				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": part.DataURL()}})
 			} else {
 				parts = append(parts, map[string]any{"type": "text", "text": b.Text})
 			}

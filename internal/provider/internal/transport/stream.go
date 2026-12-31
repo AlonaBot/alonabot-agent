@@ -100,3 +100,17 @@ func TokenCount(field interface{ Valid() bool }, value int64) *int {
 	}
 	return new(int(value))
 }
+
+// TokenTotal 将已报告的附加计数计入基础值。缺少基础计数时总量仍未知。
+func TokenTotal(base *int, extras ...*int) *int {
+	if base == nil {
+		return nil
+	}
+	total := *base
+	for _, count := range extras {
+		if count != nil {
+			total += *count
+		}
+	}
+	return &total
+}

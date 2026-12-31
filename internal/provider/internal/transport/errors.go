@@ -100,11 +100,7 @@ func (c *Connection) RequestError(err error, beforeResponse bool) error {
 
 // DescribeError 提取字符串或对象形式的 Provider 错误说明并复用凭据脱敏。
 func (c *Connection) DescribeError(raw json.RawMessage) string {
-	message := providerErrorMessage(raw)
-	if message == "" {
-		return ""
-	}
-	return ": " + c.redact(message)
+	return c.ErrorMessage(providerErrorMessage(raw))
 }
 
 // providerErrorMessage 从字符串或对象形式的上游错误字段读取说明。

@@ -19,6 +19,18 @@ type ModelPage struct {
 	NextPageToken string `json:"nextPageToken"`
 }
 
+// ListedModels 按协议指定的标识提取能力，空列表是有效响应，缺失列表则拒绝整页。
+func ListedModels(entries []ModelEntry, next string, identify func(ModelEntry) string) ([]ListedModel, string, error) {
+	if entries == nil {
+		return nil, "", ErrMissingModelList
+	}
+	models := make([]ListedModel, len(entries))
+	for i, entry := range entries {
+		models[i] = entry.Listed(identify(entry))
+	}
+	return models, next, nil
+}
+
 // ListModels 读取全部模型页。首页不支持列表时返回空列表和说明，任一页失败时返回错误并丢弃已读结果。
 func (c *Connection) ListModels(ctx context.Context, path, cursorKey string, modelIDs func(ModelPage) ([]ListedModel, string, error)) ([]ListedModel, string, error) {
 	endpoint := c.Endpoint(path)

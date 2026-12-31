@@ -31,7 +31,7 @@ func (r *Round) AttachmentImage(name string) (provider.Image, error) {
 	if !ok {
 		return provider.Image{}, errcode.InvalidArgument.Errorf("attachment %q is unavailable in this round", name)
 	}
-	image, err := readTurnImage(r.context, source)
+	image, err := r.reader.readTurnImage(r.context, source)
 	if err != nil {
 		return provider.Image{}, fmt.Errorf("read attachment %q: %w", name, err)
 	}

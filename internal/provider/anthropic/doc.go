@@ -2,6 +2,6 @@
 //
 // # 包的组成
 //
-// `anthropic.go` 定义 [AnthropicProvider]，管理 Anthropic SDK 连接、流式调用和模型发现。
+// `anthropic.go` 管理 SDK 连接、请求和模型分页。`stream.go` 组装内容块并合并累计用量。
 // `convert.go` 编码消息与工具参数，并映射停止原因。
 package anthropic

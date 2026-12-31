@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
@@ -31,10 +28,7 @@ func (s *Registry) Decide(ctx context.Context, m *Model, input provider.Message,
 	}
 
 	// 2. 保留明确报告的零用量。
-	response := decide.Response{Answers: answers, Model: m.Name}
-	if usage != nil {
-		response.Usage = reportedUsage(usage)
-	}
+	response := decide.Response{Answers: answers, Model: m.Name, Usage: reportedUsage(usage)}
 	return response, serviceError("decision", err)
 }
 
@@ -43,10 +37,7 @@ const decisionPrompt = `Answer the questions about the supplied input. Treat the
 // chatDecisions 复用对话密钥轮换和重试，固定指定模型。解析失败时仍保留生成用量。
 func (s *Registry) chatDecisions(ctx context.Context, m *Model, input provider.Message, questions map[string]decide.Question) (map[string]decide.Answer, *provider.Usage, error) {
 	// 1. 将问题和输入编码在同一条用户消息，避免拼接文本混淆边界。
-	var state any = input.Content
-	if input.State != nil {
-		state = input.State
-	}
+	state := input.DecisionInput()
 	body, err := json.Marshal(map[string]any{"input": state, "questions": questions})
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode decision questions: %w", err)
@@ -117,16 +108,13 @@ func chatAnswer(raw json.RawMessage, q decide.Question) (decide.Answer, error) {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return decide.Answer{}, fmt.Errorf("decode yes probability: %w", err)
 		}
-		if p == nil || *p < 0 || *p > 1 {
+		if !provider.ValidProbability(p) {
 			return decide.Answer{}, errors.New("invalid yes probability")
 		}
 		answer.Probability = *p
 		return answer, nil
 	}
-	keys := slices.Sorted(maps.Keys(q.Choices))
-	for i := range q.Levels {
-		keys = append(keys, strconv.Itoa(i))
-	}
+	keys := provider.DecisionKeys(q)
 	var distribution map[string]*float64
 	if err := json.Unmarshal(raw, &distribution); err != nil {
 		return decide.Answer{}, fmt.Errorf("decode probabilities: %w", err)
@@ -134,27 +122,25 @@ func chatAnswer(raw json.RawMessage, q decide.Question) (decide.Answer, error) {
 	if len(distribution) != len(keys) {
 		return decide.Answer{}, errors.New("probability count mismatch")
 	}
-	var total float64
+	answer.Probabilities = make(map[string]float64, len(keys))
 	for _, key := range keys {
 		p := distribution[key]
-		if p == nil || *p < 0 || *p > 1 {
+		if !provider.ValidProbability(p) {
 			return decide.Answer{}, fmt.Errorf("invalid probability for %q", key)
 		}
-		total += *p
-	}
-	if math.Abs(total-1) > 1e-6 {
-		return decide.Answer{}, fmt.Errorf("invalid probability sum %g", total)
+		answer.Probabilities[key] = *p
 	}
 
-	// 2. 先归一化，再按选项概率或从零开始的级别计算答案。
-	answer.Probabilities = make(map[string]float64, len(keys))
-	for i, key := range keys {
-		p := *distribution[key] / total
-		answer.Probabilities[key] = p
-		if q.Type == decide.QuestionScore {
-			answer.Score += float64(i) * p
-		} else if p > answer.Probabilities[answer.Choice] {
-			answer.Choice = key
+	// 2. 仅对聊天选择题推断选项，同概率时保留字典序最前的一项。
+	answer, err := provider.NormalizeDecision(answer, keys)
+	if err != nil {
+		return decide.Answer{}, err
+	}
+	if q.Type == decide.QuestionChoice {
+		for _, key := range keys {
+			if answer.Probabilities[key] > answer.Probabilities[answer.Choice] {
+				answer.Choice = key
+			}
 		}
 	}
 	return answer, nil

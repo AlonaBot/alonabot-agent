@@ -2,7 +2,7 @@
 //
 // # 包的组成
 //
-// `gemini.go` 定义 [GeminiProvider]，管理流式调用、模型发现和工具调用签名。
+// `gemini.go` 管理调用与模型分页。`stream.go` 交付有序媒体并保留工具调用签名。
 // `convert.go` 编码消息与函数声明，并定义流块的线格式。
-// `single.go` 处理批量向量、音频转写与合成、文字决策。
+// `single.go` 处理批量向量、音频转写与合成、图文决策。
 package gemini

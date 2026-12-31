@@ -1,7 +1,6 @@
 package messaging
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -15,7 +14,7 @@ import (
 
 // RememberMessages 只登记本账号的结构化来源，历史文本和模型参数均不能创建句柄。
 func (r *Round) RememberMessages(account string, refs []string) {
-	if account == "" || account != r.accountID {
+	if !r.CanChangeMessages(account) {
 		return
 	}
 	if r.targets == nil {
@@ -31,7 +30,7 @@ func (r *Round) RememberMessages(account string, refs []string) {
 // RestoreMessages 按历史顺序恢复目标，已撤回的消息即使再次被引用也保持失效。
 func (r *Round) RestoreMessages(history []memory.Entry) {
 	for _, entry := range history {
-		if entry.MessageAccount == "" || entry.MessageAccount != r.accountID {
+		if !r.CanChangeMessages(entry.MessageAccount) {
 			continue
 		}
 		r.RememberMessages(entry.MessageAccount, entry.MessageRefs)
@@ -67,8 +66,11 @@ func (r *Round) checkTargets(refs []string) error {
 	return nil
 }
 
-// checkAccount 在确认等待结束后重新查询实例，避免对已换号的同名实例执行操作。
-func (r *Round) checkAccount() error {
+// approveChange 仅接收已校验的目标和正文。批准后重新发现账号，避免操作已换号的同名实例。
+func (r *Round) approveChange(approve tools.Approval, summary string, effect toolapi.Effect) error {
+	if err := approve(tools.ConfirmSummary(summary), effect, false); err != nil {
+		return err
+	}
 	client, err := r.conversation.AdapterFor(r.target.SID)
 	if err != nil {
 		return err
@@ -89,10 +91,7 @@ func (r *Round) DeleteMessage(approve tools.Approval, refs []string) (tools.Agen
 		return tools.AgentToolResult{}, err
 	}
 	summary := r.context.T("agent.delete_message.confirm", "count", strconv.Itoa(len(refs)), "refs", strings.Join(refs, ", "))
-	if err := approve(tools.ConfirmSummary(summary), toolapi.Destructive, false); err != nil {
-		return tools.AgentToolResult{}, err
-	}
-	if err := r.checkAccount(); err != nil {
+	if err := r.approveChange(approve, summary, toolapi.Destructive); err != nil {
 		return tools.AgentToolResult{}, err
 	}
 	result, err := r.conversation.Delete(refs...)
@@ -122,7 +121,7 @@ func (r *Round) deleteReceipt(refs []string, result *message.DeleteResult, err e
 			item.Error = "delete receipt did not match the requested message_ref"
 		} else if result != nil {
 			part := result.Items[i]
-			item.Status = map[message.PartStatus]string{message.PartAccepted: receiptAccepted, message.PartRejected: "rejected", message.PartUnknown: receiptUnknown, message.PartNotAttempted: "not_attempted"}[part.Status]
+			item.Status = partStatus(part.Status)
 			if part.Error != nil {
 				item.Error = part.Error.Error()
 			}
@@ -130,7 +129,7 @@ func (r *Round) deleteReceipt(refs []string, result *message.DeleteResult, err e
 			item.Error = batch.Error
 			switch errcode.Of(err) {
 			case errcode.InvalidArgument, errcode.PermissionDenied, errcode.Unsupported, errcode.NotFound, errcode.FailedPrecondition:
-				item.Status = "rejected"
+				item.Status = receiptRejected
 			}
 		}
 		if item.Status == receiptAccepted {
@@ -145,7 +144,7 @@ func (r *Round) deleteReceipt(refs []string, result *message.DeleteResult, err e
 	if len(deleted) > 0 {
 		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, MessageAccount: r.accountID, DeletedRefs: deleted})
 	}
-	return changeResult(batch, failed)
+	return receiptResult(batch, failed)
 }
 
 // EditMessage 仅原地修改一条消息的正文，平台拒绝时原样返回回执。
@@ -157,10 +156,7 @@ func (r *Round) EditMessage(approve tools.Approval, ref, text string) (tools.Age
 		return tools.AgentToolResult{}, errcode.InvalidArgument.New("text must not be empty")
 	}
 	summary := r.context.T("agent.edit_message.confirm", "ref", ref, "text", text)
-	if err := approve(tools.ConfirmSummary(summary), toolapi.Write, false); err != nil {
-		return tools.AgentToolResult{}, err
-	}
-	if err := r.checkAccount(); err != nil {
+	if err := r.approveChange(approve, summary, toolapi.Write); err != nil {
 		return tools.AgentToolResult{}, err
 	}
 	result, err := r.conversation.Edit(ref, message.Text(text))
@@ -173,6 +169,7 @@ func (r *Round) EditMessage(approve tools.Approval, ref, text string) (tools.Age
 	return outcome, nil
 }
 
+// editReceipt 只有确认原句柄才算编辑成功，结果未知时禁止本轮再次操作。
 func (r *Round) editReceipt(ref string, result *message.SendResult, err error) tools.AgentToolResult {
 	receipt := SendReceipt(result, err)
 	if receipt.Accepted() && (result.Session != r.target.SID || result.Ref() != "" && result.Ref() != ref || len(receipt.Confirmed) != 1 || receipt.Confirmed[0] != ref) {
@@ -182,17 +179,8 @@ func (r *Round) editReceipt(ref string, result *message.SendResult, err error) t
 	if receipt.Status == receiptUnknown {
 		r.targets[ref] = false
 	}
-	return changeResult(struct {
+	return receiptResult(struct {
 		Ref string `json:"message_ref"`
 		Receipt
 	}{ref, receipt}, err != nil || !receipt.Accepted())
-}
-
-func changeResult(receipt any, failed bool) tools.AgentToolResult {
-	text := MessageJSON(receipt)
-	result := tools.TextResult(text)
-	result.Details = json.RawMessage(text)
-	result.StructuredContent = result.Details
-	result.IsError = failed
-	return result
 }

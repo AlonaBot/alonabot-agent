@@ -5,7 +5,7 @@ description: 选择验证范围或复现故障时使用。
 
 # 选择验证范围或复现故障
 
-1. 先读[仓库约定](../../../AGENTS.md)、[验证改动](../../../docs/development/verification.md)、[CLI 与终端开发](../../../docs/development/cli.md)、[Agent 编码规范](../../../docs/standards/README.md)。
-2. Go 改动检查格式、受影响包的普通测试和构建。依赖或公共入口变化时扩大到全部受影响的包，按开发指南补充 vet 和 lint。并发路径加 `-race`，平台相关改动验证对应目标。CI 改动核对触发条件、执行脚本和实际运行结果。
-3. 会话问题使用嵌入式终端复现，协议问题用 `go test ./tests` 运行集成场景，涉及 MCP 命令时按验证指南单独检查 stdio 握手与工具发现。记录输入、身份和实际输出。
-4. 列出已运行命令、平台和未覆盖的外部行为。
+1. 先读[仓库约定](../../../AGENTS.md)和[测试规范](../../../docs/standards/tests.md)，确定要观察的行为和能触发故障的输入。
+2. 按[集成场景](../../../docs/development/verification.md#集成场景)选择测试，先单独复现，再检查受影响的入口。会话问题可用[CLI 终端](../../../docs/development/cli.md)核对实际回复。MCP stdio 另验握手与发现。
+3. 兼容 SDK 升级按[对照要求](../../../docs/standards/tests.md#兼容-sdk-升级)核对两次运行。并发路径加 `-race`，平台相关改动核对构建标签和跳过原因。
+4. 按[构建与检查](../../../docs/development/verification.md#构建与检查)补齐验证。记录命令、平台和结果，区分本地集成、模拟响应、交叉编译与真实平台验证。

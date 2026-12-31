@@ -19,7 +19,10 @@ import (
 // ErrUnsupportedInput 表示当前候选无法编码输入，可尝试下一个候选。
 var ErrUnsupportedInput = errcode.FailedPrecondition.New("unsupported model input")
 
-const providerRetryInterval = time.Second
+const (
+	providerRetryInterval = time.Second
+	unsupportedModality   = "unsupported_modality"
+)
 
 // ConversationStream 通过回调交付正文和工具调用，返回最后尝试的模型名、结果及错误。失败时可能保留部分用量，未尝试时返回所选模型名。
 type ConversationStream func(provider.Request, func(provider.Event) error) (string, provider.Result, error)
@@ -35,7 +38,7 @@ type modelAttempt struct {
 // attemptFailure 保留回退链中每个模型的失败记录。
 type attemptFailure struct {
 	attempts    []modelAttempt
-	interrupted bool  // 失败前已向外层交付过文本或工具调用，不能再重试或回退。
+	interrupted bool  // 失败前已向外层交付过文本、媒体或工具调用，不能再重试或回退。
 	cause       error // 最后一次失败的原始错误。
 }
 
@@ -105,7 +108,7 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				slog.Info(fmt.Sprintf("Agent fell back to %s/%s: %s", p.Name, model.Name, reason), "provider", p.Name, "model", model.Name, "reason", reason)
 			}
 			if missing := model.missingModality(messages, request.Messages); missing != "" {
-				fallbackReason = "unsupported_modality"
+				fallbackReason = unsupportedModality
 				reason = fmt.Sprintf("model %s does not support %s input", model.Name, missing)
 				slog.Info(fmt.Sprintf("Agent skipped %s/%s: %s", p.Name, model.Name, reason), "provider", p.Name, "model", model.Name, "reason", reason)
 				continue
@@ -138,39 +141,16 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				if err := ctx.Err(); err != nil {
 					return fail(err)
 				}
-				current := request
-				current.Model = model.Model
-				if current.MaxTokens == 0 || current.MaxTokens > model.MaxOutputTokens {
-					current.MaxTokens = model.MaxOutputTokens
-				}
-				// 每次尝试按实际模型解析思考等级，回退后使用目标模型自己的选择或默认值。
-				current.ReasoningLevel = model.ReasoningLevel(reasoning[model.Name])
-				if prepare != nil {
-					var err error
-					current, err = prepare(model, current)
-					if err != nil {
-						if errors.Is(err, ErrUnsupportedInput) {
-							lastError = err
-							reason = err.Error()
-							fallbackReason = "unsupported_modality"
-							break
-						}
-						return fail(err)
+				current, err := model.prepareRequest(ctx, request, reasoning[model.Name], prepare)
+				if err != nil {
+					if errors.Is(err, ErrUnsupportedInput) {
+						lastError = err
+						reason = err.Error()
+						fallbackReason = unsupportedModality
+						break
 					}
-				}
-				if err := ctx.Err(); err != nil {
 					return fail(err)
 				}
-
-				current.Messages = model.fitImages(current.Messages)
-				fitted, err := model.fitAttachments(current.Messages)
-				if err != nil {
-					lastError = err
-					reason = err.Error()
-					fallbackReason = "unsupported_modality"
-					break
-				}
-				current.Messages = fitted
 				// 插件轮次在请求准备完成后复核代次，覆盖转述、摘要及主模型的重试与回退。
 				if turn, ok := ctx.(interface{ CheckGeneration() error }); ok {
 					if err := turn.CheckGeneration(); err != nil {
@@ -182,15 +162,8 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 				requestName := fmt.Sprintf("Agent [%s] model %s/%s (attempt %d)", run.LogSource(), p.Name, model.Name, attempt)
 				fields := []any{"run_id", run.ID, "provider", p.Name, "model", model.Name, "key", fmt.Sprintf("%d/%d", index+1, len(p.keys)), "attempt", attempt}
 				slog.Info(fmt.Sprintf("%s requested with %d messages and %d tools", requestName, len(current.Messages), len(current.Tools)), fields...)
-				delivered := false
-
-				result, err := model.streamAttempt(ctx, run, selected, index, fallbackReason, current, func(event provider.Event) error {
-					if err := ctx.Err(); err != nil {
-						return err
-					}
-					delivered = delivered || event.Media != nil || event.Text != "" || event.ToolCall != nil
-					return emit(event)
-				}, &total)
+				call := model.startRequest(selected, index, fallbackReason)
+				result, delivered, err := call.streamAttempt(ctx, p.keys[index].strategy, current, emit, run, &total)
 
 				// 3. 保留最终尝试的模型与部分用量，外层观察者只接收这一次结果。失败时，已交付内容或不可重试的错误
 				// 立即返回；否则在达到 maxAttempts 前重试，用尽后换下一个模型。
@@ -244,6 +217,30 @@ func (s *Registry) RetryStream(ctx context.Context, selected *Model, fallback bo
 		}
 		return fail(nil)
 	}
+}
+
+// prepareRequest 每次从原始请求出发，按实际候选准备上下文，再依据缩放后的图片大小分配附件预算。
+func (m *Model) prepareRequest(ctx context.Context, request provider.Request, reasoning string, prepare func(*Model, provider.Request) (provider.Request, error)) (provider.Request, error) {
+	// 1. 先应用候选自己的输出上限与思考等级，供请求准备方计算可用窗口。
+	request.Model = m.Model
+	if request.MaxTokens == 0 || request.MaxTokens > m.MaxOutputTokens {
+		request.MaxTokens = m.MaxOutputTokens
+	}
+	request.ReasoningLevel = m.ReasoningLevel(reasoning)
+	var err error
+	if prepare != nil {
+		request, err = prepare(m, request)
+		if err != nil {
+			return request, err
+		}
+	}
+
+	// 2. 长耗时的转述或压缩结束后先检查取消，再处理媒体副本。
+	if err := ctx.Err(); err != nil {
+		return request, err
+	}
+	request.Messages, err = m.fitAttachments(m.fitImages(request.Messages))
+	return request, err
 }
 
 // availableKey 从当前起点环查一圈，全部冷却时返回 -1。

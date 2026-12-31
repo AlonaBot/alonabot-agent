@@ -9,9 +9,7 @@ import (
 
 	aiapi "github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	agentmemory "github.com/AlonaBot/alonabot-agent/internal/memory"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
 
@@ -28,23 +26,19 @@ type TurnInput struct {
 	Inline         []provider.InlineAttachment `json:"-"`
 	Images         []provider.Image            // 本次读取成功的图片，按片段顺序保存。
 	ImagePaths     []string                    // 与 Images 同序的片段路径。
-	text           strings.Builder             // text 累积正文，导出时写入 Text。
 }
 
 // ReadTurnChain 展开插件提交的消息链；图片读取失败直接返回带位置的完整原因。
-func ReadTurnChain(ctx context.Context, chain message.Chain, path string) (TurnInput, error) {
-	input := &TurnInput{Attachments: make(map[string]message.MediaSource)}
-	reader := conversationInput{modalities: map[string]bool{"audio": true, "video": true, "file": true}}
-	if err := input.read(ctx, chain, path, &reader); err != nil {
+func (r InputReader) ReadTurnChain(ctx context.Context, chain message.Chain, path string) (TurnInput, error) {
+	input := r.newConversationInput(map[string]bool{"audio": true, "video": true, "file": true}, nil)
+	if err := input.readTurn(ctx, chain, path); err != nil {
 		return TurnInput{}, err
 	}
-	input.Text = EscapeSelfMarker(input.text.String())
-	input.Review = reviewMessage(chain, path, input.ImagePaths, input.Images)
-	return *input, nil
+	return input.finish(chain, path), nil
 }
 
-// read 逐段展开消息链，转发与引用按自身层级递归，缺少正文的引用保留占位说明。
-func (input *TurnInput) read(ctx context.Context, chain message.Chain, path string, reader *conversationInput) error {
+// readTurn 逐段展开插件输入，读取失败时保留嵌套片段的完整路径。
+func (input *conversationInput) readTurn(ctx context.Context, chain message.Chain, path string) error {
 	for index, segment := range chain {
 		if index > 0 && repeatsMarkdown(chain[index-1], segment) {
 			continue
@@ -56,44 +50,32 @@ func (input *TurnInput) read(ctx context.Context, chain message.Chain, path stri
 		case message.MarkdownSegment:
 			input.text.WriteString(value.Content)
 		case message.ImageSegment:
-			input.MediaPaths = append(input.MediaPaths, at)
-			input.Positions = append(input.Positions, len(EscapeSelfMarker(input.text.String())))
-			input.Attachments[at] = value.Source
-			image, err := readTurnImage(ctx, value.Source)
+			image, err := input.reader.readTurnImage(ctx, value.Source)
 			if err != nil {
 				return fmt.Errorf("%s: %w", at, err)
 			}
-			input.Media = append(input.Media, aiapi.MediaPart{MIME: image.MediaType, Size: uint64(len(image.Data))})
+			input.attachment(at, value.Source, aiapi.MediaPart{MIME: image.MediaType, Size: uint64(len(image.Data))})
 			input.Images = append(input.Images, image)
 			input.ImagePaths = append(input.ImagePaths, at)
 			input.text.WriteString(value.Caption)
 			fmt.Fprintf(&input.text, "\n[image: %s]\n", at)
 		case message.FileSegment:
-			if err := input.retain(ctx, reader, value.Source, "[file "+at); err != nil {
+			if err := input.retain(ctx, value.Source, "[file "+at); err != nil {
 				return fmt.Errorf("%s: %w", at, err)
 			}
-			input.MediaPaths = append(input.MediaPaths, at)
-			input.Positions = append(input.Positions, len(EscapeSelfMarker(input.text.String())))
-			input.Attachments[at] = value.Source
-			input.Media = append(input.Media, mediaMetadata(value.Source, value.MIME, value.Filename))
+			input.attachment(at, value.Source, mediaMetadata(value.Source, value.MIME, value.Filename))
 			fmt.Fprintf(&input.text, "\n[file %s name=%q mime=%q] %s\n", at, value.Filename, value.MIME, value.Caption)
 		case message.VideoSegment:
-			if err := input.retain(ctx, reader, value.Source, "[video "+at); err != nil {
+			if err := input.retain(ctx, value.Source, "[video "+at); err != nil {
 				return fmt.Errorf("%s: %w", at, err)
 			}
-			input.MediaPaths = append(input.MediaPaths, at)
-			input.Positions = append(input.Positions, len(EscapeSelfMarker(input.text.String())))
-			input.Attachments[at] = value.Source
-			input.Media = append(input.Media, mediaMetadata(value.Source, "", ""))
+			input.attachment(at, value.Source, mediaMetadata(value.Source, "", ""))
 			fmt.Fprintf(&input.text, "\n[video %s] %s\n", at, value.Caption)
 		case message.VoiceSegment:
-			if err := input.retain(ctx, reader, value.Source, "[voice "+at); err != nil {
+			if err := input.retain(ctx, value.Source, "[voice "+at); err != nil {
 				return fmt.Errorf("%s: %w", at, err)
 			}
-			input.MediaPaths = append(input.MediaPaths, at)
-			input.Positions = append(input.Positions, len(EscapeSelfMarker(input.text.String())))
-			input.Attachments[at] = value.Source
-			input.Media = append(input.Media, mediaMetadata(value.Source, "", ""))
+			input.attachment(at, value.Source, mediaMetadata(value.Source, "", ""))
 			fmt.Fprintf(&input.text, "\n[voice %s] %s\n", at, value.Caption)
 		case message.MentionSegment:
 			fmt.Fprintf(&input.text, "@%s(%s)", value.Display, value.ExternalUserID)
@@ -107,18 +89,17 @@ func (input *TurnInput) read(ctx context.Context, chain message.Chain, path stri
 					fmt.Fprintf(&input.text, " author=%q user_id=%q", item.Source.DisplayName, item.Source.ExternalUserID)
 				}
 				input.text.WriteString("]\n")
-				if err := input.read(ctx, item.Chain, node+".chain", reader); err != nil {
+				if err := input.readTurn(ctx, item.Chain, node+".chain"); err != nil {
 					return err
 				}
 				fmt.Fprintf(&input.text, "\n[/node %s]\n", node)
 			}
 		case message.ReferenceSegment:
+			fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", at, value.Ref)
 			if value.Snapshot == nil {
-				fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", at, value.Ref)
 				continue
 			}
-			fmt.Fprintf(&input.text, "\n[reference %s ref=%q]\n", at, value.Ref)
-			if err := input.read(ctx, value.Snapshot.Chain, at+".reference.chain", reader); err != nil {
+			if err := input.readTurn(ctx, value.Snapshot.Chain, at+".reference.chain"); err != nil {
 				return err
 			}
 			fmt.Fprintf(&input.text, "\n[/reference %s]\n", at)
@@ -128,13 +109,13 @@ func (input *TurnInput) read(ctx context.Context, chain message.Chain, path stri
 }
 
 // readTurnImage 读取已由 SDK 授权的图片，入站来源沿用 GIF 规范化，其余来源按声明类型读取。
-func readTurnImage(ctx context.Context, source message.MediaSource) (provider.Image, error) {
+func (r InputReader) readTurnImage(ctx context.Context, source message.MediaSource) (provider.Image, error) {
 	var image provider.Image
 	var err error
 	if source.Incoming != nil {
-		image, err = agentmemory.ReadImage(ctx, source)
+		image, err = r.Images.ReadImage(ctx, source)
 	} else {
-		image, err = agentmemory.ReadTokenImage(ctx, source, source.MIME)
+		image, err = r.Images.ReadTokenImage(ctx, source, source.MIME)
 	}
 	if err == nil {
 		return image, nil
@@ -194,22 +175,15 @@ func reviewMessage(chain message.Chain, path string, paths []string, images []pr
 	return &review
 }
 
-// retain 在提交的授权仍有效时读完附件，轮次只使用已读取的内容。
-func (input *TurnInput) retain(ctx context.Context, reader *conversationInput, source message.MediaSource, marker string) error {
-	r, err := media.Open(ctx, source)
+// retain 在插件提交的授权仍有效时读完附件，不可用原因作为提交错误返回。
+func (input *conversationInput) retain(ctx context.Context, source message.MediaSource, marker string) error {
+	reason, err := input.retainInline(ctx, source, marker)
 	if err != nil {
-		return turnImageError(source, err)
-	}
-	part := provider.InlineAttachment{Marker: marker}
-	reason, err := reader.readInline(r, &part)
-	if err = errors.Join(err, r.Close()); err != nil {
 		return turnImageError(source, err)
 	}
 	if reason != "" {
 		return errcode.FailedPrecondition.New(reason)
 	}
-	reader.inlineUsed += len(part.Bytes)
-	input.Inline = append(input.Inline, part)
 	return nil
 }
 

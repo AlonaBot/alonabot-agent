@@ -4,4 +4,4 @@
 
 AlonaBot Agent connects Core conversations to models, tools and scheduled tasks. Start with the [terminal](quickstart.md), then follow a [conversation](workflow.md).
 
-Management pages expose personas, memory, conversations, and usage. Protocol strategies live in `internal/provider/`. The `internal/config/` package manages the model catalog, and `internal/runtime/` runs conversations. See [development](../../../CONTRIBUTING.md).
+Use the Agent pages to manage personas, MCP servers, skills and scheduled tasks. For development, follow [conversations](../../../internal/conversation/) into the [execution loop](../../../internal/execution/). The [model catalog](../../../internal/models/) selects a [provider](../../../internal/provider/). See [Contributing](../../../CONTRIBUTING.md).

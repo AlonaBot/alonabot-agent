@@ -1,15 +1,17 @@
 // Package records 在父调用存活期间同步上报执行事件，按实际请求汇总用量。
+//
+// # 包的组成
+//
+// [Run.MarkQueued] 和 [Run.MarkRunning] 分别上报排队与开始执行，[Run.Finish] 上报运行结论。
+// [Run.Send] 脱敏后上报事件，[Totals] 汇总用量，[HTTP] 跟踪单次传输。
 package records
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
@@ -92,94 +94,6 @@ func (t *Totals) Add(a *execution.Attempt) {
 	t.seen = true
 }
 
-const privateNames = `authorization|proxy-authorization|x-api-key|x-goog-api-key|api[_-]?key|[a-z_]*token|[a-z_]*handle|(?:message|media|attachment)_?refs?|attachment|local_?path|platform_?file|inline_?base64|password|secret|cookie|set-cookie`
-
-// 路径中的空格只连接以目录分隔符或文件扩展名结束的片段。
-const (
-	pathDelimiters = `/\\\s"'<>\x60,;()\[\]，。；、！？：（）`
-	pathWord       = `[^` + pathDelimiters + `]+`
-	spacedWords    = `(?:[^.` + pathDelimiters + `]+ +)`
-	pathRoot       = `(?:/(?:Users|home|var|tmp|etc|opt|srv|mnt|root|private|Volumes|Library|System|Applications|proc|dev|usr|bin|sbin)/|\b[a-z]:[\\/]|\\\\` + pathWord + `\\)`
-	pathDirectory  = `(?:` + spacedWords + `*` + pathWord + `[\\/])`
-	pathFile       = `(?:` + spacedWords + `+?` + pathWord + `\.` + pathWord + `|` + pathWord + `)`
-)
-
-var (
-	privateField  = regexp.MustCompile(`(?i)^(?:ref|` + privateNames + `)$`)
-	privateText   = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^/\s@]+@|\b[\w.-]+:(?:private|group|channel):[^\s"/]+/[^\s"\]]+|\b(?:bearer|basic)\s+[^\s,"']+|\b(?:` + privateNames + `)["']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:"(?:\\.|[^"\\])*"|\[[^\]]*\]|[^\s,;}&]+)`)
-	publicURL     = regexp.MustCompile(`(?i)https?://[^\s"'<>\x60),;\]，。；、！？：]+`)
-	urlUser       = regexp.MustCompile(`(?i)^(https?://)[^/?#@]+@`)
-	urlCredential = regexp.MustCompile(`(?i)([?&](?:key|api[_-]?key|token|secret|password|sig|signature|access_token|auth|authorization|(?:media|attachment)_(?:token|ref|handle))=)[^&#]*`)
-	localPath     = regexp.MustCompile(`(?i)` + pathRoot + pathDirectory + `*` + pathFile + `?`)
-)
-
-// redact 逐层清理工具载荷和嵌套的 JSON 字符串，保留普通字段与数字精度。
-func (r *Run) redact(text string) string {
-	if text == "" {
-		return text
-	}
-	trimmed := strings.TrimSpace(text)
-	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
-		var value any
-		if json.Valid([]byte(trimmed)) {
-			decoder := json.NewDecoder(strings.NewReader(trimmed))
-			decoder.UseNumber()
-			if err := decoder.Decode(&value); err != nil {
-				return "[REDACTED]"
-			}
-			raw, err := json.Marshal(r.redactValue(value))
-			if err != nil {
-				return "[REDACTED]"
-			}
-			return r.sanitize(string(raw))
-		}
-	}
-	return r.redactText(text, true)
-}
-
-// redactText 分开处理网址和普通文本，只有自由正文需要隐藏本地路径。
-func (r *Run) redactText(text string, paths bool) string {
-	var clean strings.Builder
-	writeText := func(part string) {
-		part = privateText.ReplaceAllString(part, "[REDACTED]")
-		if paths {
-			part = localPath.ReplaceAllString(part, "[REDACTED]")
-		}
-		clean.WriteString(part)
-	}
-
-	start := 0
-	for _, span := range publicURL.FindAllStringIndex(text, -1) {
-		writeText(text[start:span[0]])
-		address := urlUser.ReplaceAllString(text[span[0]:span[1]], "${1}[REDACTED]@")
-		clean.WriteString(urlCredential.ReplaceAllString(address, "${1}[REDACTED]"))
-		start = span[1]
-	}
-	writeText(text[start:])
-	return r.sanitize(clean.String())
-}
-
-// redactValue 移除含访问权限的字段，继续检查正文和嵌套对象。
-func (r *Run) redactValue(value any) any {
-	switch v := value.(type) {
-	case map[string]any:
-		for key, child := range v {
-			if privateField.MatchString(key) || r.redact(key) != key {
-				delete(v, key)
-			} else {
-				v[key] = r.redactValue(child)
-			}
-		}
-	case []any:
-		for i := range v {
-			v[i] = r.redactValue(v[i])
-		}
-	case string:
-		return r.redact(v)
-	}
-	return value
-}
-
 // Send 原地脱敏报告引用的 Attempt 和 Body，累计用量并标记未完成的投递。上报时保留父调用身份并忽略取消，上报失败只记日志，保留本地状态。
 func (r *Run) Send(start time.Time, e execution.Report) {
 	e.RunID, e.TurnID, e.StartedAtMS = r.ID, r.turn, start.UnixMilli()
@@ -187,53 +101,49 @@ func (r *Run) Send(start time.Time, e execution.Report) {
 		e.ID = rand.Text()
 		e.DurationMS = time.Since(start).Milliseconds()
 	}
-	if e.Stage == "delivery" && e.Status != "succeeded" {
+	if e.Stage == StageDelivery && e.Status != StatusSucceeded {
 		r.incompleteDelivery = true
 	}
-	e.Name = r.redactText(e.Name, false)
-	if a := e.Attempt; a != nil {
-		a.TargetProvider = r.redactText(a.TargetProvider, false)
-		a.TargetModel = r.redactText(a.TargetModel, false)
-		a.Provider = r.redactText(a.Provider, false)
-		a.Model = r.redactText(a.Model, false)
-		r.Total.Add(a)
-	}
-	if b := e.Body; b != nil {
-		for _, field := range []*string{&b.Context, &b.Request, &b.Response, &b.Reasoning, &b.Candidate, &b.Confirmed, &b.Arguments, &b.Result, &b.Delivery, &b.Error} {
-			*field = r.redact(*field)
-		}
+	r.redactReport(&e)
+	if e.Attempt != nil {
+		r.Total.Add(e.Attempt)
 	}
 	if _, err := rpc.JSON[execution.Report, execution.Receipt](execution.Service).Call(context.WithoutCancel(r.parent), e); err != nil {
 		slog.Warn("Agent failed to report an execution event", "stage", e.Stage, "error", r.redact(err.Error()))
 	}
 }
 
-// Event 记录运行或排队状态变化。
-func (r *Run) Event(stage, status string) {
-	r.Send(time.Now(), execution.Report{Stage: stage, Status: status})
+// MarkRunning 在本轮开始实际处理时上报运行状态。
+func (r *Run) MarkRunning() {
+	r.Send(time.Now(), execution.Report{Stage: stageRun, Status: StatusRunning})
+}
+
+// MarkQueued 在接纳后、取得执行槽前记录排队状态。
+func (r *Run) MarkQueued() {
+	r.Send(time.Now(), execution.Report{Stage: stageQueue, Status: statusQueued})
 }
 
 // Status 将取消和超过截止时间的错误归为 canceled，其他错误归为 failed，无错误时返回 succeeded。
 func Status(err error) string {
 	if err == nil {
-		return "succeeded"
+		return StatusSucceeded
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errcode.Of(err) == errcode.Cancelled {
-		return "canceled"
+		return StatusCanceled
 	}
-	return "failed"
+	return StatusFailed
 }
 
 // Finish 写入最终交付候选和运行结论。
 func (r *Run) Finish(text string, silent bool, err error) {
-	e := execution.Report{Stage: "run", Status: Status(err), Body: &execution.Body{Candidate: text}}
+	e := execution.Report{Stage: stageRun, Status: Status(err), Body: &execution.Body{Candidate: text}}
 	if err != nil {
 		e.ErrorCode = errcode.Of(err).String()
 		e.Body.Error = err.Error()
 	} else if silent {
-		e.Status = "silent"
+		e.Status = statusSilent
 	} else if r.incompleteDelivery {
-		e.Status = "partial"
+		e.Status = StatusPartial
 	}
 	r.Send(r.started, e)
 }

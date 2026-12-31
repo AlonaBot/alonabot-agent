@@ -8,11 +8,29 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/alonabot-agent/internal/provider"
 )
+
+// Provider 配置允许的 URL 协议。
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
+// Provider 保存供应商的密钥顺序与连接参数。未配置密钥时也有一份不带密钥的连接参数。
+type Provider struct {
+	Path        string
+	Name        string
+	Protocol    provider.Protocol
+	Connections []provider.Connection
+	MaxAttempts int64
+	RoundRobin  bool
+	Cooldown    bool
+}
 
 var headerToken = regexp.MustCompile("^[a-zA-Z0-9!#$%&'*+.^_`|~-]+$")
 var invalidHeaderValue = regexp.MustCompile(`[\x00-\x08\x0a-\x1f\x7f]`)
@@ -41,7 +59,7 @@ func readConnection(item config.Template, root *url.URL) (provider.Connection, e
 	case "direct":
 		c.Direct = true
 	case "custom":
-		address, err := parseProxy(item.String("proxy_url"))
+		address, err := parseProxy(item.String(proxyURLKey))
 		if err != nil {
 			return c, fmt.Errorf("proxy_url: %w", err)
 		}
@@ -84,5 +102,56 @@ func addHeader(headers http.Header, name, value string) error {
 		return errors.New("value: invalid HTTP header value")
 	}
 	headers.Set(name, value)
+	return nil
+}
+
+// readProviders 按配置顺序为每个密钥保留一份连接，无密钥时也创建一份。
+func (s *Configuration) readProviders(values config.Config) error {
+	names := make(map[string]bool)
+	for i, item := range values.TemplateList(providersKey) {
+		path := fmt.Sprintf("$.providers[%d].%s", i, item.Key())
+		name := item.String("name")
+		if names[name] {
+			return fmt.Errorf("%s.name: provider names must be unique", path)
+		}
+		names[name] = true
+		protocol := provider.Protocol(item.String("protocol"))
+		connection, err := readConnection(item, s.ProxyURL)
+		if err != nil {
+			return fmt.Errorf("%s.%w", path, err)
+		}
+		if _, err := connection.BaseAddress(); err != nil {
+			return fmt.Errorf("%s.base_url: must be HTTP(S) without credentials, query, or fragment", path)
+		}
+		p := Provider{Path: path, Name: name, Protocol: protocol, MaxAttempts: item.Int(maxAttemptsKey), Cooldown: values.Bool(cooldownEnabledKey)}
+		if p.MaxAttempts < 1 {
+			return fmt.Errorf("%s.max_attempts: must be at least 1", path)
+		}
+		p.RoundRobin = item.String("key_order") == "round_robin"
+		if mode := item.String("cooldown"); mode != "inherit" {
+			p.Cooldown = mode == "enabled"
+		}
+		keys := item.Objects(apiKeysKey)
+		for j := range max(1, len(keys)) {
+			if len(keys) > 0 {
+				connection.APIKey = keys[j].String("key")
+				if strings.TrimSpace(connection.APIKey) == "" {
+					return fmt.Errorf("%s.api_keys[%d].key: API key is required", path, j)
+				}
+			}
+			p.Connections = append(p.Connections, connection)
+		}
+		s.Providers = append(s.Providers, p)
+	}
+	return nil
+}
+
+// provider 按配置名称查找 Provider，缺少该名称时返回 nil。
+func (s *Configuration) provider(name string) *Provider {
+	for i := range s.Providers {
+		if s.Providers[i].Name == name {
+			return &s.Providers[i]
+		}
+	}
 	return nil
 }

@@ -76,12 +76,12 @@ type conversationIdentity interface {
 
 // SharedGroupConversation 判断群聊是否共用历史，缺少成员身份时仍使用共享键。
 func SharedGroupConversation(c conversationIdentity) bool {
-	return c.ChatType() == message.ChatGroup && (!c.Config().Bool("member_sessions") || c.User() == "")
+	return c.ChatType() == message.ChatGroup && (!c.Config().Bool(agentconfig.MemberSessionsKey) || c.User() == "")
 }
 
 // ConversationKey 沿用聊天存储键，仅为独立群成员会话追加可信用户身份。
 func ConversationKey(c conversationIdentity) (string, error) {
-	return ConversationKeyFor(c.AdapterID(), c.Session(), c.ChatType(), c.User(), c.Config().Bool("member_sessions"))
+	return ConversationKeyFor(c.AdapterID(), c.Session(), c.ChatType(), c.User(), c.Config().Bool(agentconfig.MemberSessionsKey))
 }
 
 // ConversationKeyFor 按已知平台与目标会话身份生成与 ConversationKey 一致的存储键，
@@ -133,7 +133,7 @@ func Apply(c interface {
 	Config() config.Config
 }, operations []Operation) error {
 	// 1. 校验开关、请求及每项操作的可信作用域。
-	if !c.Config().Bool("memory_enabled") {
+	if !c.Config().Bool(agentconfig.MemoryEnabledKey) {
 		return errcode.FailedPrecondition.New("built-in memory is disabled")
 	}
 	if len(operations) == 0 {
@@ -248,23 +248,27 @@ func updateMemory(db *gorm.DB, scopes map[string]MemoryRecord, operations []Oper
 	})
 }
 
-// MemoryText 按目标作用域读取并连接记忆条目，关闭记忆时返回空文本。
-func MemoryText(ctx context.Context, db *gorm.DB, c interface {
+// ReadContext 提供读取聊天笔记和用户档案所需的可信身份与配置。
+type ReadContext interface {
+	context.Context
 	chatIdentity
 	Config() config.Config
-}, target string) (string, error) {
-	if !c.Config().Bool("memory_enabled") {
+}
+
+// MemoryText 按目标作用域读取并连接记忆条目，关闭记忆时返回空文本。
+func (*Store) MemoryText(c ReadContext, db *gorm.DB, target string) (string, error) {
+	if !c.Config().Bool(agentconfig.MemoryEnabledKey) {
 		return "", nil
 	}
 	scope, err := memoryScope(c, target)
 	if err != nil {
 		return "", err
 	}
-	record, err := readMemory(db.WithContext(ctx), scope)
+	record, err := readMemory(db.WithContext(c), scope)
 	if err != nil {
 		return "", err
 	}
-	if target == UserTarget && c.Config().String("memory_profile_scope") == profilePerChat {
+	if target == UserTarget && c.Config().String(agentconfig.MemoryProfileScopeKey) == profilePerChat {
 		// 显式轮次的目标聊天可能与调用方不同，以目标 SID 判断私聊。
 		_, chatType, _, _, err := message.ParseSID(c.Session())
 		if err != nil {
@@ -283,25 +287,18 @@ func MemoryText(ctx context.Context, db *gorm.DB, c interface {
 	return strings.Join(record.Entries, "\n"), nil
 }
 
-// conversationMemoryIdentity 描述读取笔记与档案所需的会话身份。
-type conversationMemoryIdentity interface {
-	context.Context
-	chatIdentity
-	Config() config.Config
-}
-
 // ConversationMemory 在轮次开始时读取历史、聊天笔记和可选的发言人档案。
-func (a *Store) ConversationMemory(c conversationMemoryIdentity, db *gorm.DB, key string, readProfile bool) (history []Entry, notes, profile string, err error) {
-	history, err = ReadConversation(c, key)
-	if err != nil || !c.Config().Bool("memory_enabled") {
+func (a *Store) ConversationMemory(c ReadContext, db *gorm.DB, key string, readProfile bool) (history []Entry, notes, profile string, err error) {
+	history, err = a.ReadConversation(c, key)
+	if err != nil || !c.Config().Bool(agentconfig.MemoryEnabledKey) {
 		return history, "", "", err
 	}
-	notes, err = MemoryText(c, db, c, ChatTarget)
+	notes, err = a.MemoryText(c, db, ChatTarget)
 	if err != nil {
 		return nil, "", "", err
 	}
 	if readProfile {
-		profile, err = MemoryText(c, db, c, UserTarget)
+		profile, err = a.MemoryText(c, db, UserTarget)
 	}
 	return history, notes, profile, err
 }

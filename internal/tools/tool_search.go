@@ -51,10 +51,8 @@ func (c *Catalog) EnableSearch(search, invoke Tool) {
 	}
 	invoke.original = invoke.Definition.Name
 	for _, tool := range []Tool{search, invoke} {
-		tool.sanitize = c.sanitize
-		c.ByName[tool.Definition.Name] = tool
+		c.register(tool)
 		c.loaded[tool.Definition.Name] = true
-		c.Definitions = append(c.Definitions, tool.Definition)
 	}
 }
 
@@ -275,11 +273,29 @@ func (c *Catalog) ToolForCall(call *provider.ToolCall, allowed *[]string) (Tool,
 		}
 		call.Name, call.Arguments = name, arguments
 	}
-	tool, ok := c.ByName[call.Name]
-	if !ok || (c.loaded != nil && !c.loaded[call.Name]) || (forward != nil && (tool.Visibility != VisibilityDeferred || !slices.Contains(*allowed, call.Name))) {
+	tool, ok := c.loadedTool(call.Name)
+	if !ok || (forward != nil && (tool.Visibility != VisibilityDeferred || !slices.Contains(*allowed, call.Name))) {
 		return c.Unknown(call.Name), false
 	}
+	if tool.ForRequest != nil && allowed != nil {
+		// 请求钩子按模型名筛选，能力依赖按目录中的真实操作键匹配。
+		names := *allowed
+		tool.Local = tool.ForRequest(func(operation string) bool {
+			for _, name := range names {
+				if candidate, found := c.loadedTool(name); found && candidate.original == operation {
+					return true
+				}
+			}
+			return false
+		})
+	}
 	return tool, true
+}
+
+// loadedTool 按模型名查找本轮可执行的工具，调用目标与依赖使用同一加载规则。
+func (c *Catalog) loadedTool(name string) (Tool, bool) {
+	tool, ok := c.ByName[name]
+	return tool, ok && (c.loaded == nil || c.loaded[name])
 }
 
 // deferredTool 按可读名称或原始名称查找延迟工具，搜索和调用使用同一规则。

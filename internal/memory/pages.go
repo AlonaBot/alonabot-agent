@@ -2,108 +2,83 @@ package memory
 
 import (
 	"context"
-	"net/http"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/gormdb"
-	agenthttpapi "github.com/AlonaBot/alonabot-agent/internal/httpapi"
+	"gorm.io/gorm"
 )
 
-// PageMemory 按管理页输入读取、替换或删除记忆，写入仍遵循既有条目与长度校验。
-func (a *Store) PageMemory(r *http.Request) (any, int, error) {
-	db, err := gormdb.Open(r.Context())
+// ListRecords 按目标与作用域稳定排序，空记录保留空数组。
+func (*Store) ListRecords(ctx context.Context) ([]MemoryRecord, error) {
+	db, err := gormdb.Open(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	db = db.WithContext(r.Context())
-	if r.Method == http.MethodGet {
-		records := []MemoryRecord{}
-		if err := db.Order("target, scope, instance").Find(&records).Error; err != nil {
-			return nil, 0, err
+	records := []MemoryRecord{}
+	if err := db.WithContext(ctx).Order("target, scope, instance").Find(&records).Error; err != nil {
+		return nil, err
+	}
+	for i := range records {
+		if records[i].Entries == nil {
+			records[i].Entries = []string{}
 		}
-		for i := range records {
-			if records[i].Entries == nil {
-				records[i].Entries = []string{}
-			}
+	}
+	return records, nil
+}
+
+// CreateRecord 拒绝覆盖已有内容，忽略输入中的空白条目。
+func (*Store) CreateRecord(ctx context.Context, scope MemoryRecord, entries []string) (MemoryRecord, error) {
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return MemoryRecord{}, err
+	}
+	db = db.WithContext(ctx)
+	existing, err := readMemory(db, scope)
+	if err != nil {
+		return MemoryRecord{}, err
+	}
+	if len(existing.Entries) > 0 {
+		return MemoryRecord{}, errcode.AlreadyExists.New("memory record already exists")
+	}
+	operations := make([]Operation, 0, len(entries))
+	for _, text := range entries {
+		if trimmed := strings.TrimSpace(text); trimmed != "" {
+			operations = append(operations, Operation{Target: scope.Target, Op: memoryAdd, Text: trimmed})
 		}
-		return struct {
-			Records []MemoryRecord `json:"records"`
-		}{records}, http.StatusOK, nil
 	}
-	var input struct {
-		Target     string   `json:"target"`
-		Scope      string   `json:"scope"`
-		Instance   string   `json:"instance"`
-		Entries    []string `json:"entries,omitempty"`
-		Operations []struct {
-			Op      string `json:"op"`
-			Text    string `json:"text,omitempty"`
-			OldText string `json:"old_text,omitempty"`
-		} `json:"operations,omitempty"`
+	if len(operations) == 0 {
+		return MemoryRecord{}, errcode.InvalidArgument.New("at least one non-empty entry is required")
 	}
-	if err := agenthttpapi.DecodePageRequest(r, &input); err != nil {
-		return nil, 0, err
+	return applyRecord(db, scope, operations)
+}
+
+// PatchRecord 将管理页的一批操作提交到同一作用域。
+func (*Store) PatchRecord(ctx context.Context, scope MemoryRecord, operations []Operation) (MemoryRecord, error) {
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return MemoryRecord{}, err
 	}
-	input.Scope = strings.TrimSpace(input.Scope)
-	input.Instance = strings.TrimSpace(input.Instance)
-	if (input.Target != ChatTarget && input.Target != UserTarget) || input.Scope == "" || input.Instance == "" {
-		return nil, 0, errcode.InvalidArgument.New("target, scope and instance are required")
-	}
-	scope := MemoryRecord{Target: input.Target, Scope: input.Scope, Instance: input.Instance}
-	if r.Method == http.MethodDelete {
-		return struct{}{}, http.StatusOK, db.Delete(&scope).Error
-	}
-	if r.Method == http.MethodPost {
-		existing, err := readMemory(db, scope)
-		if err != nil {
-			return nil, 0, err
-		}
-		if len(existing.Entries) > 0 {
-			return nil, 0, errcode.AlreadyExists.New("memory record already exists")
-		}
-		operations := make([]Operation, 0, len(input.Entries))
-		for _, text := range input.Entries {
-			trimmed := strings.TrimSpace(text)
-			if trimmed == "" {
-				continue
-			}
-			operations = append(operations, Operation{Target: input.Target, Op: memoryAdd, Text: trimmed})
-		}
-		if len(operations) == 0 {
-			return nil, 0, errcode.InvalidArgument.New("at least one non-empty entry is required")
-		}
-		if err := updateMemory(db, map[string]MemoryRecord{input.Target: scope}, operations, ""); err != nil {
-			return nil, 0, err
-		}
-		record, err := readMemory(db, scope)
-		if record.Entries == nil {
-			record.Entries = []string{}
-		}
-		return record, http.StatusCreated, err
-	}
-	if len(input.Operations) == 0 {
-		return nil, 0, errcode.InvalidArgument.New("operations must not be empty")
-	}
-	operations := make([]Operation, len(input.Operations))
-	for i, operation := range input.Operations {
-		operations[i] = Operation{Target: input.Target, Op: operation.Op, Text: operation.Text, OldText: operation.OldText}
-	}
-	if err := updateMemory(db, map[string]MemoryRecord{input.Target: scope}, operations, ""); err != nil {
-		return nil, 0, err
+	return applyRecord(db.WithContext(ctx), scope, operations)
+}
+
+// applyRecord 复用记忆工具的事务与长度限制，提交后读取实际保存的记录。
+func applyRecord(db *gorm.DB, scope MemoryRecord, operations []Operation) (MemoryRecord, error) {
+	if err := updateMemory(db, map[string]MemoryRecord{scope.Target: scope}, operations, ""); err != nil {
+		return MemoryRecord{}, err
 	}
 	record, err := readMemory(db, scope)
 	if record.Entries == nil {
 		record.Entries = []string{}
 	}
-	return record, http.StatusOK, err
+	return record, err
 }
 
-// PageConversation 串行清空指定会话的历史与图片，并停止仍在生成的旧轮次。
-func (a *Store) PageConversation(r *http.Request, cancelOld func(context.Context, string, uint64)) (any, error) {
-	key := r.URL.Query().Get("key")
-	if strings.TrimSpace(key) == "" {
-		return nil, errcode.InvalidArgument.New("key is required")
+// DeleteRecord 按完整作用域移除记忆，重复删除仍成功。
+func (*Store) DeleteRecord(ctx context.Context, scope MemoryRecord) error {
+	db, err := gormdb.Open(ctx)
+	if err != nil {
+		return err
 	}
-	return struct{}{}, a.ResetConversation(r.Context(), key, cancelOld)
+	return db.WithContext(ctx).Delete(&scope).Error
 }

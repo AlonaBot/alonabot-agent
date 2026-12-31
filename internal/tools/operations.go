@@ -11,13 +11,16 @@ import (
 
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	agentmcp "github.com/AlonaBot/alonabot-agent/internal/mcp"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // mcpDiscoverTimeout 限制上报前等待 MCP 服务器响应的时间：发现期间持有连接锁，无响应的服务器会使管理页无法删除它。
 const mcpDiscoverTimeout = 15 * time.Second
 
 // mcpOperation 生成保持兼容的 mcp/<server>/<tool> 操作策略键。
-func mcpOperation(server, tool string) string { return "mcp/" + server + "/" + tool }
+func mcpOperation(server string, tool *mcp.Tool) toolapi.OperationSpec {
+	return toolapi.OperationSpec{Name: "mcp/" + server + "/" + tool.Name, Description: tool.Description, DefaultPolicy: toolapi.DefaultAllow, Effect: agentmcp.Effect(tool.Annotations)}
+}
 
 // PublishOperations 激活后先上报内置操作，再发现 MCP 工具并发布完整目录。
 func (a *Reporter) PublishOperations(ctx context.Context) {
@@ -60,7 +63,7 @@ func (a *Reporter) SyncOperations(ctx context.Context) bool {
 			continue
 		}
 		for _, tool := range *tools {
-			operations = append(operations, toolapi.OperationSpec{Name: mcpOperation(peer.Config.Name, tool.Name), Description: tool.Description, DefaultPolicy: toolapi.DefaultAllow, Effect: agentmcp.Effect(tool.Annotations)})
+			operations = append(operations, mcpOperation(peer.Config.Name, tool))
 		}
 	}
 
@@ -83,11 +86,17 @@ func (a *Reporter) SyncOperations(ctx context.Context) bool {
 	return true
 }
 
+// Connections 提供当前全部连接和按调用身份筛选的连接快照。
+type Connections interface {
+	Snapshot() []*agentmcp.Peer
+	SnapshotFor(context.Context) []*agentmcp.Peer
+}
+
 // Reporter 串行发布 Core 操作目录，最近成功目录由 operationsMu 保护。
 type Reporter struct {
 	Builtins          []toolapi.OperationSpec // 组件装配时确定的本地操作。
-	MCP               *agentmcp.Connections
-	Sanitize          func(string) string
+	MCP               Connections
+	SanitizeModels    func(string) string
 	operationsMu      sync.Mutex
 	syncedOperations  []toolapi.OperationSpec
 	builtinsPublished bool
@@ -106,4 +115,13 @@ func (a *Reporter) Changed(ctx context.Context, peers []*agentmcp.Peer) {
 	} else {
 		a.SyncOperations(ctx)
 	}
+}
+
+// Sanitize 使用当前模型目录和最新的 MCP 连接快照清理工具输出。
+func (a *Reporter) Sanitize(text string) string {
+	text = a.SanitizeModels(text)
+	for _, peer := range a.MCP.Snapshot() {
+		text = peer.Config.Sanitize(text)
+	}
+	return text
 }

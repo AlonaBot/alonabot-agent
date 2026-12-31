@@ -74,10 +74,10 @@ jobs:
           fi
           while IFS= read -r -d '' path; do
             case "$path" in
-              *.go|go.mod|go.sum|.golangci.yml|internal/pages/*|internal/models/testdata/model_test.wav|.github/workflows/ci.yml) has_go=true ;;
+              *.go|go.mod|go.sum|.golangci.yml|internal/pages/*|internal/migration/*/*.sql|internal/models/testdata/model_test.wav|.github/workflows/ci.yml) has_go=true ;;
             esac
             case "$path" in
-              plugin.yaml|*schema*.json|i18n/*|changelog/*|CHANGELOG*|*.go|go.mod|go.sum|assets/icons/agent.svg|internal/pages/*|internal/models/testdata/model_test.wav|.githooks/*|.github/workflows/*) has_component=true ;;
+              plugin.yaml|*schema*.json|i18n/*|changelog/*|CHANGELOG*|*.go|go.mod|go.sum|assets/icons/agent.svg|internal/pages/*|internal/migration/*/*.sql|internal/models/testdata/model_test.wav|.githooks/*|.github/workflows/*) has_component=true ;;
             esac
           done < "$RUNNER_TEMP/changed-files"
           {
@@ -108,6 +108,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - name: 检查 Wire 装配代码
+        if: needs.repository.outputs.has_go == 'true'
+        run: go tool wire diff ./internal/app
       - name: 检查注释格式
         if: needs.repository.outputs.has_go == 'true'
         run: go run github.com/AlonaBot/AlonaBot/scripts/commentcheck@v0.6.0-dev.0.0.20261208002831-7576aec7ce8d .

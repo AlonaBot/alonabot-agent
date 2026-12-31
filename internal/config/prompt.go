@@ -27,7 +27,7 @@ func PromptTimezone(name string) (*time.Location, error) {
 	}
 	location, err := time.LoadLocation(name)
 	if err != nil {
-		return nil, fmt.Errorf("$.timezone: %w", err)
+		return nil, fmt.Errorf("$.%s: %w", TimezoneKey, err)
 	}
 	return location, nil
 }

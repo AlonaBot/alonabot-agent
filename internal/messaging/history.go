@@ -29,26 +29,21 @@ func (r *Round) RecordBody(deliveries ...turnapi.Delivery) {
 	}
 }
 
-// recordRich 只把确认接受的富消息片段写入聊天历史。
-func (r *Round) recordRich(parts deliveryParts, receipt Receipt) {
+// recordRich 先报告完整投递事实，再把确认接受的富消息片段写入聊天历史。
+func (r *Round) recordRich(parts deliveryParts, receipt Receipt, delivery turnapi.Delivery) {
+	// 1. 部分成功只从完整确认的片段还原正文，工具结果仍保留全部物理回执。
 	refs := receipt.Confirmed
+	if receipt.Status == receiptPartial {
+		parts, receipt = parts.accepted(receipt)
+		delivery.Accepted = parts.summary()
+	}
+	r.OnDelivery(delivery)
 	r.RememberMessages(r.accountID, refs)
 
-	// 1. 部分成功时按物理回执匹配原始片段。同一片段有未确认的操作时，无法推断送达的子串。
-	if !receipt.Accepted() {
-		if receipt.Status != receiptPartial {
-			return
-		}
-		var selected deliveryParts
-		selected, receipt = parts.accepted(receipt)
-		if len(selected) == 0 {
-			return
-		}
-		parts = selected
-	}
-
 	// 2. 保存格式摘要及已接受操作的回执。
-	r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.RichCategory, MessageAccount: r.accountID, MessageRefs: refs, Content: parts.summary() + "\n" + MessageJSON(receipt)})
+	if receipt.Accepted() || receipt.Status == receiptPartial && len(parts) > 0 {
+		r.History = append(r.History, memory.Entry{Role: provider.RoleAssistant, Category: memory.RichCategory, MessageAccount: r.accountID, MessageRefs: refs, Content: delivery.Accepted + "\n" + MessageJSON(receipt)})
+	}
 }
 
 // RecordTools 将本轮所有调用按执行顺序附加到最后一个 assistant 条目，纯工具轮次也保存记录。

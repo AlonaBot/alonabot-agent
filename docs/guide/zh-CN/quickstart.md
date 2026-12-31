@@ -2,10 +2,10 @@
 
 [English](../en/quickstart.md) · [目录](README.md)
 
-在仓库根目录使用 [go.mod](../../../go.mod) 指定的 Go 版本运行以下命令。
+按[环境准备](../../development/environment.md)安装 AlonaBot CLI，然后在仓库根目录运行以下命令。
 
 ```fish
-go run ./cmd/alonabot-agent
+alonabot run . --console
 ```
 
 在同一终端输入 `/new`，默认会收到 `Conversation cleared.`。按 Ctrl-C 停止。Core 将本地状态写入工作目录下的 `data/`。要使用 `/ask 你好`，请在启动前创建 `data/plugins/alonabot-agent-official/config.json`，按 [Agent 配置 Schema](../../../plugin_config_schema.json) 在 `providers` 中配置 Provider，在 `models` 中添加聊天模型，并将模型名称设为 `chat_model`。

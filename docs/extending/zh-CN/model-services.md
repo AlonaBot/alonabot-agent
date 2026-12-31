@@ -4,4 +4,4 @@
 
 纯生成选 llm.Generate，需要工具循环选 agent.Run。流式调用 llm.GenerateStream(ctx, request, onDelta)，按 RequestID 分组并按 Sequence 排序，避免再次追加最终 Text。
 
-结合 [SDK 示例](../../../tests/modelservicecaller) 和[服务测试](../../../tests/agent_services_test.go)核对[契约](../../reference/zh-CN/model-services.md)。
+结合 [SDK 示例](../../../tests/modelservicecaller) 和 [TestModelServices](../../../tests/models_test.go) 核对[契约](../../reference/zh-CN/model-services.md)。

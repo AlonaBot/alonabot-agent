@@ -131,3 +131,13 @@ func (s *Registry) ChatNames() []string {
 	}
 	return names
 }
+
+// Reload 仅在新目录构建成功后原位替换，保留已绑定的方法和共享引用。
+func (s *Registry) Reload(ctx context.Context, settings config.Configuration) error {
+	loaded, err := New(ctx, settings)
+	if err != nil {
+		return err
+	}
+	*s = loaded
+	return nil
+}

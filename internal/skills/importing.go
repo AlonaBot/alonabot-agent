@@ -140,8 +140,11 @@ func importSkills(managedDir string, paths []string, existing []Skill) error {
 	if err := os.MkdirAll(managedDir, 0o755); err != nil {
 		return err
 	}
-	for _, skill := range selected {
+	for i, skill := range selected {
 		if err := os.Symlink(skill.root, filepath.Join(managedDir, skill.name)); err != nil {
+			if i > 0 {
+				return errors.Join(ErrPartialChange, err)
+			}
 			return err
 		}
 	}
