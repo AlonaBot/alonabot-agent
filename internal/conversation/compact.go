@@ -90,7 +90,10 @@ func (a HistoryCommands) compactHistory(c *sdk.ContinuationContext, focus string
 		return err
 	}
 
-	skills, skillText := ctx.Skills.Available(ctx)
+	skills, skillText, err := ctx.Skills.Available(ctx, c.ProfileID(), c.AdapterID())
+	if err != nil {
+		return err
+	}
 
 	// 手动压缩按本轮可见的笔记和档案计算预算。
 	notes, err := a.Memory.MemoryText(c, db, agentmemory.ChatTarget)
@@ -122,13 +125,16 @@ func (a HistoryCommands) compactHistory(c *sdk.ContinuationContext, focus string
 	}
 	builtin.AddMessageTools(round, &catalog)
 	injections = flow.Injections(injections, round, &catalog, c.Config().Bool(agentconfig.ToolSearchKey))
-	sections := agenthooks.PromptSections(view, injections)
-	state.TurnContext = sections.Turn
-	state.RequestEnd = sections.RequestEnd
-	prefix = []provider.Message{{Role: provider.RoleSystem, Content: sections.System}}
 	if c.Config().Bool(agentconfig.ToolSearchKey) {
 		builtin.EnableSearch(&catalog)
 	}
+	sections, err := agenthooks.CompactPrompt(view, injections, catalog.Definitions)
+	if err != nil {
+		return err
+	}
+	state.TurnContext = sections.Turn
+	state.RequestEnd = sections.RequestEnd
+	prefix = []provider.Message{{Role: provider.RoleSystem, Content: sections.System}}
 
 	// 3. 强制准备压缩请求，将前后两次估算交给命令格式化。
 	request := provider.Request{MaxTokens: model.MaxOutputTokens, Tools: catalog.Definitions}

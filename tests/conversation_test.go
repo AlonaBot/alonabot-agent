@@ -47,7 +47,7 @@ func TestRichMessages(t *testing.T) {
 		finish := "stop"
 		switch step {
 		case 0:
-			delta = map[string]any{"content": "before-chart", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "SendMessage", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
+			delta = map[string]any{"content": "before-chart", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "send_message", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
 			finish = "tool_calls"
 		case 1:
 			delta = map[string]any{"content": "after-chart"}
@@ -132,7 +132,7 @@ func TestRichMessages(t *testing.T) {
 	if !strings.Contains(string(lastJSON), "Continue") || strings.Contains(string(lastJSON), "before-chart") {
 		t.Fatalf("choice/reset request = %s", lastJSON)
 	}
-	if strings.Contains(string(lastTools), `"name":"Shell"`) {
+	if strings.Contains(string(lastTools), `"name":"execute_shell"`) {
 		t.Fatal("choice inherited the original administrator's tools")
 	}
 

@@ -116,7 +116,7 @@ func TestRedirectRecipient(t *testing.T) {
 			results[m.ID] = string(m.Content)
 			changes += strings.Count(string(m.Content), "改发给李四")
 		}
-		if changes != 1 || !strings.Contains(results["sheet"], "table-ready") || results["old-mail"] == "" || !strings.Contains(results["old-mail"], "未执行") {
+		if changes != 1 || !strings.Contains(results["sheet"], "table-ready") || results["old-mail"] == "" || !strings.Contains(results["old-mail"], "operation was skipped") {
 			t.Errorf("changes=%d sheet=%s mail=%s", changes, results["sheet"], results["old-mail"])
 		}
 		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")

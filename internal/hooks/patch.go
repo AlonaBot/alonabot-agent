@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
+	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
 // applyRequestPatch 校验插件的可写请求字段，再应用模型、消息、工具与注入变更。
@@ -44,7 +45,7 @@ func (h *Run) applyRequestPatch(r rpc.Descriptor, p hook.RequestPatch, view *hoo
 		}
 		var selected []hook.Tool
 		for _, tool := range *p.Tools {
-			index := slices.IndexFunc(view.Tools, func(v hook.Tool) bool { return v.Name == tool.Name })
+			index := slices.IndexFunc(view.Tools, func(v hook.Tool) bool { return v.Name == agenttools.HookName(tool.Name) })
 			if index < 0 {
 				return errcode.InvalidArgument.New("unknown hook tool")
 			}

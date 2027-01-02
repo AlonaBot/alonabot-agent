@@ -46,7 +46,7 @@ type Personas interface {
 
 // Skills 同时返回当前可用的技能和对应的模型提示。
 type Skills interface {
-	Available(config.Call) ([]skills.Skill, string)
+	Available(config.Call, string, string) ([]skills.Skill, string, error)
 }
 
 // Hooks 为本轮固定钩子快照。

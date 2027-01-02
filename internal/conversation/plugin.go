@@ -162,7 +162,10 @@ func (a *Responses) pluginRound(execution *turn.Execution, h *agenthooks.Run, ou
 		return nil, err
 	}
 
-	skills, skillText := ctx.Skills.Available(ctx)
+	skills, skillText, err := ctx.Skills.Available(ctx, c.Parent.ProfileID(), c.AdapterID())
+	if err != nil {
+		return nil, err
+	}
 
 	// 本轮没有入站事件，正文使用轮次来源标记。
 

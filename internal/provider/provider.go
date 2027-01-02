@@ -75,6 +75,7 @@ type Message struct {
 
 // Tool 声明当前模型可调用的名称、说明和完整参数 Schema。
 type Tool struct {
+	HookAlias   string `json:"-"` // 官方组件改名前的钩子名称，仅在当前目录内有效。
 	Name        string // 同一 Request 中唯一
 	Description string
 	InputSchema json.RawMessage // JSON Schema，必须是 JSON 对象

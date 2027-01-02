@@ -25,9 +25,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const conversationToolGuidance = `When someone mentions an uncertain recent claim, verify it with a relevant read-only lookup before agreeing or speculating, even in casual conversation. Share the useful finding naturally. Answer greetings and self-contained remarks directly.
-Only take actions the speaker requested. Resolve “me” and “my” to the current speaker. Check the conversation, quotes and tool results first. Use relevant read-only tools such as chat history to find missing inputs before asking. Match the sender, target and identifier type. If several targets fit, ask which one before acting.`
-
 // converse 运行交互轮次的钩子、压缩、工具与流式投递，按 reset 代次保存正文和安全调用记录。
 func (a *Service) converse(c *sdk.ContinuationContext, position *dispatch.Position, incoming turn.Incoming) (turnError error) {
 	incoming.Arrived = time.Now()

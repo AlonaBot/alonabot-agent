@@ -14,7 +14,7 @@ import (
 )
 
 // ViewImageToolName 标识请求准备时按实际模型视觉能力筛选的查看工具。
-const ViewImageToolName = "ViewImage"
+const ViewImageToolName = "view_image"
 
 var viewImageTool = messageTool{
 	spec: toolapi.OperationSpec{Name: "agent/view_image", Description: "Inspect images from the current turn", DefaultPolicy: toolapi.DefaultAllow, Effect: toolapi.ReadOnly},
@@ -33,12 +33,12 @@ type imageAccess struct {
 }
 
 func bindViewImage(spec toolapi.OperationSpec, r MessageRound, catalog *tools.Catalog) tools.Tool {
-	description := "Inspect one authorized image from this round. Images follow tool results in call order and consume vision tokens."
+	description := "Inspect one authorized image from this round. Images follow tool results in call order and consume vision tokens. Example: view_image({\"attachment\":\"message[0]\"})."
 	const field = `{"type":"string","minLength":1}`
 	properties := `"attachment":` + field
 	required := `,"required":["attachment"]`
 	if catalog.Contains(shell.spec.Name) {
-		description += " Provide exactly one of attachment or path. path is an image file on the Core host. To inspect visual content such as scanned pages or video frames, export it as images with Shell and view them by path."
+		description += " Provide exactly one of attachment or path. path is an image file on the Core host. To inspect visual content such as scanned pages or video frames, export it as images with execute_shell and view them by path."
 		properties += `,"path":` + field
 		required = ""
 	}
@@ -70,7 +70,7 @@ func (a imageAccess) viewImage(ctx context.Context, approve tools.Approval, raw 
 	}
 	// 钩子可能在登记后移除 Shell，本地路径须按调用时的目录复核。
 	if input.Path != "" && !a.contains(shell.spec.Name) {
-		return tools.AgentToolResult{}, errcode.PermissionDenied.New("path requires the Shell tool")
+		return tools.AgentToolResult{}, errcode.PermissionDenied.New("path requires the execute_shell tool")
 	}
 	if err := approve(tools.ConfirmSummary(string(raw)), a.effect, false); err != nil {
 		return tools.AgentToolResult{}, err
