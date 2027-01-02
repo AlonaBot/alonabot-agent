@@ -63,6 +63,8 @@ Choose a model type supported by the [provider protocol](providers.md), then set
 
 ## Offer several model types in one field
 
+Set `options_from.source` on a string field to `@agent/ai.providers` to select a provider by its configured name, even before adding a model. `@agent/ai.models` displays `provider/name` and stores the configured model name.
+
 Plugins can list comma-separated types in `options_from.filter.type` for `@agent/ai.models`. For example, use this field to let users pick either a chat model or a decision model.
 
 ```json

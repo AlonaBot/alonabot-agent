@@ -933,6 +933,7 @@
       "provider": {
         "type": "string",
         "description": "Provider",
+        "options_from": {"source": "@agent/ai.providers"},
         "required": true
       },
       "model": {

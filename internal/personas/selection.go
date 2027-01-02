@@ -2,6 +2,7 @@ package personas
 
 import (
 	"context"
+	"strconv"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -78,13 +79,42 @@ func (s Selections) Persona(c *sdk.CommandContext, name string) (Choices, error)
 	return setProfile(c, config.DefaultPersonaKey, name)
 }
 
-// ChatModel 仅允许列出或选用聊天模型。
+// ChatModel 先精确匹配已有配置名，再按完整显示名或列表编号选择。
 func (s Selections) ChatModel(c *sdk.CommandContext, name string) (Choices, error) {
+	names := s.Models.ChatNames()
 	if name == "" {
-		return Choices{Names: s.Models.ChatNames(), Current: c.Config().String(config.ChatModelKey)}, nil
+		selected := c.Config().String(config.ChatModelKey)
+		var current string
+		for i, key := range names {
+			names[i] = s.Models.Model(key).DisplayName()
+			if key == selected {
+				current = names[i]
+			}
+		}
+		return Choices{Names: names, Current: current}, nil
 	}
-	if model := s.Models.Model(name); model == nil || model.ModelType != config.ModelChat {
+	model := s.resolveChatModel(names, name)
+	if model == nil {
 		return Choices{Unknown: true}, nil
 	}
-	return setProfile(c, config.ChatModelKey, name)
+	result, err := setProfile(c, config.ChatModelKey, model.Name)
+	result.Current = model.DisplayName()
+	return result, err
+}
+
+// resolveChatModel 保留含斜线和纯数字的原有名称，不拆分供应商或模型名。
+func (s Selections) resolveChatModel(names []string, name string) *models.Model {
+	if model := s.Models.Model(name); model != nil && model.ModelType == config.ModelChat {
+		return model
+	}
+	for _, key := range names {
+		model := s.Models.Model(key)
+		if model.DisplayName() == name {
+			return model
+		}
+	}
+	if n, err := strconv.Atoi(name); err == nil && n > 0 && n <= len(names) && strconv.Itoa(n) == name {
+		return s.Models.Model(names[n-1])
+	}
+	return nil
 }

@@ -1,7 +1,7 @@
 'use strict';
 window.tasksPage = ({
   dialog, text, node, label, button, iconButton, emptyState, request, openDialog, fieldHead, field,
-  picker, confirmDelete, card, getState, restartList,
+  errorRegion, errorAt, picker, confirmDelete, card, getState, restartList,
 }) => {
   function legacyTaskAddress(target) {
     const parts = [`${text('instance')} ${target.instance}`, `${text('chat_id')} ${target.chat_id}`];
@@ -127,7 +127,21 @@ window.tasksPage = ({
     name.placeholder = text('task_name_hint');
     const prompt = node('textarea');
     prompt.rows = 4; prompt.required = true; prompt.value = existingTask?.prompt || '';
-    const target = picker(() => taskTargets().map(sid => [sid, sid]), existingTask?.target.sid, true);
+    const feedback = errorRegion();
+    const target = picker(null, existingTask?.target.sid, true, async (query, isCurrent) => {
+      feedback.hidden = true;
+      try {
+        const page = await window.AlonaBot.taskChats(query);
+        if (isCurrent() && (!page.options.length || page.more)) {
+          feedback.textContent = text(page.more ? 'search_chats' : 'empty');
+          feedback.hidden = false;
+        }
+        return page.options.map(({ value, label }) => [value, `${label} · ${value}`]);
+      } catch (error) {
+        if (isCurrent()) errorAt(feedback, error);
+        return [];
+      }
+    });
     target.input.required = true; target.input.placeholder = 'tg1:private:123456';
 
     // 1. 按原规则填好对应选项，没有用到的选项保留常用默认值。
@@ -180,7 +194,7 @@ window.tasksPage = ({
     const schedule = node('div', undefined, 'schedule-grid');
     schedule.append(field('repeat', repeat), ...parts.map(([, row]) => row));
     if (existingTask?.target_problem) content.prepend(taskWarning(existingTask));
-    content.append(field('name', name), field('task_prompt', prompt), field('target', target, 'chat_sid_hint'), schedule);
+    content.append(field('name', name), field('task_prompt', prompt), field('target', target, 'chat_sid_hint'), feedback, schedule);
     sync();
 
     openDialog(label(existingTask ? 'edit_task' : 'new_task'), content, () => {

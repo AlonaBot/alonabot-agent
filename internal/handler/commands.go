@@ -19,12 +19,12 @@ func RegisterCommands(p *sdk.Plugin, settings SettingsCommands, control ControlC
 		c.StopPropagation()
 		return control.Ask(c, args.Text)
 	})
-	registerQueries(p, control, history)
+	registerQueries(p, history)
 	registerSettings(p, settings)
 	registerReset(p, settings, history)
 }
 
-func registerQueries(p *sdk.Plugin, control ControlCommands, history HistoryCommands) {
+func registerQueries(p *sdk.Plugin, history HistoryCommands) {
 	p.Command("compact").Permission(permission.User).AvailableWhen(canManageConversation).Description("Compact this conversation, optionally specifying preservation priorities").Menu().Handle(func(c *sdk.CommandContext, args struct {
 		Focus *string `arg:"focus,raw"`
 	}) error {
@@ -35,9 +35,7 @@ func registerQueries(p *sdk.Plugin, control ControlCommands, history HistoryComm
 		}
 		return err
 	})
-	p.Command(turn.StatusCommand).Permission(permission.User).Description("Show your current task and context usage").Menu().AvailableWhen(func(c *sdk.CheckContext) (bool, error) {
-		return control.CommandAvailable(c, turn.StatusCommand)
-	}).Handle(history.status)
+	p.Command(turn.StatusCommand).Permission(permission.User).Description("Show conversation status, context usage and your current task").Menu().Handle(history.status)
 	p.Command("usage").Permission(permission.User).Description("Show your model usage").Menu().Handle(history.usage)
 }
 
@@ -63,7 +61,7 @@ func registerSettings(p *sdk.Plugin, a SettingsCommands) {
 		return a.toggleAgent(c, false)
 	})
 	p.Command("persona").Permission(permission.Admin).Description("List personas or select one for the active preset").Menu().Handle(a.selectPersona)
-	p.Command("provider").Permission(permission.Admin).Description("List chat models or select one for the active preset").Menu().Handle(a.selectModel)
+	p.Command("provider").Permission(permission.Admin).Description("List chat models or select by number, name or provider/name").Menu().Handle(a.selectModel)
 	p.Command("profile").Permission(permission.Admin).Description("Show or select a configuration profile").Menu().Handle(a.selectProfile)
 	p.Command("think").Permission(permission.User).AvailableWhen(canManageConversation).Description("Show or set the thinking level of the current chat model").Menu().Handle(a.selectThinkingLevel)
 }
