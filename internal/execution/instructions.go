@@ -1,6 +1,8 @@
 package execution
 
 import (
+	"slices"
+
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
 	"github.com/AlonaBot/alonabot-agent/internal/config"
 	"github.com/AlonaBot/alonabot-agent/internal/messaging"
@@ -12,6 +14,11 @@ func Injections(injections []hook.Injection, round *messaging.Round, catalog int
 	Contains(string) bool
 	DeferredDirectory() string
 }, search bool) []hook.Injection {
+	if !catalog.Contains(builtin.SkillOperation) {
+		injections = slices.DeleteFunc(injections, func(i hook.Injection) bool {
+			return i.PluginID == config.AgentPluginID && i.Key == config.SkillsInjectionKey
+		})
+	}
 	injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Key: "formatting", Text: round.FormattingInstructions()})
 	if builtin.NeedsMessageInstructions(catalog) {
 		injections = append(injections, hook.Injection{PluginID: config.AgentPluginID, Scope: hook.Request, Key: "message_operations"})

@@ -67,7 +67,10 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 		return nil, err
 	}
 
-	skills, skillText := ctx.Skills.Available(ctx)
+	skills, skillText, err := ctx.Skills.Available(ctx, c.ProfileID(), c.AdapterID())
+	if err != nil {
+		return nil, err
+	}
 
 	speaker := ""
 	if c.Event().Actor != nil {

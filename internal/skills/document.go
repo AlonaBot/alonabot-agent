@@ -28,6 +28,7 @@ func parseSkill(content []byte) (Skill, error) {
 		return Skill{}, err
 	}
 	var metadata struct {
+		Adapters    yaml.Node `yaml:"adapters"`
 		Name        yaml.Node `yaml:"name"`
 		Description yaml.Node `yaml:"description"`
 	}
@@ -55,7 +56,20 @@ func parseSkill(content []byte) (Skill, error) {
 	if descriptionNode.Tag != yamlStringTag || strings.TrimSpace(description) == "" || utf8.RuneCountInString(description) > skillDescriptionLimit {
 		return Skill{}, fmt.Errorf("description must contain 1 to %d characters", skillDescriptionLimit)
 	}
-	return Skill{name: name, description: description, body: string(body)}, nil
+	var adapters []string
+	if node := resolveSkillAlias(&metadata.Adapters); node.Kind != 0 {
+		if node.Kind != yaml.SequenceNode || len(node.Content) == 0 {
+			return Skill{}, fmt.Errorf("adapters must be a non-empty list of adapter IDs")
+		}
+		for _, value := range node.Content {
+			item := resolveSkillAlias(value)
+			if item.Tag != yamlStringTag || strings.TrimSpace(item.Value) == "" || strings.TrimSpace(item.Value) != item.Value {
+				return Skill{}, fmt.Errorf("invalid adapter ID %q", item.Value)
+			}
+			adapters = append(adapters, item.Value)
+		}
+	}
+	return Skill{name: name, description: description, body: string(body), adapters: adapters}, nil
 }
 
 // splitFrontmatter 分开 YAML 头和正文，缺少任一分隔行时返回错误。

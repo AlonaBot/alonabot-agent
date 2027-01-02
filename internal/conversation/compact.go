@@ -90,7 +90,10 @@ func (a HistoryCommands) compactHistory(c *sdk.ContinuationContext, focus string
 		return err
 	}
 
-	skills, skillText := ctx.Skills.Available(ctx)
+	skills, skillText, err := ctx.Skills.Available(ctx, c.ProfileID(), c.AdapterID())
+	if err != nil {
+		return err
+	}
 
 	// 手动压缩按本轮可见的笔记和档案计算预算。
 	notes, err := a.Memory.MemoryText(c, db, agentmemory.ChatTarget)

@@ -2,7 +2,6 @@ package modelservicecaller
 
 import (
 	"context"
-	"embed"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
@@ -11,18 +10,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/ai/decide"
 	embedapi "github.com/AlonaBot/AlonaBot/sdk/ai/embed"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 
-//go:embed plugin.yaml
-var projectFiles embed.FS
-
 // New 创建供集成测试登记路由、钩子和工具的独立调用方插件。
-func New() *sdk.Plugin { return sdk.NewPlugin(component.FromFS(projectFiles)) }
+func New() *sdk.Plugin { return sdk.NewPlugin() }
 
 // RegisterHooks 在普通源码登记测试钩子，使 SDK 生成所需的 RPC Schema。
 func RegisterHooks(p *sdk.Plugin, beforeRequest func(*sdk.AgentHookContext, hook.RequestInput) (hook.RequestPatch, error), afterRun func(*sdk.AgentHookContext, hook.RunOutcome) error) {

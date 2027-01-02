@@ -2,7 +2,7 @@
 
 [简体中文](../zh-CN/skills.md) · [Index](README.md)
 
-Skills live in `skills/` under the plugin data directory, and the Agent reads only that directory. The Skills page offers three ways to add them:
+The Agent combines user skills in the plugin data directory’s `skills/` with read-only skills from enabled components. `list_skill` shows names and summaries for the current Profile and adapter. The Skills page offers three ways to add them:
 
 - **Import local skills** lists skills from the directories used by tools such as Claude Code, Codex, and CC Switch. You can also enter another directory. Importing creates symbolic links without moving or copying files. Edits on the Skills page change the original files, and deleting removes only the link. On Windows, creating links requires Developer Mode.
 - **Upload archive** installs a skill from a `.zip` or `.tar.gz` file.
@@ -10,7 +10,7 @@ Skills live in `skills/` under the plugin data directory, and the Agent reads on
 
 ## SKILL.md
 
-Place SKILL.md in a direct child directory. Use one YAML header between standalone --- lines. Limit the file to 256 KiB. Use a string name matching [a-z0-9_-]{1,64} and a nonblank string description of up to 1024 Unicode code points. If names repeat, the first skill read is kept and the others are reported.
+Place SKILL.md in a direct child directory. Use one YAML header between standalone --- lines. Limit the file to 256 KiB. Use a string name matching [a-z0-9_-]{1,64} and a nonblank string description of up to 1024 Unicode code points. When names collide across sources, use the aliases returned by `list_skill`.
 
 ## Supporting files and scripts
 
@@ -21,7 +21,7 @@ Other files can live anywhere in the skill directory. Refer to them in the instr
 
 Files and directories starting with `.`, `node_modules`, and symbolic links that leave the skill directory cannot be read or run.
 
-Scripts run on the Core host as the system user of the Core process, with the skill directory as the working directory. Arguments are passed one by one without a shell. Scripts see only basic environment variables such as `PATH`, `HOME`, the temporary directory, `LANG`, and `TZ`. Canceling the conversation ends the script and the processes it started.
+Scripts run on the Agent host as the system user of the Agent process, with the skill directory as the working directory. Arguments are passed one by one without a shell. Scripts see only basic environment variables such as `PATH`, `HOME`, the temporary directory, `LANG`, and `TZ`. Canceling the conversation ends the script and the processes it started.
 
 The first matching rule selects the command:
 
@@ -30,7 +30,7 @@ The first matching rule selects the command:
 3. The extension: `.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.sh`, or `.bash`. Windows also supports `.ps1` via Windows PowerShell 5.1. Save the script as UTF-8 with a BOM and set `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` in it. The host needs a matching runtime.
 4. A program with execute permission runs directly.
 
-Everyone who can use the Agent can trigger skill scripts, and so can scheduled tasks. Scripts can access any file or network the system user can, so review them before adding a skill. To restrict access, turn the skill off, or set Skill to Confirm or Deny in **Profiles → AI → Tools**.
+Everyone who can use the Agent can trigger skill scripts, and so can scheduled tasks. Scripts can access any file or network the system user can, so review them before adding a skill. To restrict access, turn the skill off, or set `load_skill` to Confirm or Deny in **Profiles → AI → Tools**.
 
 ## Turning skills on and off
 
@@ -43,4 +43,4 @@ A Profile stores its settings in the `skills` field, a map from skill name to bo
 
 ## Skills page
 
-The Skills page shows and edits the text files in a skill directory, with Markdown rendered by default. To add or remove files, upload the archive again or change the directory directly and click Refresh. Ongoing conversations keep the skill instructions they started with.
+The Skills page shows and edits the text files in a user skill directory, with Markdown rendered by default. To add or remove files, upload the archive again or change the directory directly and click Refresh.

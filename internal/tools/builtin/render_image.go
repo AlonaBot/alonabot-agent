@@ -24,7 +24,7 @@ type imageRenderer interface {
 func bindRenderImage(spec toolapi.OperationSpec, r MessageRound, _ *tools.Catalog) tools.Tool {
 	tool := tools.NewLocal(spec.Name, provider.Tool{
 		Name:        "render_image",
-		Description: `Render exactly one of html (including CSS and SVG) or markdown to PNG without scripts or network access. Use src="attachment:message[0]" or url(attachment:image_1) for this round's images. Returns attachment, width and height. Nothing is sent until you use send_message with source {"attachment":"image_1"}.`,
+		Description: `Render exactly one of html (including CSS and SVG) or markdown to PNG without scripts or network access. Use src="attachment:message[0]" or url(attachment:image_1) for this round's images. Returns attachment, width and height. Nothing is sent until you use send_message with source {"attachment":"image_1"}. Example: render_image({"markdown":"# Summary"}).`,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"html":{"type":"string"},"markdown":{"type":"string"},"width":{"type":"integer","minimum":1,"description":"Viewport width in CSS pixels"}},"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, raw json.RawMessage) (string, error) {
 		return renderImage(r, approve, spec.Effect, raw)

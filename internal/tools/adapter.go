@@ -25,20 +25,20 @@ type adapterSource struct {
 // adapterTools 为当前会话或显式目标提供每个动作的最高可用版本，不改变独立 RPC 能调用的工具范围。
 func adapterTools(c interface {
 	AdapterFor(string) (*platformapi.Client, error)
-}, target string, interactive bool) ([]Tool, string, error) {
+}, target string, interactive bool) ([]Tool, string, string, error) {
 	client, err := c.AdapterFor(target)
 	if err != nil {
 		if noAdapterTools(err) {
-			return nil, "", nil
+			return nil, "", "", nil
 		}
-		return nil, "", fmt.Errorf("resolve adapter tool target: %w", err)
+		return nil, "", "", fmt.Errorf("resolve adapter tool target: %w", err)
 	}
 	discovery, err := client.Discover()
 	if err != nil {
 		if noAdapterTools(err) {
-			return nil, "", nil
+			return nil, "", "", nil
 		}
-		return nil, "", fmt.Errorf("discover adapter tools: %w", err)
+		return nil, "", "", fmt.Errorf("discover adapter tools: %w", err)
 	}
 	actions := discovery.Actions()
 	selected := make(map[string]int)
@@ -71,7 +71,7 @@ func adapterTools(c interface {
 			Definition: provider.Tool{Description: action.Description, InputSchema: action.ParamsSchemaJSON},
 		})
 	}
-	return entries, discovery.AccountID, nil
+	return entries, discovery.AccountID, client.AdapterID(), nil
 }
 
 // noAdapterTools 把没有可访问目录的目标与异常服务错误区分开。

@@ -219,8 +219,8 @@ window.skillsPage = ({
   async function setSkillEnabled(record, control) {
     control.disabled = true;
     try {
-      setState(await request('PUT', 'skills/enabled', { name: record.name, enabled: control.checked }));
-      [...document.querySelectorAll('.switch')].find(item => item.dataset.name === record.name)?.focus();
+      setState(await request('PUT', 'skills/enabled', { name: record.key, enabled: control.checked }));
+      [...document.querySelectorAll('.switch')].find(item => item.dataset.name === record.key)?.focus();
     } catch (failure) {
       control.checked = !control.checked; control.disabled = false;
       errorAt(document.querySelector('#page-error'), failure);
@@ -288,15 +288,16 @@ window.skillsPage = ({
       title: record.path, body: [problemText(record.message)], meta: [], problem: true, actions: record.dir_name ? [remove(record.path)] : [],
     });
     const toggle = node('input', undefined, 'switch');
-    toggle.type = 'checkbox'; toggle.checked = record.enabled; toggle.dataset.name = record.name;
+    toggle.type = 'checkbox'; toggle.checked = record.enabled; toggle.dataset.name = record.key;
     toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', `${text('enabled')} ${record.name}`);
     toggle.addEventListener('change', () => { void setSkillEnabled(record, toggle); });
     const element = card({
       iconName: 'sparkles', title: record.name, badge: toggle, body: [node('p', record.description, 'summary')],
-      open: () => { void openSkillFiles(record); }, actionsBelow: true,
-      actions: [remove(record.name)],
+      subtitle: [record.source || text('user_skill'), record.adapters?.join(', ') || text('all_adapters'), record.inactive && text('component_off')].filter(Boolean).join(' · '),
+      open: record.source ? undefined : () => { void openSkillFiles(record); }, actionsBelow: true,
+      actions: record.source ? [] : [remove(record.name)],
     });
-    element.classList.toggle('off', !record.enabled);
+    element.classList.toggle('off', !record.enabled || record.inactive);
     return element;
   }
   return {

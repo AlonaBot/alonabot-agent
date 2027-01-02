@@ -1,0 +1,6 @@
+id: alonabot-plugin-guides
+name: Guides
+version: 1.0.0
+role: plugin
+source: github.com/example/guides
+skills: resources/skills

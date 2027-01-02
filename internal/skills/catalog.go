@@ -11,10 +11,17 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
 // Skill 固定本轮可用技能的名称、说明、正文与来源目录。
 type Skill struct {
+	key, source, version    string
+	owner                   *Directory
+	adapters                []string
+	inactive                bool
+	request                 *pb.ComponentSkillsRequest
 	name, description, body string
 	dirName                 string
 	root                    string // 技能真实目录的绝对路径，附属文件的读取和执行都限制在其中。
@@ -87,6 +94,7 @@ func ReadSkills(directory string) (skills []Skill, problems []Problem) {
 			problems = append(problems, Problem{Path: path, Message: err.Error(), DirName: entry.Name()})
 			continue
 		}
+		loaded.key = loaded.name
 		loaded.dirName = entry.Name()
 		names[loaded.name] = true
 		skills = append(skills, loaded)

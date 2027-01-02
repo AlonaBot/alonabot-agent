@@ -23,7 +23,7 @@ type messageDeleter interface {
 func bindDeleteMessage(spec toolapi.OperationSpec, r MessageRound, _ *tools.Catalog) tools.Tool {
 	return tools.NewLocalResult(spec.Name, provider.Tool{
 		Name:        "delete_message",
-		Description: "Retract specified messages in this chat, including other members' messages when permitted. Check each item's status." + targetInstructions,
+		Description: "Retract specified messages in this chat, including other members' messages when permitted. Check each item's status. Example: delete_message({\"message_refs\":[\"<verified ref>\"]})." + targetInstructions,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"message_refs":{"type":"array","items":{"type":"string"},"minItems":1,"uniqueItems":true}},"required":["message_refs"],"additionalProperties":false}`),
 	}, func(_ context.Context, approve tools.Approval, args json.RawMessage) (tools.AgentToolResult, error) {
 		return deleteMessage(r, approve, args)

@@ -17,7 +17,7 @@
     'value_placeholder', 'secret_keep_placeholder', 'read_clipboard', 'clipboard_placeholder',
     'clipboard_unsupported', 'clipboard_empty', 'parse_invalid', 'detected_servers',
     'fill_manual', 'import_now', 'config_source', 'new_skill', 'upload_skill', 'import_skills', 'import_skills_hint', 'import_directory', 'find', 'select_all', 'select_none', 'empty_imports',
-    'skill_body', 'skill_body_hint', 'skill_name_hint', 'archive_file',
+    'user_skill', 'all_adapters', 'component_off', 'skill_body', 'skill_body_hint', 'skill_name_hint', 'archive_file',
     'archive_drop_hint', 'overwrite_existing', 'uploading', 'upload_btn',
     'new_memory', 'new_user_profile', 'scope_memory_hint',
     'scope_user_hint', 'instance_hint', 'new_task', 'edit_task', 'chat_sid_hint',
