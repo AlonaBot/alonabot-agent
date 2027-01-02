@@ -18,7 +18,7 @@
 
 Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启用自动缓存。实际命中取决于模型的最短缓存长度和前缀是否相同。
 
-新配置的 `datetime_prompt` 默认开启，已显式保存的值保持不变。`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。模型用 `ScheduleTask` 创建 cron 任务时，未指定时区则使用 `timezone`，该项留空时按 UTC 执行。非法时区会返回配置错误。
+新配置的 `datetime_prompt` 默认开启，已显式保存的值保持不变。`timezone` 可按 Profile 设置 IANA 时区，如 `Asia/Shanghai`，留空使用主机时区。模型用 `schedule_task` 创建 cron 任务时，未指定时区则使用 `timezone`，该项留空时按 UTC 执行。非法时区会返回配置错误。
 
 `BeforeRun` 通过 `RunPatch.Request` 返回 `*hook.RunRequestPatch`。`Messages`、`System`、`Model`、`MaxOutputTokens`、`Fallback` 和 `Tools` 逐字段生效，省略的字段保留前序值。空工具选择禁用工具，消息替换须保留媒体所在位置和角色。
 
@@ -39,9 +39,9 @@ Anthropic Messages 请求使用顶层 `cache_control: {"type":"ephemeral"}` 启�
 
 `RewriteStream` 在有正文的请求中依次收到一次 `Start`、若干 `Delta` 和一次 `End`，没有正文时不触发。Agent 合并增量后再调用钩子：不能编辑消息的会话和定时任务在正文收齐后只触发一次 `Delta`；其他入口立即处理第一段，之后最多每秒一次，请求工具或正文结束时立即处理剩余文字。失败、取消或被补充要求打断时，丢弃未处理的文字，已启动且尚未收到 `End` 的钩子改收一次 `Abort`。`State` 由 Agent 按钩子和请求保存。上一个钩子的输出合并为下一个钩子的一次 `Delta`，为空时跳过。处理可能跨批次的词语时，把末尾片段留在 `State`，在 `End` 输出。`End` 的文字先于工具执行送达。模型重试和回退发生在改写之前，不会重复输出。历史、后续请求和 `OnResponse` 使用改写后的正文，执行追踪保留模型原文。整段改为空时静默结束，不提示空回复。每次触发都是一次跨进程调用。
 
-`BeforeToolCall` 覆盖插件工具、MCP、内置工具和平台动作，`CallDeferred` 按实际目标触发。后一个钩子读取前一个改过的参数，改写后的参数仍须通过原有校验、策略和确认。首个 `Block` 生效，模型收到 `PERMISSION_DENIED` 和 `Reason`，该调用计入每轮工具次数。同时设置 `Terminate` 时，同批剩余调用不再执行，也不再请求模型；已有补充要求时继续处理。
+`BeforeToolCall` 覆盖插件工具、MCP、内置工具和平台动作，`call_tool` 按实际目标触发。后一个钩子读取前一个改过的参数，改写后的参数仍须通过原有校验、策略和确认。首个 `Block` 生效，模型收到 `PERMISSION_DENIED` 和 `Reason`，该调用计入每轮工具次数。同时设置 `Terminate` 时，同批剩余调用不再执行，也不再请求模型；已有补充要求时继续处理。
 
-`AfterToolCall` 只替换 `Text`。`Raw`、`Failure`、发送回执、图片和执行追踪保持原样（内置工具和 MCP 工具的 `Raw` 可能为空），被拦截或跳过的调用不触发。钩子失败时本轮结束，历史只保留一句说明，不写入未过滤的结果。`ToolSearch` 返回的工具定义以可信目录为准，隐藏工具请在 `BeforeRun` 中收窄 `Tools`。
+`AfterToolCall` 只替换 `Text`。`Raw`、`Failure`、发送回执、图片和执行追踪保持原样（内置工具和 MCP 工具的 `Raw` 可能为空），被拦截或跳过的调用不触发。钩子失败时本轮结束，历史只保留一句说明，不写入未过滤的结果。`search_tool` 返回的工具定义以可信目录为准，隐藏工具请在 `BeforeRun` 中收窄 `Tools`。
 
 ## 由工具结束本轮
 

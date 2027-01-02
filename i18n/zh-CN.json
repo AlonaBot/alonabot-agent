@@ -13,7 +13,7 @@
     "agent.delete_message.confirm": "从当前会话撤回 {count} 条消息，所选的他人消息也将被撤回。目标：{refs}",
     "agent.edit_message.confirm": "原地替换消息 {ref} 的可见正文。新正文：{text}",
     "agent.send_message.confirm": "向会话 {target} 发送消息",
-    "agent.skills.header": "可用技能（使用 Skill 读取技能）：",
+    "agent.skills.header": "可用技能（使用 load_skill 读取技能）：",
     "agent.memory_error": "会话记忆暂时无法读取，请稍后再试。",
     "agent.error.interrupted": "回复中途中断，请稍后重试。",
     "agent.error.config": "对话服务配置异常，请联系管理员检查。",
@@ -888,7 +888,7 @@
     },
     "tool_search": {
       "description": "工具搜索",
-      "hint": "内置工具始终直接提供；ToolSearch 可按精确名称、中英文关键词或分页浏览加载外部工具。关闭后一次提供全部工具定义。"
+      "hint": "内置工具始终直接提供；search_tool 可按精确名称、中英文关键词或分页浏览加载外部工具。关闭后一次提供全部工具定义。"
     },
     "cooldown_enabled": {
       "description": "默认启用限流冷却"

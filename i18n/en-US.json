@@ -13,7 +13,7 @@
     "agent.delete_message.confirm": "Retract {count} messages from this chat, including any selected messages from other members. Targets: {refs}",
     "agent.edit_message.confirm": "Replace the visible text of message {ref} in place. New text: {text}",
     "agent.send_message.confirm": "Send message to {target}",
-    "agent.skills.header": "Available skills (use Skill to read a skill):",
+    "agent.skills.header": "Available skills (use load_skill to read a skill):",
     "agent.memory_error": "Conversation memory is temporarily unavailable. Please try again later.",
     "agent.error.interrupted": "The reply was interrupted before completing. Please try again.",
     "agent.error.config": "The chat model configuration is invalid. Please ask an administrator to check it.",
@@ -809,7 +809,7 @@
     },
     "tool_search": {
       "description": "Tool search",
-      "hint": "Keep built-in tools directly available. Use ToolSearch for exact names, English or Chinese keywords, or paginated browsing of external tools. Turn off to provide all tool schemas at once."
+      "hint": "Keep built-in tools directly available. Use search_tool for exact names, English or Chinese keywords, or paginated browsing of external tools. Turn off to provide all tool schemas at once."
     },
     "cooldown_enabled": {
       "description": "Enable rate limit cooldown by default"

@@ -92,7 +92,7 @@ type mediaRequest struct {
 // supportsPath 判断模型本轮是否有权用本地路径查看图片。
 func (r mediaRequest) supportsPath() bool {
 	for _, tool := range r.Tools {
-		if tool.Function.Name == "ViewImage" && bytes.Contains(tool.Function.Parameters, []byte(`"path"`)) {
+		if tool.Function.Name == "view_image" && bytes.Contains(tool.Function.Parameters, []byte(`"path"`)) {
 			return true
 		}
 	}
@@ -136,7 +136,7 @@ func TestLocalAttachments(t *testing.T) {
 				if match := paths.FindStringSubmatch(line); strings.HasPrefix(line, "[image:") && match != nil {
 					arguments, _ := json.Marshal(`{"path":` + match[1] + `}`)
 					w.Header().Set("Content-Type", "text/event-stream")
-					_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"view","type":"function","function":{"name":"ViewImage","arguments":%s}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", arguments)
+					_, _ = fmt.Fprintf(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"view","type":"function","function":{"name":"view_image","arguments":%s}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", arguments)
 					return
 				}
 			}

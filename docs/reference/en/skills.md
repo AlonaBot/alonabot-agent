@@ -14,10 +14,10 @@ Place SKILL.md in a direct child directory. Use one YAML header between standalo
 
 ## Supporting files and scripts
 
-Other files can live anywhere in the skill directory. Refer to them in the instructions by paths relative to that directory. The model first calls `Skill({"name":"handover"})` to read the instructions and file list, then as needed:
+Other files can live anywhere in the skill directory. Refer to them in the instructions by paths relative to that directory. The model first calls `load_skill({"name":"handover"})` to read the instructions and file list, then as needed:
 
-- Reads a text file: `Skill({"name":"handover","path":"guides/usage.md"})`. Files over 256 KiB return an error. Files that are not UTF-8 text appear only in the list.
-- Runs a script: `Skill({"name":"handover","path":"scripts/report.py","run":true,"args":["--today"]})`. The result contains the complete stdout, stderr, and exit code.
+- Reads a text file: `load_skill({"name":"handover","path":"guides/usage.md"})`. Files over 256 KiB return an error. Files that are not UTF-8 text appear only in the list.
+- Runs a script: `load_skill({"name":"handover","path":"scripts/report.py","run":true,"args":["--today"]})`. The result contains the complete stdout, stderr, and exit code.
 
 Files and directories starting with `.`, `node_modules`, and symbolic links that leave the skill directory cannot be read or run.
 

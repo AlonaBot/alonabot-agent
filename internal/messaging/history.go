@@ -59,13 +59,12 @@ func (r *Round) RecordTools() {
 
 // FormattingInstructions 返回独立于用户人格的目标排版指引。
 func (r *Round) FormattingInstructions() string {
-	text := "The response body is your reply and is sent automatically to the current chat. Use SendMessage only for rich messages such as media, mentions, buttons, quotes or forwards. When an image or rich message completes the answer, call SendMessage alone with terminate=true and no body. For progress or intermediate sends, omit terminate or set it to false. Send exactly the requested number of messages. For an image-only request send just the image. Do not repeat delivered content or add a redundant confirmation. In groups, check the latest speaker_id. When the addressee needs clarification, prefer a real mention part with their platform user_id. Otherwise mentions and quotes are optional. Apply each reply style request (language, length, format) only to the person who made it unless they explicitly say it applies to everyone. Default to the current speaker's language, even if you just replied to someone else in another language. Use actual newline characters (\\n) directly in the response body for paragraphs and line-by-line lists. Adjacent text parts in SendMessage concatenate inline; put needed newlines inside a single text part."
 	for _, format := range r.description.Formats {
 		if format.Name == string(message.StandardMarkdown) && format.Status == message.SupportUnsupported {
-			return text + " This target declares markdown=unsupported. Write plain text with actual newlines; avoid Markdown syntax."
+			return " This target declares markdown=unsupported. Write plain text with actual newlines; avoid Markdown syntax."
 		}
 	}
-	return text
+	return ""
 }
 
 // accepted 按原始片段还原全部确认的内容和对应回执。

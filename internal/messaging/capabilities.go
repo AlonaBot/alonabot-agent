@@ -38,7 +38,7 @@ func (r *Round) RetainedFormatInstructions() string {
 			rules = append(rules, rule)
 		}
 	}
-	return "Current target's previously inspected message formats (SendMessage accepts their versioned payloads):\n" +
+	return "Current target's previously inspected message formats (send_message accepts their versioned payloads):\n" +
 		MessageJSON(map[string]any{"formats": formats, "combinations": rules})
 }
 

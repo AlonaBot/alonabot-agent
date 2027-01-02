@@ -105,5 +105,5 @@ func (a *Directory) Available(c agentconfig.Call) ([]Skill, string) {
 	if len(available) == 0 {
 		return available, ""
 	}
-	return available, skillPrompt(available, c.T("agent.skills.header"))
+	return available, List(available, c.T("agent.skills.header"))
 }
