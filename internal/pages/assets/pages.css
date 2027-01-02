@@ -166,6 +166,27 @@ button {
   border-color: var(--ab-line);
   background: var(--ab-surface);
 }
+/* 图标自身转动表示处理中，不再叠加公共样式的流光底色。 */
+.icon-button[aria-busy="true"] {
+  opacity: 1;
+  color: var(--ab-accent);
+}
+.icon-button[aria-busy="true"]::before {
+  content: none;
+}
+.icon-button[aria-busy="true"] .icon {
+  animation: icon-turn 0.9s linear infinite;
+}
+@keyframes icon-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes icon-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
 .tool-count {
   gap: 6px;
   width: auto;
@@ -1182,6 +1203,9 @@ dialog.dialog-files {
 @media (prefers-reduced-motion: reduce) {
   .skeleton {
     animation: none;
+  }
+  .icon-button[aria-busy="true"] .icon {
+    animation: icon-breathe 1.6s ease-in-out infinite;
   }
   .record.clickable,
   .expand .icon,
