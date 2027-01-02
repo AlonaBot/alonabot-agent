@@ -14,7 +14,10 @@ import (
 // TestIdleCommands 经 Core 派发验证缺失默认人格时仍可启动并回复空闲命令。
 func TestIdleCommands(t *testing.T) {
 	chat := startAgent(t, `{"default_persona":"missing"}`, "message.send").group("idle", "member")
-	for _, command := range []string{"/status", "/stop", "/queue", "/busy"} {
+	if reply := singleText(t, chat.say("/status")); !strings.Contains(reply, "Status: Idle") || !strings.Contains(reply, "History messages: 0") || !strings.Contains(reply, "estimate unavailable") {
+		t.Fatalf("idle status=%q", reply)
+	}
+	for _, command := range []string{"/stop", "/queue", "/busy"} {
 		t.Run(command[1:], func(t *testing.T) {
 			if reply := singleText(t, chat.say(command)); !strings.Contains(reply, "no running") {
 				t.Errorf("idle reply=%q", reply)
@@ -44,7 +47,7 @@ func TestRichMessages(t *testing.T) {
 		finish := "stop"
 		switch step {
 		case 0:
-			delta = map[string]any{"content": "before-chart", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "SendMessage", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
+			delta = map[string]any{"content": "before-chart", "tool_calls": []any{map[string]any{"index": 0, "id": "rich-1", "type": "function", "function": map[string]any{"name": "send_message", "arguments": `{"parts":[{"type":"image","source":{"https_url":"https://example.com/chart.png"},"caption":"chart"},{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Docs","url":"https://example.com"}]]}]}`}}}}
 			finish = "tool_calls"
 		case 1:
 			delta = map[string]any{"content": "after-chart"}
@@ -129,7 +132,7 @@ func TestRichMessages(t *testing.T) {
 	if !strings.Contains(string(lastJSON), "Continue") || strings.Contains(string(lastJSON), "before-chart") {
 		t.Fatalf("choice/reset request = %s", lastJSON)
 	}
-	if strings.Contains(string(lastTools), `"name":"Shell"`) {
+	if strings.Contains(string(lastTools), `"name":"execute_shell"`) {
 		t.Fatal("choice inherited the original administrator's tools")
 	}
 

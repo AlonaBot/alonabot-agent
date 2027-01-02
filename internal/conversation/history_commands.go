@@ -48,6 +48,7 @@ func (a HistoryCommands) Reset(c *sdk.CommandContext) error {
 // TaskStatus 补充本人任务的等待数量与历史估算来源。
 type TaskStatus struct {
 	turn.TaskState
+	Messages         int
 	Queued           int
 	HistoryEstimated bool
 }
@@ -56,30 +57,45 @@ type TaskStatus struct {
 func (a HistoryCommands) Status(c *sdk.CommandContext) (TaskStatus, error) {
 	state, key, count, err := a.Tasks.OwnTask(c)
 	result := TaskStatus{TaskState: state, Queued: count}
-	if err != nil || state.Task.RunID == "" || state.Task.Model != "" {
+	if err != nil {
 		return result, err
 	}
-	target := service.Models(a.Services.Bind(c)).Model(state.Task.TargetModel)
+	entries, err := a.Memory.ReadConversation(c, key)
+	if err != nil {
+		return result, err
+	}
+	for _, entry := range entries {
+		if entry.Compression == nil && (entry.Role == provider.RoleUser || entry.Role == provider.RoleAssistant) {
+			result.Messages++
+		}
+	}
+	if state.Task.Model != "" {
+		return result, nil
+	}
+	ctx := a.Services.Bind(c)
+	var target *models.Model
+	if state.Task.RunID == "" {
+		target = service.ChatModel(ctx)
+	} else {
+		target = service.Models(ctx).Model(state.Task.TargetModel)
+	}
 	if target == nil {
 		return result, nil
 	}
-	result.Estimated, result.Level, err = a.estimateHistory(c, key, target)
+	result.Task.TargetProvider, result.Task.TargetModel = target.Provider.Name, target.Name
+	result.Estimated, result.Level, err = a.estimateHistory(c, key, target, entries)
 	result.Window = target.ContextWindow
 	result.HistoryEstimated = err == nil
 	return result, err
 }
 
 // estimateHistory 在首个模型请求就绪前按目标模型估算历史用量，并返回生效的思考等级。
-func (a HistoryCommands) estimateHistory(c *sdk.CommandContext, key string, target *models.Model) (int, string, error) {
+func (a HistoryCommands) estimateHistory(c *sdk.CommandContext, key string, target *models.Model, entries []agentmemory.Entry) (int, string, error) {
 	db, err := gormdb.Open(c)
 	if err != nil {
 		return 0, "", err
 	}
 	settings, err := a.Memory.Settings(c, key, db)
-	if err != nil {
-		return 0, "", err
-	}
-	entries, err := a.Memory.ReadConversation(c, key)
 	if err != nil {
 		return 0, "", err
 	}

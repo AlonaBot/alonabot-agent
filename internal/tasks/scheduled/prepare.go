@@ -38,8 +38,6 @@ func (t *attempt) prepare(history []agentmemory.Entry) (*flow.Round, error) {
 		return nil, err
 	}
 
-	skills, skillText := ctx.Skills.Available(ctx)
-
 	// 2. 执行 BeforeRun 并应用 Patch；列出工具，建立发往任务目标的消息轮次并绑定发送工具，最后按 Patch 收窄工具。
 	request := service.ChatRequest(selected, prompt, task.Prompt)
 	if err := h.BeforeRun(c, &request); err != nil {
@@ -60,11 +58,17 @@ func (t *attempt) prepare(history []agentmemory.Entry) (*flow.Round, error) {
 		suffix = append(suffix, provider.Message{Role: string(m.Role), Content: m.Text()})
 	}
 
-	catalog, err := ctx.Tools.ListTools(c, task.Target.SID, agenttasks.Actor{Target: task.Target}, skills)
+	catalog, err := ctx.Tools.ListTools(c, task.Target.SID, agenttasks.Actor{Target: task.Target}, nil)
 	if err != nil {
 		t.missingTarget = errcode.Of(err) == errcode.NotFound
 		return nil, err
 	}
+	skills, skillText, err := ctx.Skills.Available(ctx, c.ProfileID(), catalog.AdapterID)
+	if err != nil {
+		return nil, err
+	}
+
+	builtin.AddSkillTool(&catalog, skills, false, c.Config().Int(agentconfig.CommandTimeoutSecondsKey))
 	for i := range suffix {
 		if suffix[i].Role == provider.RoleUser {
 			suffix[i].Content = t.header + suffix[i].Content

@@ -51,11 +51,11 @@ _Avoid_：人设
 
 **内置工具（Built-in Tool）**：Agent 自己声明并执行的工具，始终向模型提供完整定义。
 
-**延迟工具（Deferred Tool）**：完整定义留待 ToolSearch 加载的工具，与 Core 的「常驻可见」相对。
+**延迟工具（Deferred Tool）**：完整定义留待 search_tool 加载的工具，与 Core 的「常驻可见」相对。
 
 **工具目录（Tool Catalog）**：一轮对话可用的工具、策略与加载状态，即 `tools.Catalog`。
 
-**ToolSearch**：查找并加载延迟工具的内置工具。
+**search_tool**：查找并加载延迟工具的内置工具。
 
 **可读工具名（Readable Tool Name）**：提供给模型的工具名称，例如 `plugin__builtin__commands_list`。授权和确认始终使用操作策略键。
 

@@ -18,7 +18,7 @@ import (
 func (r *Round) EnableRendering() bool {
 	status, err := render.Available(r.context)
 	if err != nil {
-		slog.Warn("Agent omitted RenderImage because the rendering service check failed", "error", provider.SanitizeErrorSummary(err.Error()))
+		slog.Warn("Agent omitted render_image because the rendering service check failed", "error", provider.SanitizeErrorSummary(err.Error()))
 		return false
 	}
 	r.renderReady = status == render.Ready

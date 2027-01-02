@@ -17,10 +17,10 @@
     'value_placeholder', 'secret_keep_placeholder', 'read_clipboard', 'clipboard_placeholder',
     'clipboard_unsupported', 'clipboard_empty', 'parse_invalid', 'detected_servers',
     'fill_manual', 'import_now', 'config_source', 'new_skill', 'upload_skill', 'import_skills', 'import_skills_hint', 'import_directory', 'find', 'select_all', 'select_none', 'empty_imports',
-    'skill_body', 'skill_body_hint', 'skill_name_hint', 'archive_file',
+    'user_skill', 'all_adapters', 'component_off', 'skill_body', 'skill_body_hint', 'skill_name_hint', 'archive_file',
     'archive_drop_hint', 'overwrite_existing', 'uploading', 'upload_btn',
     'new_memory', 'new_user_profile', 'scope_memory_hint',
-    'scope_user_hint', 'instance_hint', 'new_task', 'edit_task', 'chat_sid_hint',
+    'scope_user_hint', 'instance_hint', 'new_task', 'edit_task', 'chat_sid_hint', 'search_chats',
     'task_telegram_type_unconfirmed', 'task_target_invalid', 'chat_id', 'thread_id',
     'trigger_cron', 'repeat', 'repeat_daily', 'repeat_weekly', 'repeat_monthly', 'repeat_interval', 'repeat_once', 'repeat_custom', 'weekdays', 'weekdays_label',
     'weekdays_required', 'every_month', 'month_day', 'interval', 'run_at', 'time', 'unit', 'unit_day', 'unit_hour', 'unit_minute', 'unit_second',
@@ -301,7 +301,7 @@
   let pickerCount = 0;
   // 选择框：输入框下方展开候选列表，系统自带的下拉框无法统一样式。options 在展开时读取，每项为 [值, 名称]。
   // free 为真时可以填写列表以外的内容，输入时按内容筛选；否则只能从列表中选。
-  function picker(options, value = '', free = false) {
+  function picker(options, value = '', free = false, lookup) {
     const box = node('div', undefined, 'picker'), input = node('input', undefined, 'ab-input'), list = node('div', undefined, 'picker-list');
     let current, active = -1;
     list.id = `picker-${++pickerCount}`; list.popover = 'manual'; list.setAttribute('role', 'listbox');
@@ -310,7 +310,9 @@
 
     const opened = () => list.matches(':popover-open');
     const outside = event => { if (event.target !== list) hide(); };
+    let revision = 0;
     const hide = () => {
+      revision++;
       if (!opened()) return;
       list.hidePopover();
       input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant');
@@ -330,8 +332,19 @@
       box.value = next;
       for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
     };
-    const show = (query = '') => {
-      const shown = options().filter(([, name]) => name.toLowerCase().includes(query.toLowerCase()));
+    const show = async (query = '') => {
+      const version = ++revision;
+      if (lookup) {
+        list.replaceChildren();
+        const isCurrent = () => version === revision && input.isConnected;
+        const shown = await lookup(query, isCurrent);
+        if (!isCurrent()) return;
+        render(shown, query);
+        return;
+      }
+      render(options().filter(([, name]) => name.toLowerCase().includes(query.toLowerCase())), query);
+    };
+    const render = (shown, query) => {
       if (!shown.length) { hide(); return; }
       list.replaceChildren(...shown.map(([key, name], index) => {
         const item = node('div', name, 'picker-option');
@@ -366,7 +379,7 @@
         else mark(event.key === 'ArrowDown' ? Math.min(active + 1, last) : Math.max(active - 1, 0));
       } else if (event.key === ' ' && !free) { if (!opened()) show(); }
       else if (event.key === 'Enter' && opened() && list.children[active]) list.children[active].click();
-      else if (event.key === 'Escape' && opened()) hide();
+      else if (event.key === 'Escape' && (opened() || lookup)) hide();
       else return;
       event.preventDefault();
     });

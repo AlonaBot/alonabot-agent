@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -14,10 +15,14 @@ import (
 var ErrPartialChange = errors.New("skill directory partially updated")
 
 type pageSkill struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	DirName     string `json:"dir_name"`
-	Enabled     bool   `json:"enabled"`
+	Key         string   `json:"key"`
+	Source      string   `json:"source,omitempty"`
+	Adapters    []string `json:"adapters,omitempty"`
+	Inactive    bool     `json:"inactive,omitempty"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	DirName     string   `json:"dir_name"`
+	Enabled     bool     `json:"enabled"`
 }
 
 // Catalog 记录整体发布的技能启用状态与加载问题。
@@ -29,22 +34,28 @@ type Catalog struct {
 // List 首次加载后直接读取当前快照。
 func (a *Directory) List(ctx context.Context) Catalog {
 	a.EnsureManagedSkillsDir(ctx)
-	return a.catalog()
+	return a.catalog(ctx)
 }
 
-func (a *Directory) catalog() Catalog {
+// catalog 合并组件清单和用户技能，保留各来源的读取问题。
+func (a *Directory) catalog(ctx context.Context) Catalog {
+	extra, issues, err := bundled(ctx, "")
+	if err != nil {
+		issues = append(issues, Problem{Path: "components", Message: err.Error()})
+	}
 	a.skillsMu.RLock()
 	defer a.skillsMu.RUnlock()
 	listed := make([]pageSkill, 0, len(a.skills))
-	for _, entry := range a.skills {
+	for _, entry := range append(slices.Clone(a.skills), extra...) {
 		listed = append(listed, pageSkill{
+			Key: entry.key, Source: entry.source, Adapters: entry.adapters, Inactive: entry.inactive,
 			Name:        entry.name,
 			Description: entry.description,
 			DirName:     entry.dirName,
-			Enabled:     !a.disabled[entry.name],
+			Enabled:     !a.disabled[entry.key],
 		})
 	}
-	return Catalog{listed, a.skillProblems}
+	return Catalog{listed, append(slices.Clone(a.skillProblems), issues...)}
 }
 
 // find 在当前目录快照中按名称取技能。
@@ -120,7 +131,15 @@ func (a *Directory) WriteFile(ctx context.Context, name, path, content string) (
 // SetEnabled 更新停用记录后整体替换目录快照。
 func (a *Directory) SetEnabled(ctx context.Context, name string, enabled bool) (Catalog, error) {
 	return a.edit(ctx, func(dir string) (bool, error) {
-		if _, err := a.find(name); err != nil {
+		if strings.Contains(name, ":") {
+			entries, _, err := bundled(ctx, "")
+			if err != nil {
+				return false, err
+			}
+			if !slices.ContainsFunc(entries, func(s Skill) bool { return s.key == name }) {
+				return false, errcode.NotFound.New("unknown skill")
+			}
+		} else if _, err := a.find(name); err != nil {
 			return false, err
 		}
 		err := setDisabled(dir, name, !enabled)

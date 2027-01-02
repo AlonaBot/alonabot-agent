@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -59,7 +60,7 @@ func (a *Directory) Reload(ctx context.Context) Catalog {
 	a.skillsManageMu.Lock()
 	defer a.skillsManageMu.Unlock()
 	a.reloadLocked()
-	return a.catalog()
+	return a.catalog(ctx)
 }
 
 // EnsureManagedSkillsDir 首次访问时绑定目录并发布快照，并发调用等待首次加载完成。
@@ -85,11 +86,11 @@ func (a *Directory) edit(ctx context.Context, change func(string) (bool, error))
 		return Catalog{}, err
 	}
 	a.reloadLocked()
-	return a.catalog(), err
+	return a.catalog(ctx), err
 }
 
 // Available 让工具与提示词共用同一次筛选的技能。管理页停用优先于配置文件。
-func (a *Directory) Available(c agentconfig.Call) ([]Skill, string) {
+func (a *Directory) Available(c agentconfig.Call, profile, adapter string) ([]Skill, string, error) {
 	a.EnsureManagedSkillsDir(c)
 	a.skillsMu.RLock()
 	available, disabled := slices.Clone(a.skills), a.disabled
@@ -99,11 +100,19 @@ func (a *Directory) Available(c agentconfig.Call) ([]Skill, string) {
 		enabled = map[string]json.RawMessage{}
 	}
 	maps.Copy(enabled, c.Config().Dict(agentconfig.SkillsEnabledKey))
-	available = slices.DeleteFunc(available, func(skill Skill) bool {
-		return disabled[skill.name] || string(enabled[skill.name]) == "false"
-	})
-	if len(available) == 0 {
-		return available, ""
+	extra, problems, err := bundled(c, profile)
+	if err != nil {
+		return nil, "", err
 	}
-	return available, skillPrompt(available, c.T("agent.skills.header"))
+	for _, issue := range problems {
+		slog.Warn("invalid component skill", "path", issue.Path, "error", issue.Message)
+	}
+	available = selectSkills(append(available, extra...), adapter, disabled, func(key string) bool { return string(enabled[key]) != "false" })
+	if len(available) == 0 {
+		return available, "", nil
+	}
+	for i := range available {
+		available[i].owner = a
+	}
+	return available, List(available), nil
 }

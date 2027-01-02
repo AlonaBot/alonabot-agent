@@ -10,6 +10,7 @@ import (
 // Catalog 保存本轮工具目录、有效策略及已加载定义，搜索加载持续到轮次结束。
 type Catalog struct {
 	Definitions []provider.Tool
+	AdapterID   string // 当前目标发现的适配器。
 	AccountID   string // 当前目标从发现取得的可信账号，仅用于隔离历史能力。
 	ByName      map[string]Tool
 	loaded      map[string]bool // 开启搜索时记录本轮已提供给模型的工具。

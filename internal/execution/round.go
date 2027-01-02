@@ -13,7 +13,7 @@ import (
 	agenttools "github.com/AlonaBot/alonabot-agent/internal/tools"
 )
 
-const skippedOperation = "用户补充了要求，该操作未执行"
+const skippedOperation = "The user added instructions. This operation was skipped."
 
 // ErrToolLimit 表示工具次数用尽后又收到调用请求。
 var ErrToolLimit = errors.New("tool call limit reached")

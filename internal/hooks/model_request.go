@@ -80,7 +80,7 @@ func (h *Run) modelStream(ctx context.Context, selected *models.Model, input llm
 		if compression != nil {
 			compression.SetInjections(prompt.Turn, prompt.RequestEnd)
 		}
-		request.Tools = providerTools(view.Tools)
+		request.Tools = providerTools(view.Tools, request.Tools)
 		var content []aiapi.Part
 
 		// 2. 各尝试模型按自身容量压缩；消息 Patch 只含文本，Replay 从原请求恢复。

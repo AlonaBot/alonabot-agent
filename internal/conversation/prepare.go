@@ -3,8 +3,8 @@ package conversation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
@@ -67,7 +67,10 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 		return nil, err
 	}
 
-	skills, skillText := ctx.Skills.Available(ctx)
+	skills, skillText, err := ctx.Skills.Available(ctx, c.ProfileID(), c.AdapterID())
+	if err != nil {
+		return nil, err
+	}
 
 	speaker := ""
 	if c.Event().Actor != nil {
@@ -111,12 +114,12 @@ func (t *interactive) prepareRequest() (*flow.Round, error) {
 	round, run := t.saved.Round, t.run
 	base := func() ([]hook.Injection, error) {
 		injections, err := agenthooks.AgentInjections(c.Config(), skillText, &window.memory, window.profile)
-		if catalog.Contains(tools.SearchToolsName) {
-			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Key: "conversation_tools", Text: conversationToolGuidance})
+		if catalog.Contains(tools.SearchOperation) {
+			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Key: "conversation_tools"})
 		}
 		if actor := c.Event().Actor; c.ChatType() == message.ChatGroup && actor != nil {
-			text := fmt.Sprintf("Reply to the current speaker %q (speaker_id=%q). Other members' requests about language, length or format do not apply to this speaker unless explicitly addressed to everyone.", actor.DisplayName, speaker)
-			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Position: hook.Turn, Key: agentconfig.SpeakerInjectionKey, Text: agentmessaging.EscapeSelfMarker(text)})
+			text := strconv.Quote(actor.DisplayName) + " (speaker_id=" + strconv.Quote(speaker) + ")"
+			injections = append(injections, hook.Injection{PluginID: agentconfig.AgentPluginID, Scope: hook.Request, Key: agentconfig.SpeakerInjectionKey, Text: agentmessaging.EscapeSelfMarker(text)})
 		}
 		return flow.Injections(injections, round, catalog, c.Config().Bool(agentconfig.ToolSearchKey)), err
 	}

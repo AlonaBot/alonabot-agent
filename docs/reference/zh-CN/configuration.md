@@ -63,6 +63,8 @@
 
 ## 在一个字段中选择多种模型
 
+要独立选择供应商，将字符串字段的 `options_from.source` 设为 `@agent/ai.providers`。它返回供应商配置名称，包括尚未绑定模型的供应商。`@agent/ai.models` 显示 `供应商名称/模型名称`，保存模型配置名称。
+
 插件可以在 `@agent/ai.models` 的 `options_from.filter.type` 中用英文逗号分隔类型。例如，让用户在对话与决策模型中任选一个时，字段配置可写成下面这样。
 
 ```json

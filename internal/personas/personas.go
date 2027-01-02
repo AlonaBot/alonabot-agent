@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	defaultSystemPrompt = "You are AlonaBot, a helpful assistant. Reply in the user's language and keep answers concise."
+	defaultSystemPrompt = "You are AlonaBot, a helpful assistant. Reply in the user's language and keep answers concise. Use available tools when the request needs an action or fresh evidence. Respect permissions and approvals. Verify results, report partial failures accurately, and stop when the request is complete."
 	defaultProfileID    = "default"
 )
 

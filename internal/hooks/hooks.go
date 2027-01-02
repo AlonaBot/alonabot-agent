@@ -177,14 +177,26 @@ func (h *Run) beforeRequest(ctx context.Context, view *hook.RequestView, base []
 	// 2. 输出上限重置为 Run 级取值，再依次调用 BeforeRequest 钩子；后一个钩子读到的 view 已含前一个钩子的 Patch。
 	h.requestMaxTokens = h.runMaxTokens
 	replaced := false
-	err := hookCall[hook.RequestInput, hook.RequestPatch](ctx, h, "BeforeRequest", func() hook.RequestInput {
-		return hook.RequestInput{Meta: h.Meta, Request: *view, Injections: h.effective(base)}
+	rendered, err := renderBase(base, view.Tools)
+	if err != nil {
+		return false, Prompt{}, err
+	}
+	err = hookCall[hook.RequestInput, hook.RequestPatch](ctx, h, "BeforeRequest", func() hook.RequestInput {
+		return hook.RequestInput{Meta: h.Meta, Request: *view, Injections: h.effective(rendered)}
 	}, func(r rpc.Descriptor, p hook.RequestPatch) error {
-		return h.applyRequestPatch(r, p, view, &replaced)
+		if err := h.applyRequestPatch(r, p, view, &replaced); err != nil {
+			return err
+		}
+		if p.Tools != nil {
+			var renderErr error
+			rendered, renderErr = renderBase(base, view.Tools)
+			return renderErr
+		}
+		return nil
 	}, false)
 
 	// 3. 按最终人格和注入归属拆分提示段落。
-	return replaced, PromptSections(*view, h.effective(base)), err
+	return replaced, promptSections(*view, h.effective(rendered)), err
 }
 
 // FailureOf 将错误链转换为钩子与轮次结果共用的失败快照，保留取消、超时及已有错误码。
@@ -270,7 +282,16 @@ func (h *Run) Delivery(delivery turnapi.Delivery) {
 // FilterRunTools 在轮次 Patch 边界校验工具名称并收窄本轮目录。
 func FilterRunTools(catalog *agenttools.Catalog, names []string) error {
 	var definitions []provider.Tool
-	for _, name := range names {
+	aliases := make(map[string]string, len(catalog.ByName))
+	for name, t := range catalog.ByName {
+		aliases[hookName(t.Definition)] = name
+	}
+	names = slices.Clone(names)
+	for i, name := range names {
+		if alias, ok := aliases[name]; ok {
+			name = alias
+		}
+		names[i] = name
 		tool, ok := catalog.ByName[name]
 		if !ok {
 			return errcode.InvalidArgument.New("unknown run tool")

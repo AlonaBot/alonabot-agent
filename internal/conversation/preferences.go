@@ -67,7 +67,7 @@ func (a Preferences) ThinkingLevel(c *sdk.CommandContext, level string) (Thinkin
 	}
 
 	// 2. 即使模型已移除所有等级，也允许清除原来的选择。
-	result := ThinkingSelection{Model: model.Name, Levels: model.ReasoningLevels}
+	result := ThinkingSelection{Model: model.DisplayName(), Levels: model.ReasoningLevels}
 	switch {
 	case strings.EqualFold(level, config.ResetSelection):
 		result.Outcome, result.Level = ThinkingReset, model.ReasoningLevel("")

@@ -35,7 +35,7 @@ func (a *Reporter) ListTools(c DiscoveryContext, target string, interactive bool
 	if err != nil {
 		return Catalog{}, err
 	}
-	tools, accountID, err := adapterTools(c, target, interactive)
+	tools, accountID, adapterID, err := adapterTools(c, target, interactive)
 	if err != nil {
 		return Catalog{}, err
 	}
@@ -48,7 +48,7 @@ func (a *Reporter) ListTools(c DiscoveryContext, target string, interactive bool
 		}
 		tools = append(tools, coreTool(tool, interactive))
 	}
-	catalog := Catalog{AccountID: accountID, policies: policies, sanitize: a.Sanitize}
+	catalog := Catalog{AdapterID: adapterID, AccountID: accountID, policies: policies, sanitize: a.Sanitize}
 	for _, tool := range local {
 		if bound, ok := catalog.bindLocal(tool); ok {
 			tools = append(tools, bound)

@@ -129,7 +129,7 @@ func (l *Round) execute(ctx context.Context, tool operation, outcome *agentapi.T
 	if !key.unknown && denial == nil && record.Status != "skipped" {
 		changed, hookErr := l.Hooks.AfterToolCall(ctx, outcome)
 		// 搜索成功时历史只留固定摘要，不保存第三方工具定义。
-		if changed && (record.OriginalName != agenttools.SearchToolsName || record.Status != "ok") {
+		if changed && (record.OriginalName != agenttools.SearchOperation || record.Status != "ok") {
 			record.ResultSummary = tool.ResultSummary(outcome.Text)
 		}
 		err = errors.Join(err, hookErr)

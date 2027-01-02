@@ -30,8 +30,16 @@ func (t Tool) summarize(raw string, limit int) string {
 	return SafeSummary(raw, limit)
 }
 
+// privateFile 避免文件正文和替换内容进入历史、日志与执行事件。
+func (t Tool) privateFile() bool {
+	return t.original == "agent/read_file" || t.original == "agent/apply_patch"
+}
+
 // ResultSummary 对钩子替换的正文沿用工具的脱敏与历史长度限制。
 func (t Tool) ResultSummary(text string) string {
+	if t.privateFile() {
+		return ""
+	}
 	if t.mcp != nil {
 		text = t.mcp.sanitize(text)
 	}
@@ -42,7 +50,10 @@ func (t Tool) ResultSummary(text string) string {
 func (t Tool) callRecord(arguments json.RawMessage) agentmemory.ToolCallRecord {
 	// 未展开的转发参数含二次编码的 JSON，摘要只读取目标名。
 	args := string(arguments)
-	if t.original == CallDeferredName {
+	if t.privateFile() {
+		args = ""
+	}
+	if t.original == ForwardOperation {
 		var target struct {
 			Name string `json:"name"`
 		}
@@ -59,6 +70,9 @@ func (t Tool) Skipped(run Events, arguments json.RawMessage, reason string) agen
 	record := t.callRecord(arguments)
 	record.Status = records.StatusSkipped
 	record.ResultSummary = t.ResultSummary(reason)
+	if t.privateFile() {
+		arguments = nil
+	}
 	run.Send(time.Now(), execution.Report{Stage: records.StageTool, Name: t.original, Status: records.StatusSkipped, Body: &execution.Body{Arguments: string(arguments), Result: reason}})
 	return record
 }
@@ -119,6 +133,10 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 		raw = t.mcp.sanitize(raw)
 		outcome.Text = t.mcp.sanitize(outcome.Text)
 	}
+	if t.privateFile() {
+		arguments = nil
+		raw = ""
+	}
 	t.report(events, started, arguments, raw, result.preview, failure)
 	record.Status = "ok"
 	if failure != nil {
@@ -129,10 +147,10 @@ func (t Tool) Invoke(ctx context.Context, outcome *agent.ToolResult, denial erro
 			record.Status = "denied"
 		}
 	}
-	if t.original == SearchToolsName && failure == nil {
+	if t.original == SearchOperation && failure == nil {
 		record.ResultSummary = "tool search completed"
 	} else {
-		record.ResultSummary = t.summarize(outcome.Text, resultSummaryLimit)
+		record.ResultSummary = t.ResultSummary(outcome.Text)
 	}
 	t.logResult(events.ID, toolName, record, outcome.Failure, result.structuredFailure, denial != nil || t.blocked)
 	return record, result.deliveries, result.terminate, result.images

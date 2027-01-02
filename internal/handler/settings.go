@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -113,7 +114,9 @@ func (a SettingsCommands) selectPersona(c *sdk.CommandContext, args selectionArg
 }
 
 // selectModel 展示聊天模型和当前选择，写入后展示生效方式和影响范围。
-func (a SettingsCommands) selectModel(c *sdk.CommandContext, args selectionArgs) error {
+func (a SettingsCommands) selectModel(c *sdk.CommandContext, args struct {
+	Name *string `arg:"name,raw"`
+}) error {
 	c.StopPropagation()
 	name := commandText(args.Name)
 	result, err := a.ChatModel(c, name)
@@ -124,7 +127,7 @@ func (a SettingsCommands) selectModel(c *sdk.CommandContext, args selectionArgs)
 		return reply.Markdown(c, c.T("agent.unknown_model", "name", reply.InlineCode(name)))
 	}
 	if result.Update != nil {
-		return replyProfileUpdate(c, config.ChatModelKey, name, result.Update)
+		return replyProfileUpdate(c, config.ChatModelKey, result.Current, result.Update)
 	}
 	if len(result.Names) == 0 {
 		return reply.Markdown(c, c.T("agent.models.empty"))
@@ -135,8 +138,12 @@ func (a SettingsCommands) selectModel(c *sdk.CommandContext, args selectionArgs)
 // formatOptionList 构造带粗体标题的 Markdown 选项列表，并标注当前生效的选项。
 func formatOptionList(c *sdk.CommandContext, titleKey string, items []string, current string) string {
 	lines := make([]string, 0, len(items))
-	for _, item := range items {
-		line := "- " + reply.InlineCode(item)
+	for i, item := range items {
+		prefix := "- "
+		if titleKey == "agent.models.title" {
+			prefix = strconv.Itoa(i+1) + ". "
+		}
+		line := prefix + reply.InlineCode(item)
 		if current != "" && item == current {
 			line += c.T("agent.current_badge")
 		}
